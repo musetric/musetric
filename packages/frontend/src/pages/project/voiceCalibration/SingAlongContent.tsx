@@ -5,12 +5,12 @@ import { type TFunction } from 'i18next';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { type CalibrationAction } from '../calibration/CalibrationFrame.js';
+import { CalibrationHandle } from '../calibration/CalibrationHandle.js';
 import {
-  CalibrationHandle,
-  type HandleWords,
-} from '../calibration/CalibrationHandle.js';
-import { HandleFrame } from '../calibration/HandleFrame.js';
+  type CalibrationAction,
+  HandleFrame,
+} from '../calibration/HandleFrame.js';
+import { type HandleWords } from '../calibration/HandleSentence.js';
 import { SingAlongRing } from './SingAlongRing.js';
 import { type SingAlongStep, useSingAlong } from './useSingAlong.js';
 import { useVoiceActions } from './useVoiceActions.js';

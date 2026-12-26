@@ -6,18 +6,7 @@ import {
   type CalibrationSliderProps,
 } from './CalibrationSlider.js';
 import { lowFrame } from './frameSizes.js';
-
-const toneColors = {
-  calm: 'text.primary',
-  working: 'primary.main',
-  good: 'success.main',
-  wrong: 'warning.main',
-};
-
-export type HandleWords = {
-  text: string;
-  tone: keyof typeof toneColors;
-};
+import { type HandleWords, toneColors } from './HandleSentence.js';
 
 export type CalibrationHandleProps = {
   words: HandleWords;

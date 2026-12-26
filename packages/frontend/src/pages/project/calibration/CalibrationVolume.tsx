@@ -1,29 +1,20 @@
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import { Slider, Typography } from '@mui/material';
-import { type FC, useState } from 'react';
+import { type EngineOutputVolume } from '@musetric/engine';
+import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type CalibrationPhase } from './useCalibrationFlow.js';
-import { useOutputVolume } from './useOutputVolume.js';
-
-const loudEnoughVolume = 1 / 3;
+import { loudEnoughVolume } from './useOutputVolume.js';
 
 export type CalibrationVolumeProps = {
-  phase: CalibrationPhase;
+  outputVolume: EngineOutputVolume;
+  onChange: (volume: number) => void;
 };
 
 export const CalibrationVolume: FC<CalibrationVolumeProps> = (props) => {
-  const { phase } = props;
+  const { outputVolume, onChange } = props;
   const { t } = useTranslation();
-  const { outputVolume, setVolume } = useOutputVolume();
-  const [turnedPhase, setTurnedPhase] = useState<CalibrationPhase>();
-  if (!outputVolume) {
-    return undefined;
-  }
   const { volume, steps } = outputVolume;
   const low = volume < loudEnoughVolume;
-  if (!low && phase !== 'quiet' && phase !== turnedPhase) {
-    return undefined;
-  }
   return (
     <>
       <VolumeUpIcon
@@ -47,15 +38,12 @@ export const CalibrationVolume: FC<CalibrationVolumeProps> = (props) => {
         marks={[{ value: steps * loudEnoughVolume }]}
         color={low ? 'warning' : 'primary'}
         onChange={(_, value) => {
-          if (Array.isArray(value)) {
-            return;
-          }
-          setTurnedPhase(phase);
-          setVolume(value / steps);
+          onChange(value / steps);
         }}
         sx={{
           flex: 1,
           py: 4,
+          '&.MuiSlider-marked': { mb: 0 },
           '& .MuiSlider-mark': {
             width: 2,
             height: 12,
@@ -66,7 +54,7 @@ export const CalibrationVolume: FC<CalibrationVolumeProps> = (props) => {
       <Typography
         variant='body2'
         sx={{
-          width: 36,
+          width: 38,
           textAlign: 'right',
           color: low ? 'warning.main' : 'text.primary',
         }}

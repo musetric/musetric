@@ -1,6 +1,6 @@
 import { type VoiceLevelState } from '@musetric/engine';
 import { type TFunction } from 'i18next';
-import { type HandleWords } from '../calibration/CalibrationHandle.js';
+import { type HandleWords } from '../calibration/HandleSentence.js';
 import { type MissedVoice } from './findVoice.js';
 import { type VoicePhase } from './useVoicePhase.js';
 import { type VoiceCalibrationState } from './voiceCalibrationState.js';

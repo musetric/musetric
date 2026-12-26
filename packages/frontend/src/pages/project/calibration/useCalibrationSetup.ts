@@ -1,5 +1,4 @@
 import {
-  type AudioOutputSourceKind,
   classifyAudioOutputDevice,
   resolveAudioInputDevice,
   resolveAudioOutputDevice,
@@ -7,20 +6,18 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import {
+  type CalibrationDevice,
   type CalibrationPlace,
   type CalibrationSpot,
-  type CalibrationTexts,
   getCalibrationDevice,
   getCalibrationPlace,
   getCalibrationSpot,
-  useCalibrationTexts,
-} from './calibrationTexts.js';
+} from './calibrationPlace.js';
 
 export type CalibrationSetup = {
-  kind: AudioOutputSourceKind;
+  device: CalibrationDevice;
   place: CalibrationPlace;
   spot: CalibrationSpot;
-  texts: CalibrationTexts;
   outputLabel: string;
 };
 
@@ -40,13 +37,10 @@ export const useCalibrationSetup = (): CalibrationSetup => {
   const kind = output ? classifyAudioOutputDevice(output) : 'unknown';
   const place = getCalibrationPlace(kind, output?.label ?? '');
   const device = getCalibrationDevice();
-  const spot = getCalibrationSpot(device, input?.label ?? '');
-  const texts = useCalibrationTexts(place, device, spot);
   return {
-    kind,
+    device,
     place,
-    spot,
-    texts,
+    spot: getCalibrationSpot(device, input?.label ?? ''),
     outputLabel: output?.label || t('pages.project.calibration.thisOutput'),
   };
 };

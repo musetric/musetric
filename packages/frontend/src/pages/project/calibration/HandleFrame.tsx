@@ -14,14 +14,18 @@ const sheetHeight = `min(664px, calc(${sheetMaxHeight} - ${windowHeight.head + w
 
 const wideHeight = `min(440px, calc(var(--visible-height, 100dvh) - ${heightAroundContent + aroundWindow}px))`;
 
-export type FrameAction = {
+export type CalibrationAction = {
   label: string;
-  icon?: ReactNode;
-  next: boolean;
   onClick?: () => void;
 };
 
+export type FrameAction = CalibrationAction & {
+  icon?: ReactNode;
+  next: boolean;
+};
+
 export type HandleFrameProps = {
+  fits?: boolean;
   handle: ReactNode;
   picture: ReactNode;
   words?: ReactNode;
@@ -31,19 +35,23 @@ export type HandleFrameProps = {
 };
 
 export const HandleFrame: FC<HandleFrameProps> = (props) => {
-  const { handle, picture, words, songLine, sound, wayOn } = props;
+  const { fits = false, handle, picture, words } = props;
+  const { songLine, sound, wayOn } = props;
+  const pictureHeight = fits ? 'auto' : 136;
 
   return (
     <Box
       sx={{
         display: 'grid',
-        height: sheetHeight,
+        height: fits ? 'auto' : sheetHeight,
         columnGap: { xs: 6, md: 8 },
         gridTemplateColumns: 'minmax(0, 1fr)',
-        gridTemplateRows: 'auto 136px minmax(0, 1fr) auto auto',
+        gridTemplateRows: fits
+          ? 'repeat(5, auto)'
+          : 'auto 136px minmax(0, 1fr) auto auto',
         gridTemplateAreas: '"handle" "picture" "words" "songLine" "actions"',
         [wideFrame]: {
-          height: wideHeight,
+          height: fits ? 'auto' : wideHeight,
           gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)',
           gridTemplateRows: 'auto minmax(0, 1fr) auto auto',
           gridTemplateAreas:
@@ -55,9 +63,9 @@ export const HandleFrame: FC<HandleFrameProps> = (props) => {
       <Box
         sx={{
           gridArea: 'picture',
-          mt: 2,
-          [wideFrame]: { height: 136, mt: 0 },
-          [lowFrame]: { height: 128 },
+          mt: fits ? 0 : 2,
+          [wideFrame]: { height: pictureHeight, mt: 0 },
+          [lowFrame]: { height: fits ? 'auto' : 128 },
           ...(!words && {
             gridRowEnd: 'words-end',
             [wideFrame]: { gridRowEnd: 'words-end', mt: 0 },

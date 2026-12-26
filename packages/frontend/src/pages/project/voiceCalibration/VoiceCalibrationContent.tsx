@@ -4,10 +4,12 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { type CalibrationAction } from '../calibration/CalibrationFrame.js';
 import { CalibrationHandle } from '../calibration/CalibrationHandle.js';
 import { CalibrationSongLine } from '../calibration/CalibrationSongLine.js';
-import { HandleFrame } from '../calibration/HandleFrame.js';
+import {
+  type CalibrationAction,
+  HandleFrame,
+} from '../calibration/HandleFrame.js';
 import { PieceWords } from './PieceWords.js';
 import { useVoiceActions } from './useVoiceActions.js';
 import { useVoicePhase } from './useVoicePhase.js';
