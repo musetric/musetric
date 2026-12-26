@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, thread};
 
 use musetric_native_engine::{
     loop_tries::{LoopTry, LoopTryPage},
@@ -71,6 +71,21 @@ pub(super) fn start_loop_try<R: Runtime>(
             Ok(engine.loop_tries.record(take_id, Box::new(shown)))
         })
     })
+}
+
+#[tauri::command]
+pub(super) async fn clean_loop_try<R: Runtime>(
+    app: AppHandle<R>,
+    take_id: String,
+) -> Result<(), String> {
+    let server = app.try_state::<EmbeddedServer>().ok_or(NO_HOST)?;
+    let workers = server.cleaning_workers();
+    let tries = Arc::clone(&app.state::<Engine>().loop_tries);
+    blocking(move || {
+        thread::scope(|scope| scope.spawn(|| tries.clean(&take_id, &workers)).join())
+            .map_err(|_| format!("the song was not taken out of the try {take_id}"))
+    })
+    .await
 }
 
 #[tauri::command]

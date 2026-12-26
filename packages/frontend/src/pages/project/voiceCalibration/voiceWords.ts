@@ -1,7 +1,7 @@
 import { type VoiceLevelState } from '@musetric/engine';
 import { type TFunction } from 'i18next';
 import { type HandleWords } from '../calibration/CalibrationHandle.js';
-import { type MissedSinging } from './singing.js';
+import { type MissedVoice } from './findVoice.js';
 import { type VoicePhase } from './useVoicePhase.js';
 import { type VoiceCalibrationState } from './voiceCalibrationState.js';
 import {
@@ -90,25 +90,11 @@ export const describeSilence = (t: TFunction): HandleWords => ({
   tone: 'calm',
 });
 
-const describeOnSpeaker = (t: TFunction, phase: VoicePhase): HandleWords => {
-  if (phase === 'counting') {
-    return describeSilence(t);
-  }
-  return phase === 'singing'
-    ? {
-        text: t('pages.project.voiceCalibration.words.singing'),
-        tone: 'working',
-      }
-    : {
-        text: t('pages.project.voiceCalibration.words.cleaning'),
-        tone: 'calm',
-      };
-};
-
 export type ToldVoice = {
   phase: VoicePhase;
   handle: VoiceHandle;
   heardSeconds: number;
+  onSpeaker: boolean;
 };
 
 export const describeVoice = (
@@ -116,25 +102,15 @@ export const describeVoice = (
   state: VoiceCalibrationState,
   told: ToldVoice,
 ): HandleWords => {
-  const { missed, room, silence, hand } = state;
-  const { phase, handle, heardSeconds } = told;
-  const missedWords: Record<MissedSinging, string> = {
+  const { missed, hand } = state;
+  const { phase, handle, heardSeconds, onSpeaker } = told;
+  const missedWords: Record<MissedVoice, string> = {
     silent: t('pages.project.voiceCalibration.words.silent'),
     short: t('pages.project.voiceCalibration.words.short'),
     broken: t('pages.project.voiceCalibration.words.broken'),
-    failed: t('pages.project.voiceCalibration.words.failed'),
   };
   if (missed) {
     return { text: missedWords[missed], tone: 'wrong' };
-  }
-  if (silence) {
-    return describeOnSpeaker(t, phase);
-  }
-  if (room === 'loud' && hand === undefined) {
-    return {
-      text: t('pages.project.voiceCalibration.words.room'),
-      tone: 'wrong',
-    };
   }
   if (phase === 'counting') {
     return {
@@ -142,7 +118,14 @@ export const describeVoice = (
       tone: 'calm',
     };
   }
-  const listens = phase === 'measuring' || heardSeconds < heardFirstSeconds;
+  if (phase === 'measuring' && onSpeaker) {
+    return {
+      text: t('pages.project.voiceCalibration.words.cleaning'),
+      tone: 'calm',
+    };
+  }
+  const listens =
+    phase === 'measuring' || (!onSpeaker && heardSeconds < heardFirstSeconds);
   if (phase !== 'open' && listens) {
     return {
       text: t('pages.project.voiceCalibration.words.listening'),

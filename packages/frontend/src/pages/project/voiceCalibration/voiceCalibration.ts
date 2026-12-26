@@ -7,10 +7,13 @@ import {
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { engine } from '../../../engine/engine.js';
 import { waitForTake } from '../calibration/takeActions.js';
-import { type RunUp } from '../count/runUp.js';
 import { useProjectStore } from '../store.js';
-import { createVoiceFinder, findVoice, type SungSong } from './findVoice.js';
-import { hearOnSpeaker, moveToSilence } from './hearOnSpeaker.js';
+import {
+  createVoiceFinder,
+  findVoice,
+  type MissedVoice,
+  type SungSong,
+} from './findVoice.js';
 import {
   mixPiece,
   placePiece,
@@ -18,18 +21,13 @@ import {
   type VoiceName,
 } from './playPiece.js';
 import { type RecordedSong, recordPiece } from './recordPiece.js';
-import {
-  isRouteLeft,
-  type MissedSinging,
-  type Singing,
-  tellMissed,
-} from './singing.js';
+import { isRouteLeft, type Singing, tellMissed } from './singing.js';
 import { getSongWords } from './songWords.js';
 import {
   initialState,
   type VoiceCalibrationState,
 } from './voiceCalibrationState.js';
-import { keepHand, turnHandle, type VoiceHandle } from './voiceHandle.js';
+import { keepHand, turnHandle } from './voiceHandle.js';
 import { watchSinging } from './watchSinging.js';
 
 const wholePieceSeconds = 0.5;
@@ -93,7 +91,7 @@ export const createVoiceCalibration = (
     }
     dropHeard();
     ({ inputKey } = readLevel());
-    store.setState({ piece, missed: undefined, room: undefined });
+    store.setState({ piece, missed: undefined });
     placePiece(piece);
   };
 
@@ -116,12 +114,7 @@ export const createVoiceCalibration = (
   ) => {
     singing?.letGo();
     singing = undefined;
-    store.setState({
-      ...ended,
-      step: 'open',
-      silence: undefined,
-      finding: undefined,
-    });
+    store.setState({ ...ended, step: 'open', finding: undefined });
     const { heard, hand } = store.getState();
     if (readLevel().singerGainDb !== undefined) {
       keepHand(hand);
@@ -134,7 +127,7 @@ export const createVoiceCalibration = (
     followLevel();
   };
 
-  const goBack = (missed?: MissedSinging) => {
+  const goBack = (missed?: MissedVoice) => {
     const { piece } = store.getState();
     if (piece && singing) {
       const { listening } = singing;
@@ -150,10 +143,6 @@ export const createVoiceCalibration = (
   const stopSinging = async () => {
     const ended = singing;
     if (!songIsAside || !ended) {
-      return;
-    }
-    if (store.getState().silence) {
-      ended.letGo();
       return;
     }
     store.setState({ step: 'measuring' });
@@ -185,7 +174,7 @@ export const createVoiceCalibration = (
     if (!piece || !singing || !sungTry || heardTake?.takeId !== sungTry.id) {
       return;
     }
-    const miss = (missed?: MissedSinging) => {
+    const miss = (missed?: MissedVoice) => {
       engine.player.deleteTry(sungTry.id);
       goBack(missed);
     };
@@ -213,51 +202,6 @@ export const createVoiceCalibration = (
         toSeconds: sungTo < toSeconds - wholePieceSeconds ? sungTo : toSeconds,
       },
     });
-  };
-
-  const beginSinging = (run: Singing, handle: VoiceHandle, silence?: RunUp) => {
-    singing = run;
-    store.setState({
-      step: 'singing',
-      silence,
-      missed: undefined,
-      finding: handle,
-      listening: 'both',
-    });
-    mix();
-  };
-
-  const singOnSpeaker = async (piece: SongPiece, handle: VoiceHandle) => {
-    const stopping = new AbortController();
-    const run: Singing = {
-      route: readLevel(),
-      listening: store.getState().listening,
-      letGo: () => {
-        stopping.abort();
-      },
-    };
-    beginSinging(run, handle, moveToSilence(piece));
-    const isWanted = () => singing === run;
-    const found = await hearOnSpeaker({
-      lead: song.lead,
-      piece,
-      stopping,
-      isWanted,
-      onSung: () => {
-        if (isWanted()) {
-          store.setState({ step: 'measuring' });
-        }
-      },
-    });
-    if (!isWanted()) {
-      return;
-    }
-    if ('room' in found) {
-      dropHeard();
-      endSinging(piece, found);
-    } else {
-      goBack(found.missed);
-    }
   };
 
   return {
@@ -331,20 +275,22 @@ export const createVoiceCalibration = (
         return;
       }
       placePiece(piece);
-      const level = readLevel();
-      const handle = { gainDb: level.gainDb, markDb: level.singerGainDb };
-      if (level.songReachesMicrophone) {
-        await singOnSpeaker(piece, handle);
-        return;
-      }
+      const { inputKey: key, songReachesMicrophone, ...level } = readLevel();
       const run: Singing = {
-        route: level,
+        route: { inputKey: key, songReachesMicrophone },
         listening,
-        find: createVoiceFinder(song),
+        find: songReachesMicrophone ? undefined : createVoiceFinder(song),
         letGo: engine.voiceLevel.holdUnlimited(),
       };
-      beginSinging(run, handle);
-      await recordPiece(song, piece);
+      singing = run;
+      store.setState({
+        step: 'singing',
+        missed: undefined,
+        finding: { gainDb: level.gainDb, markDb: level.singerGainDb },
+        listening: 'both',
+      });
+      mix();
+      await recordPiece(song, piece, songReachesMicrophone);
       if (singing === run && !engine.store.get().loopTryPhase) {
         void stopSinging();
       }

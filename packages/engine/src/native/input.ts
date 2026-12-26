@@ -10,6 +10,7 @@ import { type EngineProject } from '../project/index.js';
 import { type NativeBridge } from './bridge.js';
 
 const startWords = 0;
+const songOutTimeoutMs = 20_000;
 
 type HostedTake = {
   ended: Promise<void>;
@@ -70,6 +71,9 @@ const hostLoopTry = (
 
   const readSung = async (startFrame: number) => {
     try {
+      if (take.withoutSong) {
+        await bridge.cleanLoopTry(takeId);
+      }
       return {
         startFrame,
         samples: await bridge.readLoopTry(takeId),
@@ -133,7 +137,10 @@ export const createNativeInput = (bridge: NativeBridge): AudioThreadInput => ({
     }
     return async () => {
       await waitWithTimeout(playback.flushRecording(), takeEndTimeoutMs);
-      await waitWithTimeout(hosted.ended, takeEndTimeoutMs);
+      await waitWithTimeout(
+        hosted.ended,
+        take.withoutSong ? songOutTimeoutMs : takeEndTimeoutMs,
+      );
     };
   },
   keepLoopTries: (tryIds) => {

@@ -3,9 +3,16 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use musetric_dsp::{CHANNELS, gap::Gap};
+use musetric_dsp::{
+    CHANNELS,
+    cancel::{Take, Workers, take_out_song},
+    gap::Gap,
+};
 
-use crate::take::{TakeReport, TakeStore};
+use crate::{
+    output::SAMPLE_RATE,
+    take::{TakeReport, TakeStore},
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoopTry {
@@ -49,6 +56,23 @@ impl LoopTries {
     #[must_use]
     pub fn take_played(&self, id: &str) -> Option<Vec<f32>> {
         lock(&self.0).played.remove(id)
+    }
+
+    pub fn clean(&self, id: &str, workers: &dyn Workers) {
+        let (Some(held), Some(played)) = (self.find(id), self.take_played(id)) else {
+            return;
+        };
+        workers.begin();
+        let take = Take {
+            sung: &held.samples,
+            played: played.as_chunks().0,
+            sample_rate: SAMPLE_RATE,
+            hint: None,
+        };
+        let cleaned = take_out_song(&take, workers).take;
+        if let Some(kept) = lock(&self.0).tries.get_mut(id) {
+            kept.samples = cleaned.into();
+        }
     }
 
     pub fn keep(&self, ids: &[String]) {
@@ -189,6 +213,8 @@ fn lock<Value>(shared: &Mutex<Value>) -> MutexGuard<'_, Value> {
 
 #[cfg(test)]
 mod tests {
+    use musetric_dsp::CHANNELS;
+
     use super::{Sung, lock};
     use crate::loop_tries::{LoopTries, LoopTry};
 
@@ -222,6 +248,25 @@ mod tests {
         sung.write_played(2, &[0.25, -0.25]);
         sung.write_played(1, &[0.5, -0.5]);
         assert_eq!(sung.played, [0.0, 0.0, 0.5, -0.5, 0.25, -0.25]);
+    }
+
+    #[test]
+    fn cleans_a_try_once_of_the_song_played_beside_it() {
+        let tries = LoopTries::default();
+        let voice = [0.5; 960];
+        for id in ["beside", "alone"] {
+            lock(&tries.0).tries.insert(id.to_owned(), held(&voice));
+        }
+        let silence = vec![0.0; voice.len() * CHANNELS];
+        lock(&tries.0).played.insert("beside".to_owned(), silence);
+        for id in ["beside", "alone", "another"] {
+            tries.clean(id, &1_usize);
+        }
+        let cleaned = tries.find("beside").expect("the try is still held");
+        assert_eq!((cleaned.start_frame, cleaned.samples.len()), (7, 960));
+        assert_eq!(tries.take_played("beside"), None);
+        assert_eq!(tries.find("alone"), Some(held(&voice)));
+        assert_eq!(tries.find("another"), None);
     }
 
     #[test]

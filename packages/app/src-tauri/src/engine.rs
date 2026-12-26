@@ -699,6 +699,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             calibration::calibrate,
             calibration::stop_calibration,
             loop_tries::start_loop_try,
+            loop_tries::clean_loop_try,
             loop_tries::read_loop_try,
             loop_tries::take_loop_try_song,
             loop_tries::keep_loop_tries,

@@ -11,6 +11,7 @@ export type RecordedSong = {
 export const recordPiece = async (
   song: RecordedSong,
   piece: SongPiece,
+  withoutSong: boolean,
 ): Promise<void> => {
   const { projectId, subtitle } = song;
   const { sampleRate } = engine.opened;
@@ -24,6 +25,7 @@ export const recordPiece = async (
     await engine.player.recordTry(projectId, {
       ...plan,
       sungFrame: Math.min(plan.sungFrame, farFrame),
+      withoutSong,
     });
   } catch (error) {
     console.error('The piece was not recorded', error);

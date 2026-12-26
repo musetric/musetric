@@ -31,6 +31,7 @@ export type TakeStart = {
   octave: number;
   gainDb: number;
   pass: boolean;
+  withoutSong?: boolean;
 };
 
 export type TakeTargets = {

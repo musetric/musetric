@@ -19,12 +19,10 @@ export const isRouteLeft = (singing: Singing, now: SingingRoute): boolean =>
   singing.route.inputKey !== now.inputKey ||
   singing.route.songReachesMicrophone !== now.songReachesMicrophone;
 
-export type MissedSinging = MissedVoice | 'failed';
-
 export const tellMissed = (
   singing: Singing,
-  missed: MissedSinging | undefined,
-): MissedSinging | undefined => {
+  missed: MissedVoice | undefined,
+): MissedVoice | undefined => {
   const { ending } = singing;
   if (ending === 'silent') {
     return ending;
