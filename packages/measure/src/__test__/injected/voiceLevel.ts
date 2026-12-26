@@ -57,8 +57,8 @@ type VoiceStep = VoiceRun['steps'][number];
 const kindOfText = new Map<string, VoiceStep['kind']>([
   ['Get ready', 'quiet'],
   ['Stay silent for a moment', 'quiet'],
-  ['Sing as you will in your takes', 'singing'],
-  ['Measuring your voice', 'measuring'],
+  ['Keep singing', 'singing'],
+  ['Listening', 'measuring'],
 ]);
 
 const classify = (texts: string[]): VoiceStep['kind'] =>
@@ -157,8 +157,10 @@ const closeStep = async (steps: VoiceSteps, dialog: Element) => {
   if (!dialog.isConnected) {
     return;
   }
-  run.offered = [...dialog.querySelectorAll(buttonSelector)].map(readText);
-  const done = findByText(dialog, buttonSelector, doneText);
+  run.offered = [
+    ...dialog.querySelectorAll(`${buttonSelector}:not(:disabled)`),
+  ].map(readText);
+  const done = findByText(dialog, `${buttonSelector}:not(:disabled)`, doneText);
   run.closedWith = done ? doneText : crossText;
   await input(tapAt(done ?? findCloseButton(dialog)));
   if (!(await waitUntil(() => !dialog.isConnected, closeMs))) {

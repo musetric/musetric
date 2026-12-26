@@ -4,7 +4,7 @@ import { WindowCross } from './WindowCross.js';
 
 export type WindowHeadProps = {
   title: string;
-  caption?: string;
+  caption?: ReactNode;
   action?: ReactNode;
   onTitlePress?: () => void;
   onClose: () => void;
@@ -22,7 +22,7 @@ export const WindowHead: FC<WindowHeadProps> = (props) => {
         direction='row'
         sx={{
           flexGrow: 1,
-          flexWrap: 'wrap',
+          minWidth: 0,
           alignItems: 'baseline',
           columnGap: 2,
         }}
@@ -42,7 +42,10 @@ export const WindowHead: FC<WindowHeadProps> = (props) => {
           {title}
         </Typography>
         {caption !== undefined && (
-          <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
+          <Typography
+            noWrap
+            sx={{ flex: '1 1 0', fontSize: 12, color: 'text.secondary' }}
+          >
             {caption}
           </Typography>
         )}

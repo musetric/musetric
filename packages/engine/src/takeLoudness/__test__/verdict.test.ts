@@ -53,6 +53,7 @@ describe('the loudness of a take against the singer', () => {
     const silent = lead.map(() => roomDb);
     expect(judgeTakeLoudness({ lead, voice: silent })).toEqual({
       kind: 'none',
+      leadSeconds: 26,
       sungSeconds: 0,
       heldSeconds: 0,
     });

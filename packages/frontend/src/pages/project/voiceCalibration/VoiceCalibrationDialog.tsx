@@ -6,11 +6,9 @@ import { endpoints } from '../../../api/index.js';
 import { SheetDialog } from '../../../components/window/SheetDialog.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { calibrationWidth } from '../calibration/frameSizes.js';
-import {
-  useCalibrationLeaving,
-  useCalibrationStep,
-} from '../calibration/useCalibrationOrder.js';
+import { useCalibrationLeaving } from '../calibration/useCalibrationOrder.js';
 import { useProjectStore } from '../store.js';
+import { MicrophoneCaption } from './MicrophoneCaption.js';
 import { SingAlongContent } from './SingAlongContent.js';
 import { createVoiceCalibration } from './voiceCalibration.js';
 import { VoiceCalibrationContent } from './VoiceCalibrationContent.js';
@@ -45,7 +43,6 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
     [project.id, subtitle, lead, songGainDb],
   );
   const leaving = useCalibrationLeaving('voice', prompt);
-  const step = useCalibrationStep('voice');
   const songReaches = useEngineStore(
     (state) => state.voiceLevel.songReachesMicrophone,
   );
@@ -82,30 +79,28 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
     return undefined;
   }
 
+  const wayOn = { label: leaving.label, onClick: finish };
+
   return (
     <SheetDialog
       open
       width={calibrationWidth}
       title={t('pages.project.audioSettings.voiceLevel.title')}
-      caption={step}
+      caption={
+        <MicrophoneCaption
+          calibration={songReaches ? undefined : calibration}
+        />
+      }
       onClose={close}
     >
-      {songReaches && (
-        <SingAlongContent
-          lead={lead}
-          fromSettings={prompt === 'settings'}
-          finish={{ label: leaving.label, onClick: finish }}
-        />
-      )}
+      {songReaches && <SingAlongContent lead={lead} finish={wayOn} />}
       {!songReaches && subtitle && lead && calibration && (
         <VoiceCalibrationContent
-          finishLabel={leaving.label}
           calibration={calibration}
           subtitle={subtitle}
           lead={lead}
           songGainDb={songGainDb}
-          fromSettings={prompt === 'settings'}
-          onFinish={finish}
+          finish={wayOn}
         />
       )}
     </SheetDialog>

@@ -1,75 +1,110 @@
-import MicIcon from '@mui/icons-material/Mic';
 import { type api } from '@musetric/api';
-import { isTryWriting } from '@musetric/engine';
-import { type FC, useMemo } from 'react';
+import { heardBlockSeconds, isPlaying } from '@musetric/engine';
+import { type FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
-import { useEngineClock } from '../../../engine/enginePosition.js';
-import { CalibrationFrame } from '../calibration/CalibrationFrame.js';
-import { getPieceLines, getSongLines } from './pieceLines.js';
-import { useMicrophoneName } from './useMicrophoneName.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { type CalibrationAction } from '../calibration/CalibrationFrame.js';
+import { CalibrationHandle } from '../calibration/CalibrationHandle.js';
+import { CalibrationSongLine } from '../calibration/CalibrationSongLine.js';
+import { HandleFrame } from '../calibration/HandleFrame.js';
+import { PieceWords } from './PieceWords.js';
 import { useVoiceActions } from './useVoiceActions.js';
-import { useVoiceMessage } from './useVoiceMessage.js';
+import { useVoicePhase } from './useVoicePhase.js';
+import { useVoiceSlider } from './useVoiceSlider.js';
 import {
   type VoiceCalibration,
   type VoiceCalibrationState,
 } from './voiceCalibration.js';
-import { VoiceMiddle } from './VoiceMiddle.js';
-import { getVoiceScene } from './voiceScene.js';
+import { getVoiceHandle } from './voiceHandle.js';
+import { VoicePicture } from './VoicePicture.js';
+import { describeVoice } from './voiceWords.js';
 
 type VoicePieceProps = {
-  finishLabel: string;
   calibration: VoiceCalibration;
   state: VoiceCalibrationState & Required<Pick<VoiceCalibrationState, 'piece'>>;
   subtitle: api.subtitle.Segment[];
   lead: api.leadLoudness.get.Response;
   songGainDb: number;
-  fromSettings: boolean;
-  onFinish: () => void;
+  finish: Required<CalibrationAction>;
 };
 
 const VoicePiece: FC<VoicePieceProps> = (props) => {
-  const { finishLabel, calibration, state, subtitle, lead } = props;
-  const { songGainDb, fromSettings, onFinish } = props;
-  const writing = useEngineClock((clock, song) => isTryWriting(song, clock));
-  const scene = getVoiceScene(state, writing);
-  const piece = state.picked ?? state.piece;
-  const lines = useMemo(() => getSongLines(subtitle), [subtitle]);
-  const sungLines = useMemo(() => getPieceLines(lines, piece), [lines, piece]);
-  const microphone = useMicrophoneName();
-  const message = useVoiceMessage({
-    scene,
-    piece,
-    lineCount: sungLines.length,
-    heard: state.heard,
-    microphone: microphone.split(' (')[0],
-    fromSettings,
+  const { calibration, state, subtitle, lead, songGainDb, finish } = props;
+  const { piece, heard, missed, hand } = state;
+  const { t } = useTranslation();
+  const voiceLevel = useEngineStore((song) => song.voiceLevel);
+  const playing = useEngineStore(isPlaying);
+  const phase = useVoicePhase(state);
+  const open = phase === 'open';
+  const live = useEngineStore((song) =>
+    phase === 'singing' || phase === 'measuring'
+      ? song.loopTryLoudness
+      : undefined,
+  );
+  const handle = getVoiceHandle(state, voiceLevel);
+  const slider = useVoiceSlider({
+    handle,
+    markLabel: t('pages.project.voiceCalibration.number.singer'),
+    onTurn: calibration.turn,
   });
-  const { secondary, primary } = useVoiceActions(calibration, scene, {
-    label: finishLabel,
-    onClick: () => {
-      calibration.keep();
-      onFinish();
+  const actions = useVoiceActions(
+    {
+      running: !open,
+      missed: missed !== undefined,
+      again: heard !== undefined || missed !== undefined,
+      turned: hand !== undefined,
+      sing: () => {
+        void calibration.sing();
+      },
+      stop: calibration.stop,
+      keep: calibration.keep,
     },
-  });
+    finish,
+  );
 
   return (
-    <CalibrationFrame
-      device={{ icon: <MicIcon fontSize='small' />, name: microphone }}
-      middle={
-        <VoiceMiddle
-          calibration={calibration}
-          state={state}
-          scene={scene}
-          piece={piece}
-          lines={lines}
-          sungLines={sungLines}
-          lead={lead}
-          songGainDb={songGainDb}
+    <HandleFrame
+      {...actions}
+      handle={
+        <CalibrationHandle
+          words={describeVoice(t, state, {
+            phase,
+            handle,
+            heardSeconds: (live?.lufs.length ?? 0) * heardBlockSeconds,
+          })}
+          slider={slider}
         />
       }
-      message={message}
-      secondary={secondary}
-      primary={primary}
+      picture={
+        <VoicePicture
+          calibration={calibration}
+          state={state}
+          piece={piece}
+          lead={lead}
+          songGainDb={songGainDb}
+          handle={handle}
+          counting={phase === 'counting'}
+          live={live}
+        />
+      }
+      words={
+        <PieceWords
+          subtitle={subtitle}
+          piece={piece}
+          lit={open ? playing || heard !== undefined : live !== undefined}
+          onChoose={open ? calibration.choose : undefined}
+        />
+      }
+      songLine={
+        <CalibrationSongLine
+          piece={{ ...piece, toSeconds: heard?.toSeconds ?? piece.toSeconds }}
+          playing={playing || !open}
+          writing={live !== undefined}
+          onPlay={open ? calibration.play : calibration.stop}
+          onChoose={calibration.choose}
+        />
+      }
     />
   );
 };

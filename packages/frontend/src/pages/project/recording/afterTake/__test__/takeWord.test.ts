@@ -9,6 +9,7 @@ import {
 
 const heardAs = (kind: TakeLoudness['kind']): TakeLoudness => ({
   kind,
+  leadSeconds: 20,
   sungSeconds: 20,
   heldSeconds: 20,
   offset: { offsetDb: 3, leastDb: -4, mostDb: 5 },

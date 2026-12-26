@@ -5,7 +5,7 @@ import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useTakeSong } from '../takeSong.js';
 import { openVoiceCalibration } from '../voiceCalibration/openVoiceCalibration.js';
-import { useVoiceNumber } from '../voiceCalibration/useVoiceNumber.js';
+import { describeKept } from '../voiceCalibration/voiceWords.js';
 import { CalibrationRow, type CalibrationRowMark } from './CalibrationRow.js';
 
 const getMark = (voiceLevel: VoiceLevelState): CalibrationRowMark => {
@@ -13,22 +13,6 @@ const getMark = (voiceLevel: VoiceLevelState): CalibrationRowMark => {
     return 'missing';
   }
   return voiceLevel.singerGainDb === undefined ? 'manual' : 'calibrated';
-};
-
-const useStatus = (mark: CalibrationRowMark): string => {
-  const { t } = useTranslation();
-  const { text, standing } = useVoiceNumber();
-  const texts: Record<CalibrationRowMark, string> = {
-    calibrated: t('pages.project.audioSettings.voiceLevel.calibrated', {
-      number: text,
-      standing,
-    }),
-    manual: t('pages.project.audioSettings.voiceLevel.manual', {
-      number: text,
-    }),
-    missing: t('pages.project.audioSettings.needed'),
-  };
-  return texts[mark];
 };
 
 const useCaption = (voiceLevel: VoiceLevelState): string | undefined => {
@@ -57,7 +41,11 @@ export const VoiceLevelRow: FC<VoiceLevelRowProps> = (props) => {
     <CalibrationRow
       title={t('pages.project.audioSettings.voiceLevel.title')}
       mark={mark}
-      status={useStatus(mark)}
+      status={
+        voiceLevel.set
+          ? describeKept(t, voiceLevel, song.lead !== undefined)
+          : t('pages.project.audioSettings.needed')
+      }
       caption={useCaption(voiceLevel)}
       disabled={disabled || voiceLevel.refused || !engine.supports('recording')}
       onClick={() => {

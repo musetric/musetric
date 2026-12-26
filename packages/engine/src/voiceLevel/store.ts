@@ -23,13 +23,9 @@ const load = (): Entries => {
   }
 };
 
-type TriedVoice = { input: string; voice: KeptVoice };
-
 export type VoiceLevelStore = {
   find: (input: string) => KeptVoice | undefined;
   isKept: (input: string) => boolean;
-  tryOut: (input: string, voice: KeptVoice) => void;
-  endTrial: () => void;
   keep: (input: string, voice: KeptVoice) => void;
   forget: (input: string) => void;
   isEmpty: () => boolean;
@@ -37,12 +33,8 @@ export type VoiceLevelStore = {
 
 export const createVoiceLevelStore = (): VoiceLevelStore => {
   const entries = load();
-  let tried: TriedVoice | undefined = undefined;
 
   const put = (input: string, voice: KeptVoice | undefined) => {
-    if (tried?.input === input) {
-      tried = undefined;
-    }
     entries[input] = voice;
     try {
       localStorage.setItem(voiceLevelStorageKey, JSON.stringify(entries));
@@ -52,14 +44,8 @@ export const createVoiceLevelStore = (): VoiceLevelStore => {
   };
 
   return {
-    find: (input) => (tried?.input === input ? tried.voice : entries[input]),
+    find: (input) => entries[input],
     isKept: (input) => entries[input] !== undefined,
-    tryOut: (input, voice) => {
-      tried = { input, voice };
-    },
-    endTrial: () => {
-      tried = undefined;
-    },
     isEmpty: () => Object.values(entries).every((voice) => voice === undefined),
     keep: put,
     forget: (input) => {

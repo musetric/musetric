@@ -81,15 +81,9 @@ export type HeardBesideSinger = {
   asideDb: number;
 };
 
-export type VoiceTrial = {
-  keep: () => void;
-  end: () => void;
-};
-
 export type EngineVoiceLevel = {
   setLead: (leadDb: number | undefined) => void;
   keepHeard: (heard: HeardBesideSinger) => void;
-  tryHeard: (heardDb: number) => VoiceTrial;
   setGain: (gainDb: number) => void;
   forget: () => void;
   holdUnlimited: () => () => void;
@@ -220,31 +214,6 @@ export const createEngineVoiceLevel = (
         refresh();
       };
     },
-    tryHeard: (heardDb) => {
-      const { voiceLevel, leadLoudnessDb } = store.get();
-      const { inputKey, gainDb } = voiceLevel;
-      const voice = {
-        voiceDb: voiceDbAt(gainDb - heardDb, leadLoudnessDb),
-        asideDb: heardDb,
-      };
-      const isTried = () => kept.find(inputKey) === voice;
-      kept.tryOut(inputKey, voice);
-      refresh();
-      return {
-        keep: () => {
-          if (isTried()) {
-            kept.keep(inputKey, voice);
-            refresh();
-          }
-        },
-        end: () => {
-          if (isTried()) {
-            kept.endTrial();
-            refresh();
-          }
-        },
-      };
-    },
     keepHeard: (heard) => {
       const { voiceLevel, leadLoudnessDb } = store.get();
       const { inputKey, gainDb } = voiceLevel;
@@ -319,10 +288,10 @@ export const createEngineVoiceLevel = (
                   'The audio route changed during the voice level',
                 );
               }
-              measured = measureVoiceLevel(heard, {
-                leadDb: store.get().leadLoudnessDb,
-                offsetDb: readOffsetDb(heard.singingSeconds),
-              });
+              measured = measureVoiceLevel(
+                heard,
+                readOffsetDb(heard.singingSeconds),
+              );
               return measured;
             } finally {
               unwatch();

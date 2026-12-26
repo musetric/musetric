@@ -9,7 +9,6 @@ export const waveColors = {
   singer: [200, 200, 200],
   voice: [144, 202, 249],
   fitting: [102, 187, 106],
-  broken: [255, 167, 38],
 } as const satisfies Record<string, WaveColor>;
 
 export const mixWaveColors = (

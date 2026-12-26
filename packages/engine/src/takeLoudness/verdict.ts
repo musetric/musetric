@@ -181,6 +181,7 @@ export type TakeLoudnessOffset = {
 
 export type TakeLoudness = {
   kind: TakeLoudnessKind;
+  leadSeconds: number;
   sungSeconds: number;
   heldSeconds: number;
   offset?: TakeLoudnessOffset;
@@ -191,7 +192,10 @@ export type HeardBlocks = {
   voice: readonly number[];
 };
 
-export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
+export const judgeTakeLoudness = (
+  heard: HeardBlocks,
+  leastOffsetSeconds = leastFarSeconds,
+): TakeLoudness => {
   const { lead, voice } = heard;
   const leadSings = findSinging(lead);
   const room = findRoom(voice, leadSings);
@@ -203,10 +207,11 @@ export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
   const sungSeconds = together.length * heardBlockSeconds;
   const leadSeconds = leadSings.filter(Boolean).length * heardBlockSeconds;
   const heldSeconds = countHeldSeconds(voice, leadSings, room);
+  const seconds = { leadSeconds, sungSeconds, heldSeconds };
   const isEmpty =
     leadSeconds >= leastLeadSeconds && heldSeconds < leastHeldSeconds;
-  if (sungSeconds < leastFarSeconds) {
-    return { kind: isEmpty ? 'none' : 'short', sungSeconds, heldSeconds };
+  if (sungSeconds < leastOffsetSeconds) {
+    return { kind: isEmpty ? 'none' : 'short', ...seconds };
   }
 
   const roomPower = powerOf(room);
@@ -215,7 +220,7 @@ export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
     meanLevel(blocks.map((block) => lead[block]));
   const offsetDb = measure(together);
   if (isEmpty && offsetDb <= -farDb) {
-    return { kind: 'none', sungSeconds, heldSeconds };
+    return { kind: 'none', ...seconds };
   }
   const stretches = split(together, stretchBlocks, 2).map(measure);
   const offset = {
@@ -237,10 +242,10 @@ export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
       ? 'steady'
       : 'fine';
   };
-  return { kind: kindOf(), sungSeconds, heldSeconds, offset };
+  return { kind: kindOf(), ...seconds, offset };
 };
 
-export const breaksUp = (topDb: number, microphoneGainDb: number): boolean =>
+const breaksUp = (topDb: number, microphoneGainDb: number): boolean =>
   topDb - microphoneGainDb >= fullScaleDb;
 
 export const isOverloaded = (

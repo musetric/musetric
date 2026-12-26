@@ -1,5 +1,5 @@
 import { type Store } from '../common/store.js';
-import { isLoopFixed } from '../loopState.js';
+import { isLoopFixed, isTryRunning } from '../loopState.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineRange } from '../protocol.cross.js';
 import {
@@ -53,9 +53,14 @@ export const createEnginePlayerRange = (
     }
   };
 
+  const isFixed = () => {
+    const state = store.get();
+    return state.songAside ? isTryRunning(state) : isLoopFixed(state);
+  };
+
   return {
     setRange: (range) => {
-      if (range && isLoopFixed(store.get())) {
+      if (range && isFixed()) {
         return;
       }
       store.update((draft) => {
