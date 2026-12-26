@@ -1,16 +1,21 @@
 import { Alert, Button } from '@mui/material';
-import { type OctaveHint } from '@musetric/engine';
+import { type VoiceOctave } from '@musetric/engine';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 
 export type NotesShiftedProps = {
-  octave: OctaveHint['octave'];
+  octave: VoiceOctave;
 };
 
 export const NotesShifted: FC<NotesShiftedProps> = (props) => {
   const { octave } = props;
   const { t } = useTranslation();
+  const shifted: Record<VoiceOctave, string> = {
+    [-1]: t('pages.project.octaveHint.shiftedLower'),
+    0: t('pages.project.octaveHint.shiftedSame'),
+    1: t('pages.project.octaveHint.shiftedHigher'),
+  };
 
   return (
     <Alert
@@ -27,9 +32,7 @@ export const NotesShifted: FC<NotesShiftedProps> = (props) => {
         </Button>
       }
     >
-      {octave < 0
-        ? t('pages.project.octaveHint.shiftedLower')
-        : t('pages.project.octaveHint.shiftedHigher')}
+      {shifted[octave]}
     </Alert>
   );
 };

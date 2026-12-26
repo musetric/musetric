@@ -19,6 +19,10 @@ export const OctaveNotice: FC = () => {
   return notice === 'shifted' ? (
     <NotesShifted octave={octave} />
   ) : (
-    <OctaveOffer key={notice} octave={octave} singing={notice === 'sings'} />
+    <OctaveOffer
+      key={`${notice}${octave}`}
+      octave={octave}
+      singing={notice === 'sings'}
+    />
   );
 };
