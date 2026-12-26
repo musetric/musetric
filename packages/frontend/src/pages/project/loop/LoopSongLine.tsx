@@ -13,6 +13,7 @@ import {
 } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { goToTime } from './loopActions.js';
+import { songLineHeight } from './loopBarHeight.js';
 import { type LoopOverview } from './loopOverview.js';
 
 const leastWidth = 8;
@@ -88,7 +89,7 @@ export const LoopSongLine: FC<LoopSongLineProps> = (props) => {
       aria-label={t('pages.project.loop.song')}
       sx={{
         position: 'relative',
-        height: 12,
+        height: songLineHeight,
         cursor: 'pointer',
         '&::after': {
           content: '""',

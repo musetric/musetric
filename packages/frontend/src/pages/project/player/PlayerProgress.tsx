@@ -17,14 +17,15 @@ import {
 } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { LoopBar } from '../loop/LoopBar.js';
+import { loopBarHeightSx } from '../loop/loopBarHeight.js';
 import { LoopClosing, useClosedLoop } from '../loop/LoopClosing.js';
 import { LoopTries } from '../loop/LoopTries.js';
+import { loopTriesHeight } from '../loop/LoopTriesOnPicture.js';
 import { oneLineScreen } from '../mix/rowLayout.js';
 import { useProjectStore } from '../store.js';
 import { useSeekDrag } from './useSeekDrag.js';
 
 const progressScale = 1000;
-const rowHeight = 40;
 
 const getPosition = (frameIndex: number, state: EngineState) =>
   Math.round(getSongProgress(frameIndex, state) * progressScale);
@@ -104,7 +105,13 @@ const SongProgress: FC<SongProgressProps> = (props) => {
     <Stack
       ref={keepNearbyTouches}
       direction='row'
-      sx={{ alignItems: 'center', gap: 2, height: rowHeight }}
+      sx={{
+        ...loopBarHeightSx,
+        alignItems: 'center',
+        flexGrow: 1,
+        minWidth: 0,
+        gap: 2,
+      }}
     >
       <Typography
         ref={timeRef}
@@ -161,7 +168,7 @@ export const PlayerProgress: FC = () => {
   const pictureOpen = useProjectStore((state) => state.spectrogramOpen);
   const { closed, forget } = useClosedLoop();
 
-  return looping ? (
+  return (
     <Stack
       sx={{
         gap: 1,
@@ -169,17 +176,19 @@ export const PlayerProgress: FC = () => {
         [oneLineScreen]: { flexDirection: 'row', alignItems: 'end', mb: 0 },
       }}
     >
-      {fixed && !pictureOpen && (
+      {looping && fixed && !pictureOpen && (
         <Stack
           direction='row'
-          sx={{ height: rowHeight, [oneLineScreen]: { maxWidth: '50%' } }}
+          sx={{ height: loopTriesHeight, [oneLineScreen]: { maxWidth: '50%' } }}
         >
           <LoopTries />
         </Stack>
       )}
-      <LoopBar />
+      {looping ? (
+        <LoopBar />
+      ) : (
+        <SongProgress closedLoop={closed} onLoopGone={forget} />
+      )}
     </Stack>
-  ) : (
-    <SongProgress closedLoop={closed} onLoopGone={forget} />
   );
 };
