@@ -9,6 +9,7 @@ import {
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { ProcessingFailedAlert } from '../processing/ProcessingFailedNotice.js';
 import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
+import { DoneNotice } from './DoneNotice.js';
 import { OctaveNotice } from './key/OctaveNotice.js';
 import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
 import { OwnVoiceInvite } from './mix/OwnVoiceInvite.js';
@@ -17,13 +18,11 @@ import { useUnheardVoice } from './mix/useUnheardVoice.js';
 import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
 import { RealtimeNotice } from './RealtimeNotice.js';
 import { AfterTakeNotice } from './recording/afterTake/AfterTakeNotice.js';
-import { TakeCorrectedNotice } from './recording/afterTake/TakeCorrectedNotice.js';
 import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice.js';
 import { RecordingFailedNotice } from './recording/RecordingFailedNotice.js';
 import { SpeakerTakeNotice } from './recording/SpeakerTakeNotice.js';
 import { TakeBackgroundNotice } from './recording/TakeBackgroundNotice.js';
 import { TakeLostNotice } from './recording/TakeLostNotice.js';
-import { TakeMovedNotice } from './recording/TakeMovedNotice.js';
 import { TakeRefusedNotice } from './recording/TakeRefusedNotice.js';
 import { UnsavedTakes } from './recording/UnsavedTakes.js';
 import { WhileSingingNotice } from './recording/whileSinging/WhileSingingNotice.js';
@@ -59,8 +58,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
   const calibrationOutputChange = useProjectStore(
     (state) => state.calibrationOutputChange,
   );
-  const movedTake = useProjectStore((state) => state.movedTake);
-  const correctedTake = useProjectStore((state) => state.correctedTake);
+  const forgottenCount = useProjectStore((state) => state.forgottenCount);
   const placeOpened = useProjectStore(
     (state) => state.openedPlace !== undefined,
   );
@@ -96,11 +94,10 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
         <Stack sx={oneAtATime}>
           <ReceivedSongAlert />
           {!unheardVoice?.failure && ownVoice}
-          {movedTake && <TakeMovedNotice moved={movedTake} />}
-          {correctedTake && <TakeCorrectedNotice corrected={correctedTake} />}
+          <DoneNotice />
           <WhileSingingNotice project={project} />
           <OctaveNotice />
-          <AfterTakeNotice project={project} />
+          <AfterTakeNotice key={forgottenCount} project={project} />
           {calibrationOutputChange && (
             <CalibrationOutputChangeNotice change={calibrationOutputChange} />
           )}

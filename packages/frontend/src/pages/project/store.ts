@@ -18,22 +18,11 @@ export const getAskedTake = (
 ): TakeKind | undefined =>
   prompt === 'settings' || prompt === 'take' ? undefined : prompt;
 
-export type MovedTake = {
-  projectId: number;
-  takeId: string;
-  laterSeconds: number;
-  movedFrames: number;
-};
+export type DoneWork = 'takeInTime' | 'takeAsLoud' | 'calibrationsForgotten';
 
 export type RecordingFailure = {
   change: 'create' | 'activate' | 'rename' | 'remove';
   isMade: (recordings: api.recording.Item[]) => boolean;
-};
-
-export type CorrectedTake = {
-  recordingId?: number;
-  addedDb: number;
-  putBack: () => Promise<void>;
 };
 
 export type CalibrationOutputChange = Extract<
@@ -91,8 +80,8 @@ export type ProjectState = {
   takeEndedInBackground: boolean;
   takeWaiting: boolean;
   recordingFailure?: RecordingFailure;
-  movedTake?: MovedTake;
-  correctedTake?: CorrectedTake;
+  doneWork?: DoneWork;
+  forgottenCount: number;
   quietTakeWords: string[];
 };
 
@@ -109,6 +98,7 @@ const initialState: ProjectState = {
   aboutPlacesOpen: false,
   takeEndedInBackground: false,
   takeWaiting: false,
+  forgottenCount: 0,
   quietTakeWords: [],
 };
 
@@ -157,9 +147,9 @@ export type ProjectActions = {
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
   setRecordingFailure: (value: RecordingFailure | undefined) => void;
-  setMovedTake: (value: MovedTake | undefined) => void;
+  setDoneWork: (value: DoneWork | undefined) => void;
   setQuietTakeWords: (value: string[]) => void;
-  setCorrectedTake: (value: CorrectedTake | undefined) => void;
+  tellCalibrationsForgotten: () => void;
 };
 
 type State = ProjectState & ProjectActions;
@@ -228,8 +218,13 @@ export const useProjectStore = create<State>()(
       set({ takeEndedInBackground }),
     setTakeWaiting: (takeWaiting) => set({ takeWaiting }),
     setRecordingFailure: (recordingFailure) => set({ recordingFailure }),
-    setMovedTake: (movedTake) => set({ movedTake }),
-    setCorrectedTake: (correctedTake) => set({ correctedTake }),
+    setDoneWork: (doneWork) => set({ doneWork }),
     setQuietTakeWords: (quietTakeWords) => set({ quietTakeWords }),
+    tellCalibrationsForgotten: () =>
+      set((state) => ({
+        doneWork: 'calibrationsForgotten',
+        forgottenCount: state.forgottenCount + 1,
+        quietTakeWords: [],
+      })),
   })),
 );

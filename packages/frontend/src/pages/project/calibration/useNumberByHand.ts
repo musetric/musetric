@@ -10,22 +10,19 @@ const stepMs = 10;
 export const useNumberByHand = (): CalibrationSliderProps => {
   const { t } = useTranslation();
   const frameCount = useEngineStore(getOutputLatencyFrameCount);
-  const delay = frameCount / engine.opened.sampleRate;
+  const value = Math.round((frameCount / engine.opened.sampleRate) * 1000);
   return {
-    text: t('pages.project.calibration.seconds', {
-      seconds: delay.toFixed(2),
-    }),
+    text: t('pages.project.calibration.milliseconds', { value }),
     label: t('pages.project.calibration.byHand.label'),
     lessLabel: t('pages.project.calibration.byHand.less'),
     moreLabel: t('pages.project.calibration.byHand.more'),
-    value: Math.round((delay * 1000) / stepMs) * stepMs,
+    value,
     min: 0,
     max: mostMs,
     step: stepMs,
-    onChange: (value) => {
-      const steps = Math.round(value / stepMs);
+    onChange: (next) => {
       engine.calibration.setOutputLatencyMs(
-        Math.min(mostMs, Math.max(0, steps * stepMs)),
+        Math.min(mostMs, Math.max(0, Math.round(next))),
       );
     },
   };

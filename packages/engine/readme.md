@@ -191,7 +191,10 @@ its worker or worklet.
   `keep` keeps the result only for the microphone it measured. `holdUnlimited`
   keeps the gain at 10 dB at the most while a piece is sung to be measured, so
   the limiter of a take bends neither a loud voice nor an overload; its answer
-  lets go ([#2310](https://github.com/musetric/musetric/issues/2310)). The take is written 12 dB under it, with a gain of
+  lets go ([#2310](https://github.com/musetric/musetric/issues/2310)). `forget`
+  drops what is kept for the microphone in use, as the `forget` of `calibration`
+  drops the timing kept for the devices in use, so that a first calibration can
+  be walked again. The take is written 12 dB under it, with a gain of
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level
   of the audio settings shows the voice at the level, and the voice in the

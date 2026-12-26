@@ -283,8 +283,7 @@ A page writes at most 150 lines a minute, and 150 more of warnings and errors, a
 many it left out. On Android the
 start of a page tells how the last runs of the app ended.
 
-"Save log" in the menu of a song hands the file over as an export does, and so does the page
-of a failed start. `GET /api/log` of the host gives it whole. From a phone with USB debugging, a published
+`GET /api/log` of the host gives it whole. From a phone with USB debugging, a published
 build too, while Musetric runs there:
 
 ```sh

@@ -30,13 +30,27 @@ export type VoiceLevelStore = {
   isKept: (input: string) => boolean;
   tryOut: (input: string, voice: KeptVoice) => void;
   endTrial: () => void;
-  keep: (input: string, voice: KeptVoice | undefined) => void;
+  keep: (input: string, voice: KeptVoice) => void;
+  forget: (input: string) => void;
   isEmpty: () => boolean;
 };
 
 export const createVoiceLevelStore = (): VoiceLevelStore => {
   const entries = load();
   let tried: TriedVoice | undefined = undefined;
+
+  const put = (input: string, voice: KeptVoice | undefined) => {
+    if (tried?.input === input) {
+      tried = undefined;
+    }
+    entries[input] = voice;
+    try {
+      localStorage.setItem(voiceLevelStorageKey, JSON.stringify(entries));
+    } catch (error) {
+      console.error('Failed to keep the voice of the microphone', error);
+    }
+  };
+
   return {
     find: (input) => (tried?.input === input ? tried.voice : entries[input]),
     isKept: (input) => entries[input] !== undefined,
@@ -47,16 +61,9 @@ export const createVoiceLevelStore = (): VoiceLevelStore => {
       tried = undefined;
     },
     isEmpty: () => Object.values(entries).every((voice) => voice === undefined),
-    keep: (input, voice) => {
-      if (tried?.input === input) {
-        tried = undefined;
-      }
-      entries[input] = voice;
-      try {
-        localStorage.setItem(voiceLevelStorageKey, JSON.stringify(entries));
-      } catch (error) {
-        console.error('Failed to keep the voice of the microphone', error);
-      }
+    keep: put,
+    forget: (input) => {
+      put(input, undefined);
     },
   };
 };
