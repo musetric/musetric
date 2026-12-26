@@ -76,6 +76,7 @@ export const PlaceMark: FC = () => {
     };
     render();
     const unsubscribeState = engine.store.subscribeState(render);
+    const unsubscribePosition = engine.position.subscribe(render);
     const unsubscribeAxis = engine.view.pitchAxis.subscribe(render);
     const unsubscribeResize = subscribeResizeObserver(area, () => {
       size = area.getBoundingClientRect();
@@ -83,6 +84,7 @@ export const PlaceMark: FC = () => {
     });
     return () => {
       unsubscribeState();
+      unsubscribePosition();
       unsubscribeAxis();
       unsubscribeResize();
     };
