@@ -16,6 +16,16 @@ const toSeconds = (frames: number) =>
 const readLatencyMs = (state: EngineState) =>
   Math.round(toSeconds(state.outputLatencyFrameCount) * 1000);
 
+const describeClicks = (state: EngineState) =>
+  state.calibrationClicks
+    .map((click, index) => {
+      const late = state.calibrationHeard[index];
+      return late === undefined
+        ? click
+        : `${click} ${Math.round(toSeconds(late) * 1000)} ms`;
+    })
+    .join(', ');
+
 const describeRange = (range: EngineRange | undefined) =>
   range && `${toSeconds(range.fromFrame)}-${toSeconds(range.toFrame)} s`;
 
@@ -90,6 +100,21 @@ export const logEngineState = (): void => {
       pageLog.write(`engine: ${change}`);
     }
   });
+
+  let latencyBefore = store.get().latencySource;
+  store.subscribe(
+    (state) => state.calibrating,
+    (calibrating) => {
+      const state = store.get();
+      if (calibrating) {
+        latencyBefore = state.latencySource;
+        return;
+      }
+      pageLog.write(
+        `engine: clicks from latency ${latencyBefore}: ${describeClicks(state)}`,
+      );
+    },
+  );
 
   let loopMoved: ReturnType<typeof setTimeout> | undefined = undefined;
   store.subscribe(
