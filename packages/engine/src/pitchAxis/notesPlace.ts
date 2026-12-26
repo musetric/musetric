@@ -158,11 +158,17 @@ export const createNotesPlace = (
   };
   position.subscribe(followPosition);
 
+  const stopRangeTimer = () => {
+    clearTimeout(rangeTimer);
+    rangeTimer = undefined;
+  };
+
   store.subscribe(
     (state) => state.range,
     () => {
-      clearTimeout(rangeTimer);
+      stopRangeTimer();
       rangeTimer = setTimeout(() => {
+        stopRangeTimer();
         start = undefined;
         planInGlide(askedMs);
       }, rangeSettleMs);
@@ -189,7 +195,8 @@ export const createNotesPlace = (
     setHeight: (next) => {
       if (next === height || next <= 0) return;
       height = next;
-      if (!isReady()) return;
+      const glidesSoon = rangeTimer && !store.get().asideSpan;
+      if (!isReady() || glidesSoon) return;
       store.update((state) => {
         planInto(state);
         const { asideSpan, notesCourse, spectrogramView } = state;
@@ -203,7 +210,7 @@ export const createNotesPlace = (
       });
     },
     hold: (span) => {
-      clearTimeout(rangeTimer);
+      stopRangeTimer();
       start = undefined;
       held = true;
       store.update((state) => {
