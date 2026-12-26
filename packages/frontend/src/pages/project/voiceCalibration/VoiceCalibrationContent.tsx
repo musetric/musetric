@@ -12,13 +12,11 @@ import { PieceWords } from './PieceWords.js';
 import { useVoiceActions } from './useVoiceActions.js';
 import { useVoicePhase } from './useVoicePhase.js';
 import { useVoiceSlider } from './useVoiceSlider.js';
-import {
-  type VoiceCalibration,
-  type VoiceCalibrationState,
-} from './voiceCalibration.js';
+import { type VoiceCalibration } from './voiceCalibration.js';
+import { type VoiceCalibrationState } from './voiceCalibrationState.js';
 import { getVoiceHandle } from './voiceHandle.js';
 import { VoicePicture } from './VoicePicture.js';
-import { describeVoice } from './voiceWords.js';
+import { describeRefusal, describeVoice } from './voiceWords.js';
 
 type VoicePieceProps = {
   calibration: VoiceCalibration;
@@ -31,7 +29,7 @@ type VoicePieceProps = {
 
 const VoicePiece: FC<VoicePieceProps> = (props) => {
   const { calibration, state, subtitle, lead, songGainDb, finish } = props;
-  const { piece, heard, missed, hand } = state;
+  const { piece, heard, missed, silence, room, hand } = state;
   const { t } = useTranslation();
   const voiceLevel = useEngineStore((song) => song.voiceLevel);
   const playing = useEngineStore(isPlaying);
@@ -42,6 +40,8 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
       ? song.loopTryLoudness
       : undefined,
   );
+  const writing =
+    live !== undefined || (phase === 'singing' && silence !== undefined);
   const handle = getVoiceHandle(state, voiceLevel);
   const slider = useVoiceSlider({
     handle,
@@ -52,7 +52,7 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
     {
       running: !open,
       missed: missed !== undefined,
-      again: heard !== undefined || missed !== undefined,
+      again: [heard, missed, room].some((told) => told !== undefined),
       turned: hand !== undefined,
       sing: () => {
         void calibration.sing();
@@ -68,11 +68,15 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
       {...actions}
       handle={
         <CalibrationHandle
-          words={describeVoice(t, state, {
-            phase,
-            handle,
-            heardSeconds: (live?.lufs.length ?? 0) * heardBlockSeconds,
-          })}
+          words={
+            voiceLevel.refused
+              ? describeRefusal(t)
+              : describeVoice(t, state, {
+                  phase,
+                  handle,
+                  heardSeconds: (live?.lufs.length ?? 0) * heardBlockSeconds,
+                })
+          }
           slider={slider}
         />
       }
@@ -85,6 +89,7 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
           songGainDb={songGainDb}
           handle={handle}
           counting={phase === 'counting'}
+          writing={writing}
           live={live}
         />
       }
@@ -92,7 +97,7 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
         <PieceWords
           subtitle={subtitle}
           piece={piece}
-          lit={open ? playing || heard !== undefined : live !== undefined}
+          lit={open ? playing || heard !== undefined : writing}
           onChoose={open ? calibration.choose : undefined}
         />
       }
@@ -100,7 +105,7 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
         <CalibrationSongLine
           piece={{ ...piece, toSeconds: heard?.toSeconds ?? piece.toSeconds }}
           playing={playing || !open}
-          writing={live !== undefined}
+          writing={writing}
           onPlay={open ? calibration.play : calibration.stop}
           onChoose={calibration.choose}
         />

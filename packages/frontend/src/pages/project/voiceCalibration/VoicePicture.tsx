@@ -9,10 +9,8 @@ import { useLoopRunUp } from '../loop/useLoopCount.js';
 import { getSingerLevels, getSungLevels } from './drawPiece.js';
 import { PiecePicture } from './PiecePicture.js';
 import { isHeard } from './playPiece.js';
-import {
-  type VoiceCalibration,
-  type VoiceCalibrationState,
-} from './voiceCalibration.js';
+import { type VoiceCalibration } from './voiceCalibration.js';
+import { type VoiceCalibrationState } from './voiceCalibrationState.js';
 import { getBesideDb, type VoiceHandle } from './voiceHandle.js';
 
 type SungVoice = {
@@ -39,16 +37,18 @@ export type VoicePictureProps = {
   songGainDb: number;
   handle: VoiceHandle;
   counting: boolean;
+  writing: boolean;
   live: HeardRun | undefined;
 };
 
 export const VoicePicture: FC<VoicePictureProps> = (props) => {
   const { calibration, state, piece, lead, songGainDb } = props;
-  const { handle, counting, live } = props;
-  const { step, heard, listening } = state;
+  const { handle, counting, writing, live } = props;
+  const { step, heard, silence, listening } = state;
   const { t } = useTranslation();
   const playing = useEngineStore(isPlaying);
-  const runUp = useLoopRunUp();
+  const loopRunUp = useLoopRunUp();
+  const runUp = counting && silence ? silence : loopRunUp;
   const sung = useSungVoice(step === 'open' ? heard : undefined, live);
   const { gainDb } = handle;
   const matched = step === 'open' && getBesideDb(handle) === 0;
@@ -99,7 +99,7 @@ export const VoicePicture: FC<VoicePictureProps> = (props) => {
         },
       ]}
     >
-      <PiecePicture drawn={drawn} cursor={live ? 'writing' : shown} />
+      <PiecePicture drawn={drawn} cursor={writing ? 'writing' : shown} />
       {runUp && <CountPlate runUp={runUp} />}
     </SoundsPicture>
   );

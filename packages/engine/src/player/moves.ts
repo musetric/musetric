@@ -14,6 +14,7 @@ const heldRequestMs = 100;
 
 export type EnginePlayerMoves = {
   seek: (frameIndex: number, origin: EngineSeekOrigin) => void;
+  moveTo: (clock: number, origin: EngineSeekOrigin) => void;
   hold: () => () => void;
   openAt: (frameIndex: number, duration: number) => void;
 };

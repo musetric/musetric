@@ -1,3 +1,4 @@
+import { Box } from '@mui/material';
 import { type api } from '@musetric/api';
 import { quietRoomDb } from '@musetric/engine';
 import { type TFunction } from 'i18next';
@@ -10,13 +11,16 @@ import {
   type HandleWords,
 } from '../calibration/CalibrationHandle.js';
 import { HandleFrame } from '../calibration/HandleFrame.js';
-import { SoundsPicture } from '../calibration/SoundsPicture.js';
 import { SingAlongRing } from './SingAlongRing.js';
 import { type SingAlongStep, useSingAlong } from './useSingAlong.js';
 import { useVoiceActions } from './useVoiceActions.js';
 import { useVoiceSlider } from './useVoiceSlider.js';
 import { getVoiceHandle } from './voiceHandle.js';
-import { describeStanding } from './voiceWords.js';
+import {
+  describeRefusal,
+  describeSilence,
+  describeStanding,
+} from './voiceWords.js';
 
 const describeStep = (
   t: TFunction,
@@ -29,10 +33,7 @@ const describeStep = (
   };
   const messages: Record<SingAlongStep['kind'], HandleWords> = {
     ready: settled,
-    quiet: {
-      text: t('pages.project.voiceCalibration.words.silentFirst'),
-      tone: 'calm',
-    },
+    quiet: describeSilence(t),
     singing: {
       text: t('pages.project.voiceCalibration.words.singing'),
       tone: 'working',
@@ -111,19 +112,16 @@ export const SingAlongContent: FC<SingAlongContentProps> = (props) => {
         <CalibrationHandle
           words={
             refused
-              ? {
-                  text: t('pages.project.voiceCalibration.words.refused'),
-                  tone: 'wrong',
-                }
+              ? describeRefusal(t)
               : describeStep(t, step, describeStanding(t, handle, hasSinger))
           }
           slider={slider}
         />
       }
       picture={
-        <SoundsPicture>
+        <Box sx={{ height: '100%', display: 'grid', placeItems: 'center' }}>
           <SingAlongRing singing={step.kind === 'singing'} />
-        </SoundsPicture>
+        </Box>
       }
     />
   );
