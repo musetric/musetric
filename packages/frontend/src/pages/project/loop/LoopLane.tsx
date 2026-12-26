@@ -28,11 +28,9 @@ import { useProjectStore } from '../store.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
 import { alignPixel } from '../visualization/visualizationRender.js';
 import { drawLane, type Lane } from './drawLane.js';
+import { laneHeight, lowPageLaneHeight } from './loopBarHeight.js';
 import { LoopEdges } from './LoopEdges.js';
 import { type LoopOverview } from './loopOverview.js';
-
-const laneHeight = 44;
-const lowPageLaneHeight = 32;
 
 const toSeconds = (span: PieceSpan): PieceSpan => ({
   from: span.from / engine.opened.sampleRate,
