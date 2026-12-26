@@ -1,8 +1,7 @@
-import { Button, Stack, Typography } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
 import { isTauri } from '@tauri-apps/api/core';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { saveLog } from '../log/saveLog.js';
 import { type BootFailure } from './bootFailure.js';
 import { safeAreaPadding } from './theme/safeArea.js';
 
@@ -49,7 +48,6 @@ export const BootFailurePage: FC<BootFailurePageProps> = (props) => {
           : t('app.bootFailure.unknown.title')}
       </Typography>
       <Typography sx={{ color: 'text.secondary' }}>{hint}</Typography>
-      <Button onClick={saveLog}>{t('app.bootFailure.saveLog')}</Button>
     </Stack>
   );
 };
