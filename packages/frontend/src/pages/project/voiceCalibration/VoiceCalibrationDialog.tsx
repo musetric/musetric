@@ -4,12 +4,10 @@ import { type FC, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { SheetDialog } from '../../../components/window/SheetDialog.js';
-import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { calibrationWidth } from '../calibration/frameSizes.js';
 import { useCalibrationLeaving } from '../calibration/useCalibrationOrder.js';
 import { useProjectStore } from '../store.js';
 import { MicrophoneCaption } from './MicrophoneCaption.js';
-import { SingAlongContent } from './SingAlongContent.js';
 import { createVoiceCalibration } from './voiceCalibration.js';
 import { VoiceCalibrationContent } from './VoiceCalibrationContent.js';
 
@@ -43,14 +41,11 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
     [project.id, subtitle, lead, songGainDb],
   );
   const leaving = useCalibrationLeaving('voice', prompt);
-  const songReaches = useEngineStore(
-    (state) => state.voiceLevel.songReachesMicrophone,
-  );
   const open = prompt !== undefined;
 
   useEffect(
-    () => (open && !songReaches ? calibration?.open() : undefined),
-    [open, songReaches, calibration],
+    () => (open ? calibration?.open() : undefined),
+    [open, calibration],
   );
 
   const close = () => {
@@ -79,28 +74,21 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
     return undefined;
   }
 
-  const wayOn = { label: leaving.label, onClick: finish };
-
   return (
     <SheetDialog
       open
       width={calibrationWidth}
       title={t('pages.project.audioSettings.voiceLevel.title')}
-      caption={
-        <MicrophoneCaption
-          calibration={songReaches ? undefined : calibration}
-        />
-      }
+      caption={<MicrophoneCaption calibration={calibration} />}
       onClose={close}
     >
-      {songReaches && <SingAlongContent lead={lead} finish={wayOn} />}
-      {!songReaches && subtitle && lead && calibration && (
+      {subtitle && lead && calibration && (
         <VoiceCalibrationContent
           calibration={calibration}
           subtitle={subtitle}
           lead={lead}
           songGainDb={songGainDb}
-          finish={wayOn}
+          finish={{ label: leaving.label, onClick: finish }}
         />
       )}
     </SheetDialog>

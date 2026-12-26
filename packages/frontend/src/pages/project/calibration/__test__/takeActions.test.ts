@@ -317,23 +317,22 @@ describe('a Record pressed with a microphone nobody set', () => {
     visitSong(1);
   });
 
-  it('asks to sing a piece, and records nothing before', async () => {
-    const { player, press } = open({ ...calibrated, ...unset });
-    await press();
-    expect(readPrompts()).toEqual({ piece: 'record', follows: false });
-    expect(player.record).not.toHaveBeenCalled();
-  });
+  it.each([false, true])(
+    'asks to sing a piece, on the speaker %s, and records nothing before',
+    async (songReachesMicrophone) => {
+      const voiceLevel = { missing: true, songReachesMicrophone };
+      const { player, press } = open({ ...calibrated, ...unset, voiceLevel });
+      await press();
+      expect(readPrompts()).toEqual({ piece: 'record', follows: false });
+      expect(player.record).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
-    ['without words', { ...song, subtitle: [] }, {}],
-    ['without a singer', { ...song, lead: undefined }, {}],
-    [
-      'heard through the speaker',
-      song,
-      { voiceLevel: { missing: true, songReachesMicrophone: true } },
-    ],
-  ])('asks for the older step in a song %s', async (_, pressed, state) => {
-    const { press } = open({ ...calibrated, ...unset, ...state });
+    ['without words', { ...song, subtitle: [] }],
+    ['without a singer', { ...song, lead: undefined }],
+  ])('asks for the voice alone in a song %s', async (_, pressed) => {
+    const { press } = open({ ...calibrated, ...unset });
     await press(pressed);
     expect(readPrompts()).toEqual({ room: 'record', follows: false });
   });
