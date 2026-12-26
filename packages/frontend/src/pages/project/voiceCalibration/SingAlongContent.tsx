@@ -28,7 +28,11 @@ import {
   good,
   wrong,
 } from './useVoiceMessage.js';
-import { keepVoiceNumber, useVoiceByHand } from './useVoiceNumber.js';
+import {
+  keepVoiceNumber,
+  useVoiceNumber,
+  useVoiceSlider,
+} from './useVoiceNumber.js';
 import { VoicePlaces } from './VoicePlaces.js';
 import { VoiceStanding } from './VoiceStanding.js';
 
@@ -119,9 +123,10 @@ type SingAlongTold = {
 const useSingAlongMessage = (told: SingAlongTold): CalibrationMessage => {
   const { step, byHand, hasSinger, fromSettings } = told;
   const { t } = useTranslation();
-  const { refused, sung, set, asideDb } = useEngineStore(
+  const { refused, singerGainDb, set, asideDb } = useEngineStore(
     (state) => state.voiceLevel,
   );
+  const sung = singerGainDb !== undefined;
   if (byHand) {
     return {
       headline: t('pages.project.voiceCalibration.hand.title'),
@@ -162,7 +167,8 @@ export const SingAlongContent: FC<SingAlongContentProps> = (props) => {
   const { step, sing, stop } = useSingAlong(lead);
   const [byHand, setByHand] = useState(false);
   const refused = useEngineStore((state) => state.voiceLevel.refused);
-  const hand = useVoiceByHand();
+  const number = useVoiceNumber();
+  const slider = useVoiceSlider();
   const message = useSingAlongMessage({
     step,
     byHand,
@@ -227,10 +233,10 @@ export const SingAlongContent: FC<SingAlongContentProps> = (props) => {
         byHand ? (
           <VoicePlaces
             picture={
-              <VoiceStanding standing={hand.standing} number={hand.number} />
+              <VoiceStanding standing={number.standing} number={number.text} />
             }
           >
-            <CalibrationSlider {...hand.slider} />
+            <CalibrationSlider {...slider} />
           </VoicePlaces>
         ) : (
           <Stack sx={{ height: '100%', alignItems: 'center' }}>

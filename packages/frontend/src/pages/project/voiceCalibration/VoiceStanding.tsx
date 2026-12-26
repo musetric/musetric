@@ -17,7 +17,14 @@ export const VoiceStanding: FC<VoiceStandingProps> = (props) => {
         justifyContent: 'center',
       }}
     >
-      <Typography sx={{ fontSize: 24, fontWeight: 500, lineHeight: 1.2 }}>
+      <Typography
+        sx={{
+          fontSize: 24,
+          fontWeight: 500,
+          lineHeight: 1.2,
+          '&::first-letter': { textTransform: 'uppercase' },
+        }}
+      >
         {standing}
       </Typography>
       <Typography

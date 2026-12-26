@@ -101,7 +101,6 @@ export const initialEngineState: EngineStoreState = {
     gainDb: 0,
     asideDb: 0,
     set: false,
-    sung: false,
     songReachesMicrophone: false,
     refused: false,
     missing: false,

@@ -93,19 +93,25 @@ describe('the level of the voice', () => {
     });
   });
 
-  it('stands as far from the singer of each song as it was set by hand', async () => {
+  it('stands at the gain set by hand, and as far from the singer of the next song', async () => {
     const stand = openStand();
     stand.voiceLevel.setLead(-14);
     await stand.keepVoice(-40);
-    stand.voiceLevel.setAside(3);
+    stand.voiceLevel.setGain(29);
     expect(stand.store.get().voiceLevel).toMatchObject({
       gainDb: 29,
       asideDb: 3,
+      singerGainDb: 26,
     });
     stand.voiceLevel.setLead(-20);
-    expect(stand.store.get().voiceLevel.gainDb).toBe(23);
-    stand.voiceLevel.setAside(-24);
-    expect(stand.store.get().voiceLevel.gainDb).toBe(-4);
+    expect(stand.store.get().voiceLevel).toMatchObject({
+      gainDb: 23,
+      singerGainDb: 20,
+    });
+    stand.voiceLevel.setGain(60);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(45);
+    stand.voiceLevel.setGain(-60);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(-20);
     await stand.keepVoice(-40);
     expect(stand.store.get().voiceLevel.asideDb).toBe(0);
   });
@@ -113,21 +119,22 @@ describe('the level of the voice', () => {
   it('is set by hand before anyone sang', () => {
     const stand = openStand();
     stand.voiceLevel.setLead(-14);
-    stand.voiceLevel.setAside(6);
+    stand.voiceLevel.setGain(6);
     expect(stand.store.get().voiceLevel).toMatchObject({
       gainDb: 6,
-      asideDb: 6,
+      singerGainDb: undefined,
       set: true,
-      sung: false,
     });
+    stand.voiceLevel.setLead(-20);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(6);
   });
 
   describe.each([
-    ['no level', {}, { gainDb: 0, asideDb: 0, set: false, sung: false }],
+    ['no level', {}, { gainDb: 0, singerGainDb: undefined, set: false }],
     [
       'a level',
       { 'audioinput:left': { voiceDb: -40, asideDb: 3 } },
-      { gainDb: 29, asideDb: 3, set: true, sung: true },
+      { gainDb: 29, singerGainDb: 26, set: true },
     ],
   ])('a check by ear of a microphone with %s', (_, entries, before) => {
     const openCheck = () => {
@@ -141,8 +148,8 @@ describe('the level of the voice', () => {
       expect(stand.store.get().voiceLevel).toMatchObject({
         gainDb: near(before.gainDb),
         asideDb: -14.7,
+        singerGainDb: near(before.gainDb + 14.7),
         set: before.set,
-        sung: true,
       });
       expect(readKept()).toEqual(entries);
       return { ...stand, trial, readKept };
@@ -172,14 +179,16 @@ describe('the level of the voice', () => {
       });
     });
 
-    it('keeps the distance the slider was moved to', () => {
+    it('keeps the gain it was turned to', () => {
       const { store, voiceLevel, trial } = openCheck();
-      voiceLevel.setAside(1);
+      voiceLevel.setGain(before.gainDb + 15);
       trial.keep();
       trial.end();
-      const { gainDb, asideDb, set } = store.get().voiceLevel;
-      expect(gainDb).toBeCloseTo(before.gainDb + 15.7);
-      expect({ asideDb, set }).toEqual({ asideDb: 1, set: true });
+      expect(store.get().voiceLevel).toMatchObject({
+        gainDb: near(before.gainDb + 15),
+        asideDb: near(0.3),
+        set: true,
+      });
     });
   });
 
@@ -195,7 +204,7 @@ describe('the level of the voice', () => {
     expect(isMissing()).toBe(false);
     askAgain();
     expect(isMissing()).toBe(true);
-    stand.voiceLevel.setAside(0);
+    stand.voiceLevel.setGain(0);
     expect(isMissing()).toBe(false);
   });
 
@@ -220,6 +229,7 @@ describe('the level of the voice', () => {
     await stand.keepVoice(-70);
     expect(stand.store.get().voiceLevel).toMatchObject({
       gainDb: 45,
+      singerGainDb: 53.5,
       asideDb: -8.5,
     });
   });

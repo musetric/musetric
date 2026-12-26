@@ -18,6 +18,7 @@ import { type VoiceLevelState } from '../state.js';
 import { type VoiceLevelAudio } from './audio.js';
 import { readLeadOffsetDb } from './lead.js';
 import {
+  clampGainDb,
   measureVoiceLevel,
   mostUnlimitedGainDb,
   phoneMicrophoneGainDb,
@@ -89,7 +90,7 @@ export type EngineVoiceLevel = {
   setLead: (leadDb: number | undefined) => void;
   keepHeard: (heard: HeardBesideSinger) => void;
   tryHeard: (heardDb: number) => VoiceTrial;
-  setAside: (asideDb: number) => void;
+  setGain: (gainDb: number) => void;
   forget: () => void;
   holdUnlimited: () => () => void;
   skip: () => () => void;
@@ -118,25 +119,30 @@ export const createEngineVoiceLevel = (
   const unsetGainDb = (input: AudioDevice | undefined) =>
     isPhoneMicrophone(input, phone) ? phoneMicrophoneGainDb : 0;
 
+  const standIn = (state: EngineStoreState) => {
+    const input = inputOf(state);
+    return standVoice(
+      kept.find(inputKeyOf(input)) ?? {},
+      unsetGainDb(input),
+      state.leadLoudnessDb,
+    );
+  };
+
   const levelOf = (state: EngineStoreState): VoiceLevelState => {
     const input = inputOf(state);
     const inputKey = inputKeyOf(input);
-    const found = kept.find(inputKey);
     const set = kept.isKept(inputKey);
     const reaches = songReachesMicrophone(state, phone);
     const refused = reaches && audio?.takesOutSong !== true;
     const unknown = !input?.deviceId && !kept.isEmpty();
-    const { gainDb, asideDb } = standVoice(
-      found ?? {},
-      unsetGainDb(input),
-      state.leadLoudnessDb,
-    );
+    const { gainDb, asideDb, besideGainDb } = standIn(state);
+    const sung = kept.find(inputKey)?.voiceDb !== undefined;
     return {
       inputKey,
       gainDb: unlimited ? Math.min(gainDb, mostUnlimitedGainDb) : gainDb,
       asideDb,
+      singerGainDb: sung ? besideGainDb : undefined,
       set,
-      sung: found?.voiceDb !== undefined,
       songReachesMicrophone: reaches,
       refused,
       missing: audio !== undefined && !set && !refused && !unknown && !skipped,
@@ -150,8 +156,8 @@ export const createEngineVoiceLevel = (
       next.inputKey === voiceLevel.inputKey &&
       next.gainDb === voiceLevel.gainDb &&
       next.asideDb === voiceLevel.asideDb &&
+      next.singerGainDb === voiceLevel.singerGainDb &&
       next.set === voiceLevel.set &&
-      next.sung === voiceLevel.sung &&
       next.songReachesMicrophone === voiceLevel.songReachesMicrophone &&
       next.refused === voiceLevel.refused &&
       next.missing === voiceLevel.missing
@@ -187,8 +193,10 @@ export const createEngineVoiceLevel = (
       });
       refresh();
     },
-    setAside: (asideDb) => {
+    setGain: (gainDb) => {
       const { inputKey } = store.get().voiceLevel;
+      const { besideGainDb } = standIn(store.get());
+      const asideDb = clampGainDb(gainDb) - besideGainDb;
       kept.keep(inputKey, { ...kept.find(inputKey), asideDb });
       refresh();
     },
