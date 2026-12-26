@@ -16,7 +16,6 @@ export const RecordingListPicker: FC = () => {
   const { t } = useTranslation();
   const { projectId } = routes.project.useAssertMatch();
   const queryClient = useQueryClient();
-  const sheet = useSheetScreen();
   const anchorEl = useProjectStore((state) => state.recordingListAnchorEl);
   const setAnchorEl = useProjectStore(
     (state) => state.setRecordingListAnchorEl,
@@ -26,6 +25,7 @@ export const RecordingListPicker: FC = () => {
   );
   const recording = useEngineStore(isRecording);
   const open = anchorEl !== undefined;
+  const sheet = useSheetScreen(open);
 
   useLayoutEffect(() => {
     if (!open || recording) return;
