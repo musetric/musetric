@@ -40,6 +40,11 @@ const goOn = (count: number, places = all) =>
     enterPlaces(open(places)),
   );
 
+const toRange = (start: number, end: number) => ({
+  fromFrame: 48_000 * start,
+  toFrame: 48_000 * end,
+});
+
 describe('The walk over the places', () => {
   it('begins at the worst and goes on to the next worst', () => {
     expect([0, 1, 2].map((count) => readPhrase(goOn(count)))).toEqual([
@@ -74,16 +79,27 @@ describe('The walk over the places', () => {
     expect(enterPlaces(open(all, left))).toEqual(goOn(1));
   });
 
-  it('keeps the edges one has pulled, and is left when the place is out', () => {
-    const toRange = (start: number, end: number) => ({
-      fromFrame: 48_000 * start,
-      toFrame: 48_000 * end,
-    });
-    const pulled = pullPlace(goOn(0), toRange(38, 45));
+  it('keeps an edge one has pulled, and is left when the place is out', () => {
+    const before = toRange(39, 43);
+    const pulled = pullPlace(goOn(0), { before, range: toRange(38, 43) });
     const back = stepPlaces(open(all, stepPlaces(open(all, pulled), 1)), -1);
 
-    expect(back?.visited[0].piece).toEqual({ start: 38, end: 45 });
-    expect(pullPlace(goOn(0), toRange(50, 55))?.here).toBe(false);
+    expect(back?.visited[0].piece).toEqual({ start: 38, end: 43 });
+    expect(pullPlace(goOn(0), { before, range: toRange(42.5, 43) })).toEqual(
+      leavePlace(goOn(0)),
+    );
+  });
+
+  it('is left with its own piece when another range is chosen', () => {
+    const before = toRange(39, 43);
+
+    expect(pullPlace(goOn(0), { before, range: toRange(35, 47) })).toEqual(
+      leavePlace(goOn(0)),
+    );
+  });
+
+  it('goes back to the place one left when nothing is left to sing', () => {
+    expect(enterPlaces(open([], leavePlace(goOn(1))))).toEqual(goOn(1));
   });
 
   it('ends when nothing is left, which is said from 8 s on', () => {
@@ -91,7 +107,7 @@ describe('The walk over the places', () => {
 
     expect(stepPlaces(none, 1)).toBeUndefined();
     expect(stepPlaces(none, -1)).toBeUndefined();
-    expect(enterPlaces(none)).toBeUndefined();
+    expect(enterPlaces(open([]))).toBeUndefined();
     expect(isNothingToSingAgain(none)).toBe(true);
     expect(isNothingToSingAgain({ ...none, placesJudgedSeconds: 7 })).toBe(
       false,

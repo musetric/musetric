@@ -109,21 +109,26 @@ export const createEnginePlayerLoop = (
     });
   };
 
+  const setWalk = (walk: PlaceWalk | undefined) => {
+    store.update((draft) => {
+      draft.placeWalk = walk;
+    });
+  };
+
   return {
     openLoop: (range, walk) => {
       discardTries();
-      store.update((draft) => {
-        draft.placeWalk = walk ?? leavePlace(draft.placeWalk);
-      });
+      setWalk(leavePlace(walk ?? store.get().placeWalk));
       setRange(range);
+      if (walk) {
+        setWalk(walk);
+      }
     },
     closeLoop: () => {
       enterLoop();
       void queue.run(finishTry);
       discardTries();
-      store.update((draft) => {
-        draft.placeWalk = undefined;
-      });
+      setWalk(undefined);
       setRange(undefined);
     },
     recordTry: async (projectId, plan) =>

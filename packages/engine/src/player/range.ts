@@ -64,11 +64,13 @@ export const createEnginePlayerRange = (
       if (range && isFixed()) {
         return;
       }
+      const { range: before, songAside } = store.get();
       store.update((draft) => {
         draft.range = range;
-        if (range) {
-          draft.placeWalk = pullPlace(draft.placeWalk, range);
-        } else {
+        if (range && !songAside) {
+          draft.placeWalk = pullPlace(draft.placeWalk, { before, range });
+        }
+        if (!range) {
           draft.rangeRepeat = 'cycle';
           draft.rangeStopFrame = undefined;
         }

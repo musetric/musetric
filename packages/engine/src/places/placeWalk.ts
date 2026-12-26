@@ -27,13 +27,11 @@ export const isNothingToSingAgain = (
 
 export const enterPlaces = (state: PlacesState): PlaceWalk | undefined => {
   const { places = [], placeWalk } = state;
-  const worst = places.at(0);
-  if (!worst) {
-    return undefined;
+  if (placeWalk) {
+    return { ...placeWalk, here: true };
   }
-  return placeWalk
-    ? { ...placeWalk, here: true }
-    : { visited: [worst], at: 0, here: true };
+  const worst = places.at(0);
+  return worst && { visited: [worst], at: 0, here: true };
 };
 
 const goOn = (
@@ -70,12 +68,23 @@ export const leavePlace = (
   walk: PlaceWalk | undefined,
 ): PlaceWalk | undefined => walk && { ...walk, here: false };
 
+export type RangeMove = {
+  before?: EngineRange;
+  range: EngineRange;
+};
+
 export const pullPlace = (
   walk: PlaceWalk | undefined,
-  range: EngineRange,
+  move: RangeMove,
 ): PlaceWalk | undefined => {
   if (!walk?.here) {
     return walk;
+  }
+  const { before, range } = move;
+  const isPulled =
+    before?.fromFrame === range.fromFrame || before?.toFrame === range.toFrame;
+  if (!isPulled) {
+    return leavePlace(walk);
   }
   const { visited, at } = walk;
   const piece: SongSpan = {

@@ -129,8 +129,9 @@ its worker or worklet.
 - **The walk over the places**: `enterPlaces` and `stepPlaces` say where the
   next press leads and change nothing. `engine.player.openLoop` takes the walk
   they give and keeps it as `placeWalk` of `EngineState`; a loop opened without
-  one leaves the place, but the walk goes on from it. An edge pulled with
-  `setRange` is kept with the place. The walk ends when the loop is closed.
+  one, or another range, leaves the place, but the walk goes on from it. One
+  edge pulled with `setRange` is kept with the place. The walk ends when the
+  loop is closed.
 - **How the voice was sung**: `judgedVoice` of `EngineState` tells of the voice
   that plays, the recording with the chosen try in it, how close to the notes
   each stretch is (`near`, `off`, `far`; no stretch where there is nothing to
