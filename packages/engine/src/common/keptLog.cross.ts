@@ -8,7 +8,6 @@ const minuteLimit = 150;
 
 export type KeptLog = {
   write: (text: string, level?: api.log.Level) => void;
-  flush: () => Promise<void>;
   leave: (beacon: (path: string, body: Blob) => boolean) => void;
 };
 
@@ -68,7 +67,6 @@ export const createKeptLog = (source: string): KeptLog => {
         push(at, level, text);
       }
     },
-    flush: send,
     leave: (beacon) => {
       if (waiting.length > 0 && beacon(path, toBody(waiting))) {
         waiting = [];
