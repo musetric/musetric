@@ -12,17 +12,14 @@ import { getFirstLineOfLoop, getLoopRunUp } from './loopTryPlan.js';
 
 export const useLoopRunUp = (): RunUp | undefined => {
   const range = useEngineStore((state) => state.range);
-  const metronomeBeats = useEngineStore((state) => state.metronomeBeats);
   const tempoRatio = useEngineStore((state) => state.tempoRatio);
   const counting = useEngineClock((clock, state) => isCountingIn(state, clock));
   const { sampleRate } = engine.opened;
 
   return useMemo(
     () =>
-      counting
-        ? getLoopRunUp({ range, metronomeBeats, tempoRatio, sampleRate })
-        : undefined,
-    [counting, range, metronomeBeats, tempoRatio, sampleRate],
+      counting ? getLoopRunUp({ range, tempoRatio, sampleRate }) : undefined,
+    [counting, range, tempoRatio, sampleRate],
   );
 };
 

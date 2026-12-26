@@ -6,7 +6,7 @@ import { type FC, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { getRunUp } from '../count/runUp.js';
+import { getRunUpStart } from '../count/runUp.js';
 import { openWaveCanvas } from '../waves/waveBars.js';
 import {
   type DrawnVoice,
@@ -46,13 +46,15 @@ const useVoice = (
 };
 
 const useRoom = (piece: Span): Span => {
-  const beats = useEngineStore((state) => state.metronomeBeats);
   const tempoRatio = useEngineStore((state) => state.tempoRatio);
   const { from, to } = piece;
-  return useMemo(() => {
-    const runUp = getRunUp({ beats, endsAt: from, tempoRatio });
-    return { from: runUp.beats[0], to: to + secondsAfterPiece };
-  }, [beats, tempoRatio, from, to]);
+  return useMemo(
+    () => ({
+      from: getRunUpStart(from, tempoRatio),
+      to: to + secondsAfterPiece,
+    }),
+    [tempoRatio, from, to],
+  );
 };
 
 export type PiecePictureProps = {

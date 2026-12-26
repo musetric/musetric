@@ -53,7 +53,6 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     subscribeWithSelector(() =>
       fake<EngineState>({
         loopTries: [],
-        metronomeBeats: [],
         tempoRatio: 1,
         voiceLevel: { gainDb: 10 },
         microphoneAccess: { status: 'allowed' },
