@@ -92,45 +92,47 @@ export const MixdownTiles: FC<MixdownTilesProps> = (props) => {
     >
       {tiles.map((tile) => (
         <Tooltip key={tile.name} title={tile.label}>
-          <Button
-            aria-label={tile.label}
-            aria-expanded={tile.open}
-            disabled={disabled}
-            color={tile.changed ? 'primary' : 'inherit'}
-            onClick={(event) => {
-              tile.pick(event.currentTarget);
-            }}
-            sx={(theme) => ({
-              height: 76,
-              flexDirection: 'column',
-              gap: 2,
-              borderRadius: 3,
-              bgcolor: tile.open
-                ? alpha(theme.palette.primary.main, 0.16)
-                : 'action.hover',
-            })}
-          >
-            <Badge
-              badgeContent={tile.badge}
-              max={999}
-              color='primary'
-              invisible={tile.badge === undefined}
-              sx={{
-                '& .MuiBadge-badge': {
-                  height: 18,
-                  minWidth: 18,
-                  px: 1.25,
-                  fontSize: 11,
-                  fontWeight: 700,
-                },
+          <Box sx={{ display: 'grid' }}>
+            <Button
+              aria-label={tile.label}
+              aria-expanded={tile.open}
+              disabled={disabled}
+              color={tile.changed ? 'primary' : 'inherit'}
+              onClick={(event) => {
+                tile.pick(event.currentTarget);
               }}
+              sx={(theme) => ({
+                height: 76,
+                flexDirection: 'column',
+                gap: 2,
+                borderRadius: 3,
+                bgcolor: tile.open
+                  ? alpha(theme.palette.primary.main, 0.16)
+                  : 'action.hover',
+              })}
             >
-              {tile.icon}
-            </Badge>
-            <CompactCaption variant='body1' sx={{ fontSize: 13 }}>
-              {tile.caption}
-            </CompactCaption>
-          </Button>
+              <Badge
+                badgeContent={tile.badge}
+                max={999}
+                color='primary'
+                invisible={tile.badge === undefined}
+                sx={{
+                  '& .MuiBadge-badge': {
+                    height: 18,
+                    minWidth: 18,
+                    px: 1.25,
+                    fontSize: 11,
+                    fontWeight: 700,
+                  },
+                }}
+              >
+                {tile.icon}
+              </Badge>
+              <CompactCaption variant='body1' sx={{ fontSize: 13 }}>
+                {tile.caption}
+              </CompactCaption>
+            </Button>
+          </Box>
         </Tooltip>
       ))}
     </Box>
