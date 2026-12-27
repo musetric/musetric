@@ -55,6 +55,7 @@ export type SpectrogramComparison = {
   reference: TrackKey;
   target: TrackKey;
   matchThresholdCents: number;
+  matchThresholdSeconds: number;
   closeThresholdCents: number;
   missThresholdCents: number;
   colorWindowLeftSeconds: number;

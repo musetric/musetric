@@ -15,7 +15,7 @@ export default defineConfig({
   },
   test: {
     dir: 'src',
-    exclude: hasGpu ? [] : ['**/fundamentalFrequency/**'],
+    exclude: hasGpu ? [] : ['**/fundamentalFrequency/**', '**/comparison/**'],
     browser: {
       enabled: hasGpu,
       headless: true,

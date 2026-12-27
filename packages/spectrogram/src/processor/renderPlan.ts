@@ -3,6 +3,7 @@ import {
   markShiftColumns,
   toColumnRanges,
 } from '../common/columnRanges.js';
+import { spectrogramConfigFieldEqual } from '../common/configFieldEqual.js';
 import {
   computeColumnPosition,
   floorMod,
@@ -55,16 +56,6 @@ const isLaneComputeConfigEqual = (
   current.gainDb === next.gainDb &&
   current.voiceDb === next.voiceDb &&
   current.transposeSemitones === next.transposeSemitones;
-
-const isColorComputeConfigEqual = (
-  current: SpectrogramConfig['comparison'],
-  next: SpectrogramConfig['comparison'],
-): boolean =>
-  current.reference === next.reference &&
-  current.target === next.target &&
-  current.colorWindowLeftSeconds === next.colorWindowLeftSeconds &&
-  current.colorWindowRightSeconds === next.colorWindowRightSeconds &&
-  current.colorFalloffSigmaSeconds === next.colorFalloffSigmaSeconds;
 
 export const hasVisibleWork = (work: SpectrogramLaneWork): boolean =>
   work.spectrogram || work.fundamental;
@@ -151,7 +142,9 @@ export const createConfigInvalidationScope = (
       return 'all';
     }
   }
-  if (!isColorComputeConfigEqual(current.comparison, next.comparison)) {
+  if (
+    !spectrogramConfigFieldEqual.comparison(current.comparison, next.comparison)
+  ) {
     return 'all';
   }
 
