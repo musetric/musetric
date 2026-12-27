@@ -1,12 +1,17 @@
 import { type TryWave } from './protocol.cross.js';
-
-const pointFrameCount = 512;
+import {
+  hearVoiceSteps,
+  toVoiceFrame,
+  toVoiceStep,
+} from './voiceSteps.worker.js';
+import { voiceStepFrames } from './voiceWave.cross.js';
 
 export type TrySamples = {
   takeId: string;
   startFrame: number;
+  movedFrames: number;
+  tempo: number;
   samples: Float32Array;
-  frameCount: number;
   gainDb: number;
 };
 
@@ -15,28 +20,22 @@ export const measureTryWave = (
   fromFrame: number,
   toFrame: number,
 ): TryWave => {
-  const { samples, frameCount } = sung;
+  const { startFrame, movedFrames, tempo } = sung;
   const gain = 10 ** (sung.gainDb / 20);
-  const firstPoint = Math.floor(fromFrame / pointFrameCount);
-  const endPoint = Math.ceil(toFrame / pointFrameCount);
-  const peaks = new Float32Array(Math.max(0, endPoint - firstPoint) * 2);
-  for (let point = firstPoint; point < endPoint; point += 1) {
-    const start = point * pointFrameCount;
-    const end = Math.min(frameCount, start + pointFrameCount);
-    let low = Infinity;
-    let high = -Infinity;
-    for (let frame = start; frame < end; frame += 1) {
-      low = Math.min(low, samples[frame]);
-      high = Math.max(high, samples[frame]);
-    }
-    peaks[(point - firstPoint) * 2] = low * gain;
-    peaks[(point - firstPoint) * 2 + 1] = high * gain;
-  }
+  const place = { songStartFrame: startFrame + movedFrames, tempo };
+  const startStep = toVoiceStep(place, 0);
+  const firstStep = toVoiceStep(place, fromFrame);
+  const firstFrame = toVoiceFrame(place, firstStep);
+  const samples = sung.samples.subarray(firstFrame, toFrame);
+  const peaks: number[] = [];
+  hearVoiceSteps(place, firstFrame, samples, (_step, low, high) => {
+    peaks.push(low * gain, high * gain);
+  });
   return {
     tryId: sung.takeId,
-    startFrame: sung.startFrame,
-    pointFrameCount,
-    firstPoint,
-    peaks,
+    startFrame: startStep * voiceStepFrames,
+    pointFrameCount: voiceStepFrames,
+    firstPoint: firstStep - startStep,
+    peaks: Float32Array.from(peaks),
   };
 };

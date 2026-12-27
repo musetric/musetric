@@ -33,6 +33,11 @@ export type HeldTake = LiveTakeStart & {
   read: (run: number, from: number, to: number) => Float32Array<ArrayBuffer>;
 };
 
+export const hasSameRuns = (before: HeldTake, after: HeldTake): boolean =>
+  before.takeId === after.takeId &&
+  before.runs.length === after.runs.length &&
+  before.runs.every((run, index) => run.shift === after.runs[index].shift);
+
 type PagedRun = HeldRun & {
   sentFrameCount: number;
   pages: Float32Array<ArrayBuffer>[];

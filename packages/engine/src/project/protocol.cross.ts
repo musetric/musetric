@@ -121,6 +121,7 @@ export type EngineProjectOutboundMethods = {
     span: SongSpan;
     stepSeconds: number;
   }) => void;
+  followVoiceWave: (message: { followed: boolean }) => void;
 };
 
 export type TryWave = {
@@ -163,6 +164,7 @@ export type EngineProjectInboundMethods = {
   takeSung: (message: { heard?: HeardRun }) => void;
   tryWaveChanged: (message: TryWave) => void;
   tryWaveHidden: (message: { tryId: string; inserted: boolean }) => void;
+  voiceWaveRead: (message: { peaks: Float32Array<ArrayBuffer> }) => void;
   loopTrySettled: (message: { loopTry?: SettledLoopTry }) => void;
   loopTryInserted: (message: { inserted: boolean }) => void;
   takeHeard: (message: HeardTake) => void;
@@ -204,12 +206,16 @@ export const engineProjectChannel = createMessageChannel<
       'takeSung',
       'tryWaveChanged',
       'tryWaveHidden',
+      'voiceWaveRead',
       'loopTrySettled',
       'loopTryInserted',
       'takeHeard',
       'takeChanged',
       'leadLevelRead',
     ],
+    transfers: {
+      voiceWaveRead: (message) => [message.peaks.buffer],
+    },
   },
   outbound: {
     keys: [
@@ -236,6 +242,7 @@ export const engineProjectChannel = createMessageChannel<
       'insertLoopTry',
       'changeTake',
       'readLeadLevel',
+      'followVoiceWave',
     ],
     transfers: {
       boot: (message) => [message.spectrogramPort],

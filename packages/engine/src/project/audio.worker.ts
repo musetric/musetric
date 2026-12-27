@@ -30,7 +30,7 @@ import {
   createTakeChanges,
   type StartedTakeChange,
 } from './takeChanges.worker.js';
-import { type HeldTake } from './takePages.worker.js';
+import { hasSameRuns, type HeldTake } from './takePages.worker.js';
 import {
   finishedSources,
   liveSources,
@@ -38,6 +38,7 @@ import {
   type StoredRecording,
 } from './takeSources.worker.js';
 import { type TakeSource } from './takeTracks.worker.js';
+import { type VoiceWaveReads } from './voiceWave.worker.js';
 
 type PlayerPort = ReturnType<typeof playerDataChannel.outbound<MessagePort>>;
 
@@ -46,6 +47,7 @@ export type CreateProjectAudioOptions = {
     typeof spectrogramDataChannel.outbound<MessagePort>
   >;
   livePreview: Pick<LivePreview, 'show' | 'place' | 'clear'>;
+  voiceWave: Pick<VoiceWaveReads, 'hear' | 'setRecording'>;
   keepAwake: boolean;
   songReads: Pick<SongReadsOptions, 'onFailing' | 'onGone'>;
 };
@@ -89,7 +91,7 @@ type Reload = {
 export const createProjectAudio = (
   options: CreateProjectAudioOptions,
 ): ProjectAudio => {
-  const { spectrogramPort, livePreview, keepAwake } = options;
+  const { spectrogramPort, livePreview, voiceWave, keepAwake } = options;
   let playerPort: PlayerPort | undefined = undefined;
   let playerOwnsPages = false;
   let readers: StemPageReaders | undefined = undefined;
@@ -103,8 +105,15 @@ export const createProjectAudio = (
   let reloadOnMount: Reload | undefined = undefined;
   const changes = createTakeChanges();
 
-  const sources = (audio: MountedAudio, changeOf = changes.of): TakeSource[] =>
-    finishedSources(audio, held, changeOf);
+  const sources = (audio: MountedAudio): TakeSource[] => {
+    const finished = finishedSources(audio, held, changes.of);
+    return [...finished.stored.map(voiceWave.hear), ...finished.held];
+  };
+
+  const showVoiceWave = (audio: MountedAudio) => {
+    const { stored } = finishedSources(audio, undefined, changes.of);
+    voiceWave.setRecording({ ...audio, sources: stored });
+  };
 
   const spectrogramTakes = (audio: MountedAudio): SpectrogramTakes => {
     const liveRuns = live
@@ -131,6 +140,7 @@ export const createProjectAudio = (
   const showTakes = () => {
     if (mounted) {
       pageReads?.setTakes(sources(mounted));
+      showVoiceWave(mounted);
     }
     showSpectrogramTakes();
   };
@@ -210,30 +220,20 @@ export const createProjectAudio = (
 
   spectrogramPort.bindHandlers({
     requestPages: (message) => {
-      const { key, indices, requestId } = message;
+      const { key, indices } = message;
       if (key === spectrogramLeadKey) {
         pageReads?.requestLeadPages(indices);
         return;
       }
-      const source = spectrogramSources.find((item) => item.key === key);
-      if (!source || !mounted) {
-        if (mounted && requestId !== undefined) {
-          for (const index of indices) {
-            spectrogramPort.methods.pageFailed({ key, index, requestId });
-          }
-        }
+      if (!mounted) {
         return;
       }
       const current = mounted;
-      const { signal } = current;
       readSpectrogramTakePages({
-        key,
-        indices,
-        requestId,
-        source,
-        signal,
+        ...message,
+        signal: current.signal,
         isCurrentProject: () => mounted === current,
-        isCurrentSource: () => spectrogramSources.includes(source),
+        findSource: () => spectrogramSources.find((item) => item.key === key),
         put: spectrogramPort.methods.putPage,
         failed: spectrogramPort.methods.pageFailed,
       });
@@ -292,6 +292,7 @@ export const createProjectAudio = (
         ...spectrogramTakes(audio),
       });
       mountPlayer(audio, pageReads);
+      showVoiceWave(audio);
       const pending = reloadOnMount;
       reloadOnMount = undefined;
       if (pending || activeRecordingId !== recordingId) {
@@ -310,11 +311,7 @@ export const createProjectAudio = (
       queueReload({ switched: true });
     },
     patchLiveTake: (chunk, take) => {
-      if (
-        live?.takeId !== take.takeId ||
-        live.runs.length !== take.runs.length ||
-        live.runs.some((run, index) => run.shift !== take.runs[index].shift)
-      ) {
+      if (!live || !hasSameRuns(live, take)) {
         showLiveTake(take);
       }
       livePreview.place(chunk.offset, chunk.samples.slice());
@@ -362,6 +359,7 @@ export const createProjectAudio = (
       held = undefined;
       live = undefined;
       spectrogramSources = [];
+      voiceWave.setRecording(undefined);
       pageReads?.close();
       pageReads = undefined;
       if (readers) {

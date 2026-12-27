@@ -30,6 +30,7 @@ import {
 import { createRealtimeLoss } from './realtimeLoss.js';
 import { createRecordingWaves, type RecordingWaves } from './recordingWaves.js';
 import { type ChangeTake, createAskedTakeChanges } from './takeChanges.js';
+import { createVoiceWave, type EngineVoiceWave } from './voiceWave.js';
 
 type Unmount = () => void;
 
@@ -37,6 +38,7 @@ export type EngineProject = LeadLevel &
   LoopTries & {
     port: ReturnType<typeof engineProjectChannel.outbound<Worker>>;
     subscribeRecordingWave: RecordingWaves['subscribe'];
+    voiceWave: EngineVoiceWave;
     boot: () => Promise<void>;
     connectPlayer: (playerPort: MessagePort) => Promise<boolean>;
     connectPlayhead: (playheadPort: MessagePort) => void;
@@ -109,6 +111,11 @@ export const createEngineProject = (
   const takeChanges = createAskedTakeChanges(port);
   const leadLevel = createLeadLevel(port);
   const runtimeSampleRate = options.sampleRate;
+  const voiceWave = createVoiceWave({
+    port,
+    store,
+    sampleRate: runtimeSampleRate,
+  });
   const realtimeLoss = createRealtimeLoss({
     store,
     reconnect: () => {
@@ -209,9 +216,11 @@ export const createEngineProject = (
     },
     tryWaveChanged: (wave) => {
       getWaveform().drawTry(wave);
+      voiceWave.drawTry(wave);
     },
     tryWaveHidden: (message) => {
       getWaveform().hideTry(message);
+      voiceWave.hideTry(message);
     },
     recordingsChanged: (message) => {
       onRecordingsChanged(message.recordings);
@@ -225,6 +234,7 @@ export const createEngineProject = (
     takeHeard: heardTakes.hear,
     takeChanged: takeChanges.answer,
     leadLevelRead: leadLevel.receive,
+    voiceWaveRead: voiceWave.setRecording,
   });
 
   return {
@@ -232,6 +242,7 @@ export const createEngineProject = (
     ...loopTries.methods,
     port,
     subscribeRecordingWave: recordingWaves.subscribe,
+    voiceWave,
     boot: async () => {
       const [stretchModule, captureModule] = await Promise.all([
         options.compileStretch(),
