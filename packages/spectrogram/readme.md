@@ -14,6 +14,9 @@ pipelines (`pipeline.ts`), each with an explicit bind group layout built from
 the `kinds` of its spec by `computeBufferEntries`.
 
 - A binding added to a shader is added to its `kinds` too.
+- `voiceDb` of a lane, the loudness of its voice, lets the line leave out the
+  pieces that never come near it. A take goes without: its voice can stand far
+  under the lead, and its singing would be left out as well.
 
 ## Measuring the pitch line
 

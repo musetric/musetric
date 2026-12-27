@@ -9,7 +9,7 @@ import { type RecordingSource } from './recordingSource.worker.js';
 
 const readEveryMs = 100;
 const mostFrames = 40;
-const unsureFrames = 12;
+const unsureFrames = 20;
 
 export type SungFrames = {
   readFundamentalFrames: (

@@ -36,6 +36,7 @@ export type PitchTrack = {
 export type PitchFrames = {
   firstFrame: number;
   frameCount: number;
+  voiceDb?: number;
 };
 
 export type PitchTracker = {

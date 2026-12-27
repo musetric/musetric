@@ -69,7 +69,7 @@ describe('The pitch of the singer at the cursor', () => {
   it('is taken a moment behind the end of the take that is written', async () => {
     const { asked, follow } = openVoice(60);
     await follow(1000, 980);
-    expect(asked).toEqual([[929, 968]]);
+    expect(asked).toEqual([[921, 960]]);
   });
 
   it('is read anew after a seek', async () => {

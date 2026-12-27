@@ -130,12 +130,39 @@ fn isEcho(frame: i32) -> bool {
   return held >= params.echoHeldFrames && runLevel <= heldLevel - params.echoDropDb;
 }
 
+fn reachesVoice(frame: i32, direction: i32, limit: i32) -> bool {
+  var edge = frame;
+  var cents = centsOf(rawAt(frame));
+  for (var step = 0; step < limit; step += 1) {
+    let value = rawAt(edge + direction);
+    if (value <= 0.0) {
+      return false;
+    }
+    let next = centsOf(value);
+    if (abs(next - cents) > params.faintSplitCents) {
+      return false;
+    }
+    edge += direction;
+    cents = next;
+    if (levelAt(edge) >= params.faintLevelDb) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn isFaint(frame: i32) -> bool {
+  return levelAt(frame) < params.faintLevelDb &&
+    !reachesVoice(frame, -1, i32(params.faintBackFrames)) &&
+    !reachesVoice(frame, 1, i32(params.faintAheadFrames));
+}
+
 fn foldedRaw(frame: i32) -> f32 {
   let raw = rawAt(frame);
   if (raw <= 0.0) {
     return raw;
   }
-  if (isEcho(frame)) {
+  if (isFaint(frame) || isEcho(frame)) {
     return 0.0;
   }
   if (params.foldMaxFrames == 0u) {

@@ -35,9 +35,11 @@ const voicingShare = 4.6998;
 const voicingLevel = 0.1008;
 
 const historyFrames = 72;
-const lookaheadFrames = 8;
+const lookaheadFrames = 16;
 const jumpCostCents = 0.006;
 const jumpCapCents = 1200;
+const leapFreeCents = 100;
+const leapCost = 4;
 const unvoicedCost = 0.9;
 const voicedTransitionCost = 1.8;
 const voicingScale = 0.5;
@@ -62,6 +64,10 @@ const echoToleranceCents = 50;
 const echoSplitCents = 200;
 const echoDropDb = 15;
 const echoOffsetDb = 3;
+const faintDropDb = 16;
+const faintBackFrames = 190;
+const faintAheadFrames = 50;
+const faintSplitCents = 150;
 const spikeLimitCents = 80;
 const spikeAloneFrames = 1;
 const spikeMajorityFrames = 4;
@@ -115,6 +121,8 @@ export type PitchSettings = {
   lookaheadFrames: number;
   jumpCostCents: number;
   jumpCapCents: number;
+  leapFreeCents: number;
+  leapCost: number;
   unvoicedCost: number;
   voicedTransitionCost: number;
   voicingScale: number;
@@ -139,6 +147,10 @@ export type PitchSettings = {
   echoSplitCents: number;
   echoDropDb: number;
   echoOffsetDb: number;
+  faintDropDb: number;
+  faintBackFrames: number;
+  faintAheadFrames: number;
+  faintSplitCents: number;
   spikeLimitCents: number;
   spikeAloneFrames: number;
   spikeMajorityFrames: number;
@@ -165,9 +177,13 @@ export const createPitchSettings = (sampleRate: number): PitchSettings => {
   const foldReach = foldMaxFrames + foldGapFrames + foldAnchorFrames;
   const support = windowSize / 2 + windowOffset;
   const repairBackFrames =
-    Math.max(foldReach, echoMaxFrames + echoWindowFrames) + fillGapFrames + 1;
+    Math.max(foldReach, echoMaxFrames + echoWindowFrames, faintBackFrames) +
+    fillGapFrames +
+    1;
   const repairAheadFrames =
-    Math.max(foldReach, echoMaxFrames + echoGapFrames) + fillGapFrames + 1;
+    Math.max(foldReach, echoMaxFrames + echoGapFrames, faintAheadFrames) +
+    fillGapFrames +
+    1;
   const windowEnergy = windowFunctions[windowName](windowSize).reduce(
     (sum, value) => sum + value * value,
     0,
@@ -221,6 +237,8 @@ export const createPitchSettings = (sampleRate: number): PitchSettings => {
     lookaheadFrames,
     jumpCostCents,
     jumpCapCents,
+    leapFreeCents,
+    leapCost,
     unvoicedCost,
     voicedTransitionCost,
     voicingScale,
@@ -245,6 +263,10 @@ export const createPitchSettings = (sampleRate: number): PitchSettings => {
     echoSplitCents,
     echoDropDb,
     echoOffsetDb,
+    faintDropDb,
+    faintBackFrames,
+    faintAheadFrames,
+    faintSplitCents,
     spikeLimitCents,
     spikeAloneFrames,
     spikeMajorityFrames,

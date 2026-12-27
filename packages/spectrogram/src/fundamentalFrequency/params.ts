@@ -54,6 +54,8 @@ const constantFields: readonly (readonly [NumericKey, ParamKind])[] = [
   ['lookaheadFrames', 'u32'],
   ['jumpCostCents', 'f32'],
   ['jumpCapCents', 'f32'],
+  ['leapFreeCents', 'f32'],
+  ['leapCost', 'f32'],
   ['unvoicedCost', 'f32'],
   ['voicedTransitionCost', 'f32'],
   ['voicingScale', 'f32'],
@@ -78,6 +80,9 @@ const constantFields: readonly (readonly [NumericKey, ParamKind])[] = [
   ['echoSplitCents', 'f32'],
   ['echoDropDb', 'f32'],
   ['echoOffsetDb', 'f32'],
+  ['faintBackFrames', 'u32'],
+  ['faintAheadFrames', 'u32'],
+  ['faintSplitCents', 'f32'],
   ['spikeLimitCents', 'f32'],
   ['spikeAloneFrames', 'u32'],
   ['spikeMajorityFrames', 'u32'],
@@ -99,6 +104,7 @@ export type PitchDispatchValues = {
   windowCount: number;
   baseSlot: number;
   shownFrames: number;
+  faintLevelDb: number;
 };
 
 const dispatchFields: readonly (readonly [
@@ -118,6 +124,7 @@ const dispatchFields: readonly (readonly [
   ['windowCount', 'u32'],
   ['baseSlot', 'u32'],
   ['shownFrames', 'i32'],
+  ['faintLevelDb', 'f32'],
 ];
 
 const dispatchByteOffset = constantFields.length * 4;

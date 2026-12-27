@@ -37,6 +37,7 @@ const isSpectrogramLanesEqual = (
       a.lineWidthCents === b.lineWidthCents &&
       a.truncateAfterPlayhead === b.truncateAfterPlayhead &&
       a.gainDb === b.gainDb &&
+      a.voiceDb === b.voiceDb &&
       a.transposeSemitones === b.transposeSemitones
     );
   });

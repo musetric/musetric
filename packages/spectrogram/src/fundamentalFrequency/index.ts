@@ -21,6 +21,7 @@ import {
 import { createSpanUploader, uploadSlots } from './upload.js';
 
 const workgroupSize = 64;
+const anyLevelDb = -1000;
 
 const frameCountOf = (settings: PitchSettings, length: number): number =>
   length > 0 ? Math.floor((length - 1) / settings.hop) + 1 : 0;
@@ -36,6 +37,7 @@ export type PitchPrepareInput = {
   trackProgress: number;
   truncated: boolean;
   recordedEnd: number | undefined;
+  voiceDb: number | undefined;
   invalidations: readonly PitchSampleRange[];
 };
 
@@ -67,6 +69,7 @@ type Pending = {
   plan: PitchPlan;
   trackFrames: number;
   shownFrames: number;
+  faintLevelDb: number;
   projection: PitchProjection;
 };
 
@@ -140,6 +143,7 @@ export const createSpectrogramFundamentalFrequencyCell = (
         windowCount: arg.windowCount,
         baseSlot: state.projection.baseSlot,
         shownFrames: state.shownFrames,
+        faintLevelDb: state.faintLevelDb,
       });
 
       const analysisStage = (
@@ -327,7 +331,17 @@ export const createSpectrogramFundamentalFrequencyCell = (
                 ) + 1,
               )
             : trackFrames;
-          pending = { plan, trackFrames, shownFrames, projection };
+          const faintLevelDb =
+            input.voiceDb === undefined
+              ? anyLevelDb
+              : input.voiceDb - settings.faintDropDb;
+          pending = {
+            plan,
+            trackFrames,
+            shownFrames,
+            faintLevelDb,
+            projection,
+          };
         },
         stages,
         dispatch: (pass) => {

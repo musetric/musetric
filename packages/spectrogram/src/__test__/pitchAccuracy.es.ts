@@ -7,6 +7,7 @@ export type PitchExtractRequest = {
   windowSize: number;
   zeroPaddingFactor: 1 | 2 | 4;
   columns: number;
+  voiceDb?: number;
 };
 
 export type PitchFrame = {
