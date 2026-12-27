@@ -1,4 +1,5 @@
 import { createTheme } from '@mui/material';
+import { keepTooltipFromFocusGivenBack } from './focusGivenBack.js';
 import { noNumberInputSpin } from './noNumberInputSpin.js';
 import { defaultPalette } from './palettes/default.js';
 import { neutralButton, neutralPalette } from './palettes/neutral.js';
@@ -31,6 +32,11 @@ export const appTheme = createTheme({
           fontFamily: themeTypography.fontFamily,
         },
         ...noNumberInputSpin,
+      },
+    },
+    MuiButtonBase: {
+      defaultProps: {
+        onFocus: keepTooltipFromFocusGivenBack,
       },
     },
     MuiButton: {

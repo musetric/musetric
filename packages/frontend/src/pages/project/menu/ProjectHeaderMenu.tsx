@@ -1,5 +1,5 @@
 import MenuIcon from '@mui/icons-material/Menu';
-import { IconButton, Menu, Tooltip } from '@mui/material';
+import { Box, IconButton, Menu, Tooltip } from '@mui/material';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
@@ -17,25 +17,27 @@ export const ProjectHeaderMenu: FC = () => {
   return (
     <>
       <Tooltip title={t('pages.project.menu.title')}>
-        <IconButton
-          size='small'
-          sx={{
-            p: 0.5,
-            '@media (any-pointer: coarse)': {
-              width: 44,
-              height: 44,
-              mx: '-10px',
-              '&::after': { content: '""', position: 'absolute', inset: 0 },
-            },
-          }}
-          disabled={realtimeFailed}
-          aria-label={t('pages.project.menu.title')}
-          onClick={(event) => {
-            setAnchorEl(event.currentTarget);
-          }}
-        >
-          <MenuIcon fontSize='small' />
-        </IconButton>
+        <Box sx={{ display: 'flex' }}>
+          <IconButton
+            size='small'
+            sx={{
+              p: 0.5,
+              '@media (any-pointer: coarse)': {
+                width: 44,
+                height: 44,
+                mx: '-10px',
+                '&::after': { content: '""', position: 'absolute', inset: 0 },
+              },
+            }}
+            disabled={realtimeFailed}
+            aria-label={t('pages.project.menu.title')}
+            onClick={(event) => {
+              setAnchorEl(event.currentTarget);
+            }}
+          >
+            <MenuIcon fontSize='small' />
+          </IconButton>
+        </Box>
       </Tooltip>
       <Menu
         anchorEl={anchorEl}
