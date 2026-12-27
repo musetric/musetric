@@ -126,12 +126,13 @@ its worker or worklet.
   8 s of notes were judged, `placesJudgedSeconds`. `placesSought` is true from
   the end of a take, or from a try that was kept, until its places are found or
   the search is given up; a song that is only opened is searched without it.
-- **The walk over the places**: `enterPlaces` and `stepPlaces` say where the
-  next press leads and change nothing. `engine.player.openLoop` takes the walk
-  they give and keeps it as `placeWalk` of `EngineState`; a loop opened without
-  one, or another range, leaves the place, but the walk goes on from it. One
-  edge pulled with `setRange` is kept with the place. The walk ends when the
-  loop is closed.
+- **The walk over the places**: `enterPlaces` gives the worst of them and
+  `stepPlaces` the next or the one before, and change nothing.
+  `engine.player.openLoop` takes the walk they give and keeps it as `placeWalk`
+  of `EngineState`; a loop opened without one, or another range, leaves the
+  place, but the walk goes on from it. One edge pulled with `setRange` is kept
+  with the place. `closePlaces` ends the walk and leaves the loop open,
+  `closeLoop` ends both.
 - **How the voice was sung**: `judgedVoice` of `EngineState` tells of the voice
   that plays, the recording with the chosen try in it, how close to the notes
   each stretch is (`near`, `off`, `far`; no stretch where there is nothing to

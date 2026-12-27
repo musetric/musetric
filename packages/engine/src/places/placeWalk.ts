@@ -25,28 +25,32 @@ export const isNothingToSingAgain = (
 ): boolean =>
   state.places?.length === 0 && state.placesJudgedSeconds >= leastJudgedSeconds;
 
-export const enterPlaces = (state: PlacesState): PlaceWalk | undefined => {
-  const { places = [], placeWalk } = state;
-  if (placeWalk) {
-    return { ...placeWalk, here: true };
-  }
-  const worst = places.at(0);
+export const enterPlaces = (
+  state: Pick<PlacesState, 'places'>,
+): PlaceWalk | undefined => {
+  const worst = state.places?.at(0);
   return worst && { visited: [worst], at: 0, here: true };
 };
+
+const isAmong = (place: Place, places: readonly Place[]): boolean =>
+  places.some((item) => isSamePlace(item, place));
 
 const goOn = (
   places: readonly Place[],
   walk: PlaceWalk,
 ): PlaceWalk | undefined => {
   const { visited, at } = walk;
-  if (at + 1 < visited.length) {
-    return { visited, at: at + 1, here: true };
+  const ahead = visited.findIndex(
+    (place, index) => index > at && isAmong(place, places),
+  );
+  if (ahead !== -1) {
+    return { visited, at: ahead, here: true };
   }
   const others = places.filter((place) => !isSamePlace(place, visited[at]));
-  const next =
-    others.find((place) => !visited.some((been) => isSamePlace(place, been))) ??
-    others.at(0);
-  return next && { visited: [...visited, next], at: at + 1, here: true };
+  const next = others.find((place) => !isAmong(place, visited)) ?? others.at(0);
+  return (
+    next && { visited: [...visited, next], at: visited.length, here: true }
+  );
 };
 
 export const stepPlaces = (
@@ -60,7 +64,7 @@ export const stepPlaces = (
   if (step === 1) {
     return goOn(places, placeWalk);
   }
-  const at = placeWalk.at - 1;
+  const at = placeWalk.here ? placeWalk.at - 1 : placeWalk.at;
   return at < 0 ? undefined : { ...placeWalk, at, here: true };
 };
 
