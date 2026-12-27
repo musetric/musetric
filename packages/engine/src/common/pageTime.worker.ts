@@ -1,4 +1,4 @@
-import { type PageTimeAnswer } from './microphoneReader.cross.js';
+import { type PageTimeAnswer } from './pageTime.cross.js';
 
 const exchangeCount = 8;
 

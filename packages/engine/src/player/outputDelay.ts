@@ -1,8 +1,9 @@
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
+import { readEpochMs } from '../common/epochTime.cross.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { getOutputLatencyFrameCount } from '../state.js';
-import { readEpochMs, type SentStop } from './playhead.cross.js';
+import { type SentStop } from './playhead.cross.js';
 import { type PlayerOutboundMethods } from './protocol.cross.js';
 
 export type OutputDelay = {
