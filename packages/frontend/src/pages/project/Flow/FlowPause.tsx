@@ -25,7 +25,7 @@ export const FlowPause: FC<FlowPauseProps> = (props) => {
   return (
     <PauseToggleButton
       paused={paused}
-      disabled={pause.isPending}
+      busy={pause.isPending}
       label={label}
       caption={
         paused ? t('pages.processing.resume') : t('pages.processing.pause')
