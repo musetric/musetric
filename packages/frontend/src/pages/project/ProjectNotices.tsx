@@ -8,7 +8,6 @@ import {
 } from '../../app/ReceivedSongNotice.js';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { ProcessingFailedAlert } from '../processing/ProcessingFailedNotice.js';
-import { CalibrationOutputChangeNotice } from './calibration/CalibrationOutputChangeNotice.js';
 import { DoneNotice } from './DoneNotice.js';
 import { OctaveNotice } from './key/OctaveNotice.js';
 import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
@@ -55,9 +54,6 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
   const loopKeepFailed = useProjectStore(
     (state) => state.loopLeaving?.phase === 'failed',
   );
-  const calibrationOutputChange = useProjectStore(
-    (state) => state.calibrationOutputChange,
-  );
   const forgottenCount = useProjectStore((state) => state.forgottenCount);
 
   const unheardVoice = useUnheardVoice();
@@ -95,9 +91,6 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
           <WhileSingingNotice project={project} />
           <OctaveNotice />
           <AfterTakeNotice key={forgottenCount} project={project} />
-          {calibrationOutputChange && (
-            <CalibrationOutputChangeNotice change={calibrationOutputChange} />
-          )}
           <SpeakerTakeNotice />
           <OwnVoiceInvite />
         </Stack>

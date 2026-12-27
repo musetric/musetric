@@ -89,9 +89,9 @@ export type CalibrationMeasurementResult =
       measuredLatencyFrameCounts: number[];
       roundTripFrameCount?: number;
     }
-  | { kind: 'noisy' }
+  | { kind: 'noisy'; guessFrameCount?: number }
   | { kind: 'quiet' }
-  | { kind: 'unsteady' }
+  | { kind: 'unsteady'; guessFrameCount?: number }
   | { kind: 'silent' }
   | { kind: 'lagGrew' }
   | { kind: 'stopped' }
@@ -144,7 +144,9 @@ export const measureRecordingLatency = async (
         roundTripFrameCount !== undefined &&
         searchedRoundTripFrameCount !== undefined &&
         roundTripFrameCount > searchedRoundTripFrameCount;
-      return { kind: lagGrew ? 'lagGrew' : outcome.kind };
+      return lagGrew
+        ? { kind: 'lagGrew' }
+        : { kind: outcome.kind, guessFrameCount: done.guessFrameCount };
     }
     return {
       kind: 'measured',

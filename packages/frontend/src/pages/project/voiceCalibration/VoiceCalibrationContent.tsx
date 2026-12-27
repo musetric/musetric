@@ -4,14 +4,16 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { type CalibrationAction } from '../calibration/CalibrationFrame.js';
-import { CalibrationHandle } from '../calibration/CalibrationHandle.js';
 import { CalibrationSongLine } from '../calibration/CalibrationSongLine.js';
-import { HandleFrame } from '../calibration/HandleFrame.js';
+import {
+  type CalibrationAction,
+  HandleFrame,
+} from '../calibration/HandleFrame.js';
+import { HandleSentence } from '../calibration/HandleSentence.js';
+import { GainHandle } from './GainHandle.js';
 import { PieceWords } from './PieceWords.js';
 import { useVoiceActions } from './useVoiceActions.js';
 import { useVoicePhase } from './useVoicePhase.js';
-import { useVoiceSlider } from './useVoiceSlider.js';
 import { type VoiceCalibration } from './voiceCalibration.js';
 import { type VoiceCalibrationState } from './voiceCalibrationState.js';
 import { getVoiceHandle } from './voiceHandle.js';
@@ -43,11 +45,14 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
   );
   const writing = live !== undefined || (onSpeaker && phase === 'singing');
   const handle = getVoiceHandle(state, voiceLevel);
-  const slider = useVoiceSlider({
-    handle,
-    markLabel: t('pages.project.voiceCalibration.number.singer'),
-    onTurn: calibration.turn,
-  });
+  const words = voiceLevel.refused
+    ? describeRefusal(t)
+    : describeVoice(t, state, {
+        phase,
+        handle,
+        heardSeconds: (live?.lufs.length ?? 0) * heardBlockSeconds,
+        onSpeaker,
+      });
   const actions = useVoiceActions(
     {
       running: !open,
@@ -67,18 +72,11 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
     <HandleFrame
       {...actions}
       handle={
-        <CalibrationHandle
-          words={
-            voiceLevel.refused
-              ? describeRefusal(t)
-              : describeVoice(t, state, {
-                  phase,
-                  handle,
-                  heardSeconds: (live?.lufs.length ?? 0) * heardBlockSeconds,
-                  onSpeaker,
-                })
-          }
-          slider={slider}
+        <GainHandle
+          handle={handle}
+          markLabel={t('pages.project.voiceCalibration.number.singer')}
+          good={words.tone === 'good'}
+          onTurn={calibration.turn}
         />
       }
       picture={
@@ -103,13 +101,16 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
         />
       }
       songLine={
-        <CalibrationSongLine
-          piece={{ ...piece, toSeconds: heard?.toSeconds ?? piece.toSeconds }}
-          playing={playing || !open}
-          writing={writing}
-          onPlay={open ? calibration.play : calibration.stop}
-          onChoose={calibration.choose}
-        />
+        <>
+          <HandleSentence words={words} />
+          <CalibrationSongLine
+            piece={{ ...piece, toSeconds: heard?.toSeconds ?? piece.toSeconds }}
+            playing={playing || !open}
+            writing={writing}
+            onPlay={open ? calibration.play : calibration.stop}
+            onChoose={calibration.choose}
+          />
+        </>
       }
     />
   );

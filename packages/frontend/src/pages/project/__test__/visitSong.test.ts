@@ -38,7 +38,6 @@ const everythingOpened: Required<
   headphonesQuestionOpen: true,
   calibrationPrompt: 'record',
   calibrationFollows: true,
-  calibrationOutputChange: 'outputChanged',
   pickerSide: 'end',
   mixAnchorEl: anchor,
   mixButtonEl: anchor,

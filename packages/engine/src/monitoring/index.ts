@@ -25,11 +25,14 @@ import {
   type MonitoringUnavailable,
 } from './voiceState.js';
 
+const isClicking = (state: EngineStoreState) =>
+  state.calibrating || state.clickRound !== undefined;
+
 const isBusy = (state: EngineStoreState) =>
-  isRecording(state) || state.calibrating || state.delayByHand;
+  isRecording(state) || isClicking(state) || state.delayByHand;
 
 const levelOf = (state: EngineStoreState) =>
-  state.calibrating
+  isClicking(state)
     ? 0
     : monitorLevelOf(state.voiceLevel.gainDb, state.monitorPercent);
 

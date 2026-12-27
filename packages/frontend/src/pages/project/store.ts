@@ -1,9 +1,5 @@
 import { type api } from '@musetric/api';
-import {
-  type CalibrationErrorCode,
-  type EngineRange,
-  type PlaceWalk,
-} from '@musetric/engine';
+import { type EngineRange, type PlaceWalk } from '@musetric/engine';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { type PickerSide } from './pickerPlacement.js';
@@ -24,11 +20,6 @@ export type RecordingFailure = {
   change: 'create' | 'activate' | 'rename' | 'remove';
   isMade: (recordings: api.recording.Item[]) => boolean;
 };
-
-export type CalibrationOutputChange = Extract<
-  CalibrationErrorCode,
-  'outputChanged' | 'outputLagGrew'
->;
 
 export type LoopPress = {
   time: number;
@@ -62,7 +53,6 @@ export type ProjectState = {
   headphonesQuestionOpen: boolean;
   calibrationPrompt?: CalibrationPrompt;
   calibrationFollows: boolean;
-  calibrationOutputChange?: CalibrationOutputChange;
   pickerSide: PickerSide;
   mixAnchorEl?: HTMLElement;
   mixButtonEl?: HTMLElement;
@@ -115,9 +105,6 @@ export type ProjectActions = {
   setSpectrogramSettingsOpen: (value: boolean) => void;
   setHeadphonesQuestionOpen: (value: boolean) => void;
   setCalibrationPrompt: SetCalibrationPrompt;
-  setCalibrationOutputChange: (
-    value: CalibrationOutputChange | undefined,
-  ) => void;
   setMixAnchorEl: (
     anchorEl: HTMLElement | undefined,
     side?: PickerSide,
@@ -168,8 +155,6 @@ export const useProjectStore = create<State>()(
       set({ headphonesQuestionOpen }),
     setCalibrationPrompt: (calibrationPrompt, calibrationFollows = false) =>
       set({ calibrationPrompt, calibrationFollows }),
-    setCalibrationOutputChange: (calibrationOutputChange) =>
-      set({ calibrationOutputChange }),
     setMixAnchorEl: (mixAnchorEl, side = 'top') =>
       set(mixAnchorEl ? { mixAnchorEl, pickerSide: side } : { mixAnchorEl }),
     setMixButtonEl: (mixButtonEl) =>

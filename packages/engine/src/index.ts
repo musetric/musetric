@@ -21,7 +21,6 @@ export * from './places/place.js';
 export * from './places/placeWalk.js';
 export * from './player/seeks.js';
 export * from './player/wav.js';
-export * from './project/takePiece.cross.js';
 export * from './protocol.cross.js';
 export * from './spectrogram/pictureFrames.cross.js';
 export * from './state.js';
