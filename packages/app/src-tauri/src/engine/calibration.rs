@@ -90,7 +90,8 @@ pub(super) fn notice_message(notice: &Notice, latency_frames: Option<f64>) -> Va
             done
         }
         Notice::Failed { reason } => json!({ "kind": "failed", "reason": reason }),
-        Notice::Beat { index } => json!({ "kind": "beat", "index": index }),
+        Notice::RoundBegan => json!({ "kind": "roundBegan" }),
+        Notice::RoundOver => json!({ "kind": "roundOver" }),
     };
     json!({ "type": "calibration", "notice": message })
 }
@@ -124,15 +125,6 @@ pub(super) fn start_click_round<R: Runtime>(
 ) -> Result<(), String> {
     app.state::<Engine>()
         .with(|native| native.start_round(gap_frames, lead_frames, heard))
-}
-
-#[tauri::command]
-pub(super) fn lay_click_round<R: Runtime>(
-    app: AppHandle<R>,
-    gap_frames: f64,
-) -> Result<(), String> {
-    app.state::<Engine>()
-        .with(|native| native.lay_round(gap_frames))
 }
 
 #[tauri::command]

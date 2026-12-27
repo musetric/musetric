@@ -66,7 +66,8 @@ it('boots on the capture module, calibrates and releases', async () => {
     level: () => undefined,
     heard: () => undefined,
     closed: () => undefined,
-    beat: () => undefined,
+    roundBegan: () => undefined,
+    roundOver: () => undefined,
     done: (message) => {
       heard.done = message;
     },

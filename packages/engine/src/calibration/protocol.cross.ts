@@ -66,18 +66,10 @@ export type RecordingLatencyCalibrationDone = {
   roundTripFrameCount?: number;
 };
 
-export type ClickRoundBeat = {
-  index: number;
-};
-
 export type ClickRoundStart = {
   gapFrameCount: number;
   leadFrameCount: number;
   heard: boolean;
-};
-
-export type ClickRoundGap = {
-  gapFrameCount: number;
 };
 
 export type RecordingLatencyCalibrationInboundMethods = {
@@ -86,7 +78,8 @@ export type RecordingLatencyCalibrationInboundMethods = {
   heard: (message: RecordingLatencyCalibrationClickPeak) => void;
   closed: (message: RecordingLatencyCalibrationClickPeak) => void;
   done: (message: RecordingLatencyCalibrationDone) => void;
-  beat: (message: ClickRoundBeat) => void;
+  roundBegan: () => void;
+  roundOver: () => void;
   failed: (message: { message: string }) => void;
 };
 
@@ -94,7 +87,6 @@ export type RecordingLatencyCalibrationOutboundMethods = {
   boot: (message: { captureModule: WebAssembly.Module }) => void;
   start: (message: RecordingLatencyCalibrationStart) => void;
   startRound: (message: ClickRoundStart) => void;
-  layRound: (message: ClickRoundGap) => void;
   release: () => void;
 };
 
@@ -103,10 +95,19 @@ export const microphoneCalibrationChannel = createMessageChannel<
   RecordingLatencyCalibrationOutboundMethods
 >({
   inbound: {
-    keys: ['ready', 'level', 'heard', 'closed', 'done', 'beat', 'failed'],
+    keys: [
+      'ready',
+      'level',
+      'heard',
+      'closed',
+      'done',
+      'roundBegan',
+      'roundOver',
+      'failed',
+    ],
   },
   outbound: {
-    keys: ['boot', 'start', 'startRound', 'layRound', 'release'],
+    keys: ['boot', 'start', 'startRound', 'release'],
   },
 });
 

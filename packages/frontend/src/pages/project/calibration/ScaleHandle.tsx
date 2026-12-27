@@ -115,7 +115,9 @@ export const ScaleHandle: FC<ScaleHandleProps> = (props) => {
           value={value}
           slotProps={{ input: { ref: inputRef } }}
           onChange={(_, next) => {
+            onHold?.(true);
             onTurn?.(next);
+            onHold?.(false);
           }}
           sx={{
             display: 'block',

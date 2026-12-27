@@ -99,7 +99,7 @@ export const VoicePicture: FC<VoicePictureProps> = (props) => {
       ]}
     >
       <PiecePicture drawn={drawn} cursor={writing ? 'writing' : shown} />
-      {runUp && <CountPlate runUp={runUp} />}
+      {runUp && <CountPlate runUp={runUp} bare />}
     </SoundsPicture>
   );
 };

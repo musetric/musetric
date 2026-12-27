@@ -123,7 +123,8 @@ export const createWorkletCalibration = (
     const { node, port, plan, release } = await bootNode(options, {
       ...handlers,
       done,
-      beat: ignore,
+      roundBegan: ignore,
+      roundOver: ignore,
     });
     const source = microphone.createSource();
     source.connect(node);
@@ -151,11 +152,6 @@ export const createWorkletCalibration = (
       done: ignore,
     });
     port.methods.startRound(start);
-    return {
-      lay: (gapFrameCount) => {
-        port.methods.layRound({ gapFrameCount });
-      },
-      release,
-    };
+    return { release };
   },
 });
