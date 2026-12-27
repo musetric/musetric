@@ -76,7 +76,8 @@ export const createVoiceWaveReads = (
     const toStep = (frame: number) =>
       Math.min(peaks.length, Math.max(0, Math.round(frame / voiceStepFrames)));
     for (const { piece, songStartFrame, songEndFrame } of segments) {
-      const loudness = heard.get(describeSource(piece))?.loudness ?? [];
+      const { loudness } =
+        heard.get(describeSource(piece)) ?? openSource(piece);
       const startStep = toVoiceStep(piece, 0);
       const endStep = toStep(songEndFrame);
       const gain = pieceGain(piece);
