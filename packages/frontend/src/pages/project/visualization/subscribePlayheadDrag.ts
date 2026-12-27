@@ -38,7 +38,7 @@ export const subscribePlayheadDrag = (
 
   const begin = (): PlayheadDrag | undefined => {
     if (!engine.store.get().frameCount) return undefined;
-    const view = loopView.getPlaceWindow() ?? loopView.getSongWindow();
+    const view = loopView.getSongWindow();
     freeze.freeze();
     onActiveChange(true);
     return {
@@ -67,11 +67,9 @@ export const subscribePlayheadDrag = (
       playHaptic('detent');
     }
     active.atEdge = atEdge;
-    if (!loopView.getPlaceWindow()) {
-      useSettingsStore
-        .getState()
-        .setPlayheadRatio((frameIndex - viewStartFrame) / viewFrameCount);
-    }
+    useSettingsStore
+      .getState()
+      .setPlayheadRatio((frameIndex - viewStartFrame) / viewFrameCount);
     engine.player.seek(frameIndex, 'playhead');
   };
 

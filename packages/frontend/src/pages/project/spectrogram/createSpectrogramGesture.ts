@@ -27,11 +27,6 @@ const maxVisibleTime = 60;
 const zoomLimitTolerance = 1e-9;
 const edgeTolerance = 0.5;
 
-export type SpectrogramViewWindow = {
-  startFrame: number;
-  frameCount: number;
-};
-
 export type SpectrogramGestureRange = {
   fromFrame: number;
   toFrame: number;
@@ -43,7 +38,6 @@ export type SpectrogramGestureContext = {
   getFrameIndex: () => number;
   getVisibleTime: () => number;
   getPlayheadRatio: () => number;
-  getViewWindow: () => SpectrogramViewWindow | undefined;
   getRange: () => SpectrogramGestureRange | undefined;
   getMinFrequency: () => number;
   getMaxFrequency: () => number;
@@ -58,21 +52,15 @@ const readPositionState = (
   if (!frameCount) return undefined;
   const sampleRate = context.getSampleRate();
   const range = context.getRange();
-  const viewWindow = context.getViewWindow();
-  const position = context.getFrameIndex();
   return {
     kind: 'position',
-    position,
-    size: viewWindow?.frameCount ?? context.getVisibleTime() * sampleRate,
-    originRatio: viewWindow
-      ? (position - viewWindow.startFrame) / viewWindow.frameCount
-      : context.getPlayheadRatio(),
+    position: context.getFrameIndex(),
+    size: context.getVisibleTime() * sampleRate,
+    originRatio: context.getPlayheadRatio(),
     minimumPosition: range?.fromFrame ?? 0,
     maximumPosition: range ? range.toFrame - 1 : frameCount,
     minimumSize: minVisibleTime * sampleRate,
-    maximumSize: viewWindow
-      ? Math.max(maxVisibleTime * sampleRate, frameCount)
-      : maxVisibleTime * sampleRate,
+    maximumSize: maxVisibleTime * sampleRate,
     panDirection: -1,
   };
 };
@@ -104,7 +92,6 @@ const readState = (
 
 export type SpectrogramGestureControls = {
   setVisibleTime: (visibleTime: number) => void;
-  setViewWindow: (viewWindow: SpectrogramViewWindow) => void;
   setFrequencyRange: (
     range: FrequencyRange,
     movement: ViewportMovement,
@@ -122,14 +109,7 @@ const applyState = (
   movement: ViewportMovement,
 ) => {
   if (state.kind === 'position') {
-    if (context.getViewWindow()) {
-      controls.setViewWindow({
-        startFrame: Math.round(state.position - state.originRatio * state.size),
-        frameCount: Math.round(state.size),
-      });
-    } else {
-      controls.setVisibleTime(state.size / context.getSampleRate());
-    }
+    controls.setVisibleTime(state.size / context.getSampleRate());
     if (Math.round(state.position) !== Math.round(context.getFrameIndex())) {
       controls.seek(state.position);
     }

@@ -11,7 +11,7 @@ import {
   getSubtitleSegmentStartTime,
 } from '../subtitle/subtitleTiming.js';
 import { followPlaces } from './followPlaces.js';
-import { getChangeWords, getPlaceWords } from './placeWords.js';
+import { getPlaceWords } from './placeWords.js';
 
 export type PlacesSyncProps = {
   projectId: number;
@@ -22,24 +22,31 @@ export const PlacesSync: FC<PlacesSyncProps> = (props) => {
   const { t } = useTranslation();
   const lead = useQuery(endpoints.leadPitch.get(projectId)).data?.line;
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
-  const count = useEngineStore((state) => state.places?.length ?? 0);
-  const openedPlace = useProjectStore((state) => state.openedPlace);
+  const found = useEngineStore((state) => Boolean(state.places?.length));
+  const place = useEngineStore((state) =>
+    state.placeWalk?.here
+      ? state.placeWalk.visited[state.placeWalk.at]
+      : undefined,
+  );
   const change = useProjectStore((state) => state.placesChange);
   const sought = useEngineStore((state) => state.placesSought);
-  const news = openedPlace ?? change ?? sought;
+  const news = place ?? change ?? sought;
   const [said, setSaid] = useState('');
   const [saidNews, setSaidNews] = useState(news);
   if (news !== saidNews) {
     setSaidNews(news);
-    if (openedPlace) {
-      const line = subtitle?.at(openedPlace.phraseIndex);
-      setSaid(getPlaceWords(t, openedPlace, line));
+    if (place) {
+      setSaid(getPlaceWords(t, place, subtitle?.at(place.phraseIndex)));
     } else if (change) {
-      setSaid(getChangeWords(t, change, count));
+      setSaid(
+        change === 'none'
+          ? t('pages.project.places.none')
+          : t('pages.project.places.found'),
+      );
     } else if (sought) {
       setSaid(t('pages.project.places.sought'));
     } else if (saidNews === true) {
-      setSaid(count > 0 ? t('pages.project.places.toSing', { count }) : '');
+      setSaid(found ? t('pages.project.places.found') : '');
     }
   }
 

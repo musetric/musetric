@@ -34,7 +34,6 @@ export const followLines = (
           callback();
         }
       }),
-    topLine: { getIndex: () => undefined, subscribe: () => () => undefined },
     getLines: () => [...element.querySelectorAll('button')],
     isMoving: () => isPlaying(engine.store.get()),
     isDragging: () => false,

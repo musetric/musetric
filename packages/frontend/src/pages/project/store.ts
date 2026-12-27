@@ -1,5 +1,5 @@
 import { type api } from '@musetric/api';
-import { type EngineRange, type Place } from '@musetric/engine';
+import { type EngineRange, type PlaceWalk } from '@musetric/engine';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { type PickerSide } from './pickerPlacement.js';
@@ -26,7 +26,8 @@ export type LoopPress = {
 };
 
 export type LoopNext =
-  | { kind: 'loop'; range: EngineRange }
+  | { kind: 'loop'; range: EngineRange; walk?: PlaceWalk }
+  | { kind: 'stay' }
   | { kind: 'recording'; name?: string; go: () => void }
   | { kind: 'away'; go: () => void }
   | { kind: 'reload'; go: () => void }
@@ -63,9 +64,6 @@ export type ProjectState = {
   creatingRecordingId?: number;
   loopPress?: LoopPress;
   loopLeaving?: LoopLeaving;
-  openedPlace?: Place;
-  aboutPlacesOpen: boolean;
-  loopedPlace?: Place;
   placesChange?: PlacesChange;
   takeEndedInBackground: boolean;
   takeWaiting: boolean;
@@ -85,7 +83,6 @@ const initialState: ProjectState = {
   headphonesQuestionOpen: false,
   calibrationFollows: false,
   pickerSide: 'top',
-  aboutPlacesOpen: false,
   takeEndedInBackground: false,
   takeWaiting: false,
   forgottenCount: 0,
@@ -127,9 +124,6 @@ export type ProjectActions = {
   setCreatingRecordingId: (recordingId: number | undefined) => void;
   setLoopPress: (value: LoopPress | undefined) => void;
   setLoopLeaving: (value: LoopLeaving | undefined) => void;
-  setOpenedPlace: (value: Place | undefined) => void;
-  setAboutPlacesOpen: (value: boolean) => void;
-  setLoopedPlace: (value: Place | undefined) => void;
   setPlacesChange: (value: PlacesChange | undefined) => void;
   setTakeEndedInBackground: (value: boolean) => void;
   setTakeWaiting: (value: boolean) => void;
@@ -195,9 +189,6 @@ export const useProjectStore = create<State>()(
       }),
     setLoopPress: (loopPress) => set({ loopPress }),
     setLoopLeaving: (loopLeaving) => set({ loopLeaving }),
-    setOpenedPlace: (openedPlace) => set({ openedPlace }),
-    setAboutPlacesOpen: (aboutPlacesOpen) => set({ aboutPlacesOpen }),
-    setLoopedPlace: (loopedPlace) => set({ loopedPlace }),
     setPlacesChange: (placesChange) => set({ placesChange }),
     setTakeEndedInBackground: (takeEndedInBackground) =>
       set({ takeEndedInBackground }),

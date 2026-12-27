@@ -33,8 +33,10 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
   const number = useEngineStore((state) => getChosenTry(state)?.number);
   const recording = useEngineStore((state) => getActiveRecording(state)?.name);
 
+  const stays = useEngineStore((state) => state.placeWalk !== undefined);
+
   const { sampleRate } = engine.opened;
-  const hint =
+  const what =
     number === undefined || !range
       ? t('pages.project.loop.keepOriginalHint')
       : t('pages.project.loop.keepTryHint', {
@@ -43,6 +45,9 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
           from: formatLoopTime(range.fromFrame / sampleRate),
           to: formatLoopTime(range.toFrame / sampleRate),
         });
+  const then = stays
+    ? t('pages.project.loop.keepStays')
+    : t('pages.project.loop.keepCloses');
 
   return (
     <Box
@@ -52,7 +57,7 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
         width: singleRow ? { xs: 112, md: 136 } : 66,
       }}
     >
-      <Tooltip title={hint}>
+      <Tooltip title={`${what} ${then}`}>
         <Box component='span' sx={{ display: 'flex', flexGrow: 1 }}>
           <Button
             fullWidth

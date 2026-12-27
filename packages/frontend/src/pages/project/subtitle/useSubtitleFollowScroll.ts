@@ -3,7 +3,6 @@ import { isPlaying, isRecording } from '@musetric/engine';
 import {
   createFollowScrollController,
   type FollowScrollController,
-  type TopLine,
 } from '@musetric/interaction';
 import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
@@ -14,19 +13,12 @@ import { getSubtitleSeekFrameIndex } from './subtitleSeek.js';
 import { createSubtitleWordDrag } from './subtitleWordDrag.js';
 import { subscribeSubtitleWordTap } from './subtitleWordTap.js';
 
-export type SubtitleFollowScrollOptions = {
-  subtitle: api.subtitle.Segment[];
-  subtitleCursor: SubtitleCursor;
-  subtitleListRef: RefObject<HTMLDivElement | null>;
-  pieces: SubtitlePieces;
-  topLine: TopLine;
-};
-
 export const useSubtitleFollowScroll = (
-  options: SubtitleFollowScrollOptions,
+  subtitle: api.subtitle.Segment[],
+  subtitleCursor: SubtitleCursor,
+  subtitleListRef: RefObject<HTMLDivElement | null>,
+  pieces: SubtitlePieces,
 ) => {
-  const { subtitle, subtitleCursor, subtitleListRef, pieces, topLine } =
-    options;
   const controllerRef = useRef<FollowScrollController>(undefined);
 
   useLayoutEffect(() => {
@@ -48,7 +40,6 @@ export const useSubtitleFollowScroll = (
             callback();
           }
         }),
-      topLine,
       getLines: () =>
         Array.from(
           element.querySelectorAll<HTMLElement>(
@@ -84,7 +75,7 @@ export const useSubtitleFollowScroll = (
       wordDrag.dispose();
       controller.dispose();
     };
-  }, [subtitle, subtitleCursor, subtitleListRef, pieces, topLine]);
+  }, [subtitle, subtitleCursor, subtitleListRef, pieces]);
 
   return useCallback(() => {
     controllerRef.current?.showActive();

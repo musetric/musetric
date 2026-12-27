@@ -9,7 +9,6 @@ import { useSettingsStore } from '../settings/store.js';
 import { edgePreviewSeconds } from './loopRange.js';
 
 const glideMilliseconds = 500;
-const showMilliseconds = 350;
 const lookMilliseconds = 200;
 const leastGlideShare = 0.01;
 const mostLookRatio = 0.9;
@@ -78,7 +77,7 @@ type Glide = Way & {
 };
 
 const createLoopView = () => {
-  let owner: 'song' | 'place' | 'hand' = 'song';
+  let owner: 'song' | 'hand' = 'song';
   let glide: Glide | undefined = undefined;
   let animation: number | undefined = undefined;
   let lineStays = true;
@@ -150,8 +149,8 @@ const createLoopView = () => {
     });
   };
 
-  const take = (by: 'place' | 'hand', view: EngineViewWindow) => {
-    owner = by;
+  const take = (view: EngineViewWindow) => {
+    owner = 'hand';
     glide = undefined;
     lineStays = false;
     looked = undefined;
@@ -192,8 +191,6 @@ const createLoopView = () => {
   return {
     getWindow,
     getSongWindow: getHome,
-    getPlaceWindow: () =>
-      owner === 'place' ? engine.store.get().viewWindow : undefined,
     getCursorRatio: (): number => {
       if (lineStays) {
         return useSettingsStore.getState().playheadRatio;
@@ -202,35 +199,22 @@ const createLoopView = () => {
       return (engine.position.read() - startFrame) / frameCount;
     },
     hold: () => {
-      take('hand', getWindow());
+      take(getWindow());
     },
     pan: (views: number) => {
       const { startFrame, frameCount } = getWindow();
-      take('hand', { startFrame: startFrame + views * frameCount, frameCount });
+      take({ startFrame: startFrame + views * frameCount, frameCount });
     },
     lookAt: (edge: PieceEdge, frame: number) => {
       const end = getEdgeWindow(edge, frame);
       const view = keepNear(getWindow(), end);
-      take('hand', view);
+      take(view);
       looked = end;
       go(view, {
         getEnd: () => end,
         milliseconds: lookMilliseconds,
         ease: easeOut,
       });
-    },
-    show: (to: EngineViewWindow, onShown?: () => void) => {
-      const view = getWindow();
-      take('place', view);
-      go(view, {
-        getEnd: () => to,
-        milliseconds: showMilliseconds,
-        ease: easeOut,
-        onEnd: onShown,
-      });
-    },
-    movePlace: (view: EngineViewWindow) => {
-      take('place', view);
     },
     comeHome: () => {
       if (owner !== 'song') {
