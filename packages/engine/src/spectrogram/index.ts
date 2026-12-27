@@ -22,7 +22,6 @@ import {
   isRecording,
 } from '../state.js';
 import { type EngineView } from '../view.js';
-import { getLeadVoiceDb } from './leadVoice.js';
 import { type PictureFrames } from './pictureFrames.cross.js';
 import { spectrogramChannel } from './protocol.cross.js';
 import spectrogramWorkerUrl from './spectrogram.worker.ts?worker&url';
@@ -240,7 +239,6 @@ export const createEngineSpectrogram = (
             showFundamental: notes,
             showNotes: notes,
             gainDb: state.leadSpectrogramGainDb,
-            voiceDb: getLeadVoiceDb(state),
             transposeSemitones: getNoteShiftSemitones(state),
           },
           recording: {
@@ -293,7 +291,7 @@ export const createEngineSpectrogram = (
 
       const unsubscribeView = store.subscribe(
         (state) =>
-          `${state.spectrogramView}:${state.expandedSpectrumLane}:${isRecording(state)}:${state.leadSpectrogramGainDb}:${getLeadVoiceDb(state)}:${state.transposeSemitones}:${state.voiceOctave}`,
+          `${state.spectrogramView}:${state.expandedSpectrumLane}:${isRecording(state)}:${state.leadSpectrogramGainDb}:${state.transposeSemitones}:${state.voiceOctave}`,
         () => {
           port.methods.updateConfig({
             patch: buildStateView(store.get()),
