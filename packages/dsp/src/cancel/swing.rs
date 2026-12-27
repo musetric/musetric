@@ -55,6 +55,7 @@ struct Reading {
 struct Spectra<'spectra> {
     heard: &'spectra [Complex32],
     echo: &'spectra mut [Complex32],
+    lost: &'spectra [bool],
     length: usize,
 }
 
@@ -74,7 +75,11 @@ impl Spectra<'_> {
                 sum.free += power * power;
             }
         }
-        for sum in &mut sums {
+        for (sum, lost) in sums.iter_mut().zip(self.lost) {
+            if *lost {
+                *sum = Sums::default();
+                continue;
+            }
             sum.along = swing.of(sum.along);
             sum.free = sum.echo * sum.echo / (sum.free + FLOOR * FLOOR);
         }
@@ -160,13 +165,15 @@ fn spread(readings: &[Reading]) -> Option<f64> {
 pub(super) fn follow(
     heard: &[Complex32],
     echo: &mut [Complex32],
-    length: usize,
+    lost: &[bool],
     band: &Range<usize>,
 ) {
+    let length = lost.len();
     let bins = heard.len() / length;
     let mut spectra = Spectra {
         heard,
         echo,
+        lost,
         length,
     };
     spectra.follow(band, 0..bins, Swing::Level);

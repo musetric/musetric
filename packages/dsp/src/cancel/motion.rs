@@ -52,7 +52,6 @@ pub(super) struct Fit<'spectra> {
     pub(super) heard: &'spectra [Complex32],
     pub(super) echo: &'spectra [Complex32],
     pub(super) weights: &'spectra [f32],
-    pub(super) voice: &'spectra [f32],
 }
 
 impl Motion {
@@ -99,11 +98,9 @@ impl Motion {
             let frames = fit.heard[line.clone()]
                 .iter()
                 .zip(&fit.echo[line.clone()])
-                .zip(&fit.weights[line])
-                .zip(fit.voice);
-            for (sum, (((heard, echo), own), voice)) in sums.iter_mut().zip(frames) {
-                let sure = f64::from(*voice) * f64::from(*voice);
-                let weight = f64::from(*own) * sure * sure;
+                .zip(&fit.weights[line]);
+            for (sum, ((heard, echo), own)) in sums.iter_mut().zip(frames) {
+                let weight = f64::from(*own);
                 let product = echo.conj() * heard;
                 let power = f64::from(echo.norm_sqr()) * weight;
                 sum.echo += power;

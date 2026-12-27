@@ -6,10 +6,12 @@ use crate::CHANNELS;
 pub(super) const TAPS: usize = 16;
 pub(super) const UNKNOWNS: usize = TAPS * CHANNELS;
 pub(super) const EQUATIONS: usize = UNKNOWNS * UNKNOWNS + UNKNOWNS;
-const VOICE_OVER_ECHO: f64 = 0.03;
-const HINT_STRENGTH: f64 = 0.03;
+const NEAR_FRAMES: usize = 2;
+const LEAST_LEFT: f32 = 0.01;
+const DRIFT: f64 = 0.01;
 pub(super) const RIDGE: f64 = 1e-6;
 const FLOOR: f64 = 1e-24;
+const LEFT_FLOOR: f32 = 1e-14;
 
 #[derive(Clone, Copy)]
 pub(super) enum Hint<'hint> {
@@ -21,8 +23,8 @@ pub(super) enum Hint<'hint> {
 pub(super) struct Bin<'spectra> {
     pub(super) heard: &'spectra [Complex32],
     pub(super) played: [&'spectra [Complex32]; CHANNELS],
-    pub(super) voice: &'spectra [f32],
     pub(super) modulation: &'spectra [Complex32],
+    pub(super) lost: &'spectra [bool],
     pub(super) hint: Hint<'spectra>,
 }
 
@@ -42,7 +44,8 @@ pub(super) struct Found<'found> {
 pub(super) struct Path {
     window: Window,
     weights: Vec<f32>,
-    scales: Vec<f64>,
+    lefts: Vec<f32>,
+    sorted: Vec<f32>,
     target: Parts,
     filtered: Parts,
     gram: Vec<Complex64>,
@@ -74,7 +77,8 @@ impl Path {
         Self {
             window: Window::new(),
             weights: Vec::new(),
-            scales: Vec::new(),
+            lefts: Vec::new(),
+            sorted: Vec::new(),
             target: Parts::default(),
             filtered: Parts::default(),
             gram: vec![Complex64::default(); UNKNOWNS * UNKNOWNS],
@@ -84,7 +88,10 @@ impl Path {
 
     pub(super) fn echo(&mut self, bin: &Bin<'_>, found: &mut Found<'_>, reweigh: bool) {
         if self.fit(bin, found, reweigh) {
-            self.subtracted(bin, found, reweigh);
+            self.subtracted(bin, found);
+            if reweigh {
+                self.weigh(bin.lost, found.weights);
+            }
         } else {
             found.echo.fill(Complex32::default());
         }
@@ -93,22 +100,38 @@ impl Path {
         }
     }
 
-    fn subtracted(&mut self, bin: &Bin<'_>, found: &mut Found<'_>, reweigh: bool) {
+    fn subtracted(&mut self, bin: &Bin<'_>, found: &mut Found<'_>) {
         self.window.filter(&self.taps, &mut self.filtered);
+        self.lefts.clear();
         let filtered = self.filtered.re.iter().zip(&self.filtered.im);
         let frames = bin
             .heard
             .iter()
             .zip(bin.modulation)
-            .zip(found.echo.iter_mut().zip(found.weights.iter_mut()));
-        for (((heard, scale), (value, weight)), (re, im)) in frames.zip(filtered) {
+            .zip(found.echo.iter_mut());
+        for (((heard, scale), value), (re, im)) in frames.zip(filtered) {
             let echo = widen(*scale) * widen(Complex32::new(*re, *im));
             *value = narrow(echo);
-            if reweigh {
-                let left = (widen(*heard) - echo).norm_sqr();
-                let expected = VOICE_OVER_ECHO * echo.norm_sqr() + FLOOR;
-                *weight = narrow_weight(1.0 / (1.0 + left / expected));
-            }
+            self.lefts.push((heard - *value).norm_sqr());
+        }
+    }
+
+    fn weigh(&mut self, lost: &[bool], weights: &mut [f32]) {
+        let kept = self.lefts.iter().zip(lost).filter(|(_, gone)| !**gone);
+        self.sorted.clear();
+        self.sorted.extend(kept.map(|(left, _)| *left));
+        let middle = self.sorted.len() / 2;
+        if middle == 0 {
+            return;
+        }
+        let (_, median, _) = self.sorted.select_nth_unstable_by(middle, f32::total_cmp);
+        let least = LEAST_LEFT * *median + LEFT_FLOOR;
+        for (frame, (weight, gone)) in weights.iter_mut().zip(lost).enumerate() {
+            *weight = if *gone {
+                0.0
+            } else {
+                1.0 / (near(&self.lefts, frame) + least)
+            };
         }
     }
 
@@ -129,27 +152,18 @@ impl Path {
         self.window.load(bin.played, frames);
         self.weights.clear();
         self.weights.resize(frames, 0.0);
-        self.scales.clear();
-        self.scales.resize(frames, 0.0);
         self.target.zeroed(frames);
         let targets = self.target.re.iter_mut().zip(self.target.im.iter_mut());
-        let sums = self
-            .weights
-            .iter_mut()
-            .zip(self.scales.iter_mut())
-            .zip(targets);
+        let sums = self.weights.iter_mut().zip(targets);
         let inputs = bin
             .heard
             .iter()
             .zip(bin.modulation)
-            .zip(found.weights.iter().zip(bin.voice));
-        for (((sum, power), (target_re, target_im)), ((heard, scale), (own, voice))) in
-            sums.zip(inputs)
-        {
-            let weight = f64::from(*own) * f64::from(*voice);
+            .zip(found.weights.iter());
+        for ((sum, (target_re, target_im)), ((heard, scale), own)) in sums.zip(inputs) {
+            let weight = f64::from(*own);
             let modulation = widen(*scale);
-            *power = modulation.norm_sqr();
-            *sum = narrow_weight(weight * *power);
+            *sum = narrow_weight(weight * modulation.norm_sqr());
             let target = narrow(modulation.conj() * (widen(*heard) * weight));
             *target_re = target.re;
             *target_im = target.im;
@@ -173,7 +187,11 @@ impl Path {
         reason = "the count of unknowns is far below the f64 mantissa"
     )]
     fn follow(&mut self, hint: &[Complex64]) {
-        let pull = HINT_STRENGTH * self.window.power(&self.scales) / UNKNOWNS as f64;
+        let power: f64 = hint.iter().map(Complex64::norm_sqr).sum();
+        if power <= FLOOR {
+            return;
+        }
+        let pull = UNKNOWNS as f64 / (DRIFT * power);
         for (index, tap) in hint.iter().enumerate() {
             self.gram[index * UNKNOWNS + index] += pull;
             self.taps[index] += tap * pull;
@@ -201,6 +219,13 @@ impl Path {
             self.gram[index * UNKNOWNS + index] += ridge;
         }
     }
+}
+
+#[expect(clippy::cast_precision_loss, reason = "only a few frames lie near one")]
+fn near(lefts: &[f32], frame: usize) -> f32 {
+    let around = frame.saturating_sub(NEAR_FRAMES)..(frame + NEAR_FRAMES + 1).min(lefts.len());
+    let near = &lefts[around];
+    near.iter().sum::<f32>() / near.len() as f32
 }
 
 fn add(sums: &mut [Complex64], values: &[Complex64]) {

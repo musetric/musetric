@@ -1,13 +1,10 @@
 use std::ops::Range;
 
-use rustfft::num_complex::Complex32;
-
 use super::{Spectra, narrow_weight};
 
 const REACH: usize = 2;
 const QUIET_SHARE: f64 = 0.1;
 const OVER_QUIET: f64 = 4.0;
-const OVER_ECHO: f64 = 0.01;
 const FLOOR: f64 = 1e-24;
 
 fn spread(sums: &[f64], frame: usize) -> f64 {
@@ -36,7 +33,7 @@ fn quiet(ratios: &[f64]) -> Option<f64> {
     sorted.get(place).copied()
 }
 
-pub(super) fn before_fit(spectra: &Spectra, band: &Range<usize>) -> Vec<f32> {
+pub(super) fn first_weights(spectra: &Spectra, band: &Range<usize>) -> Vec<f32> {
     let mut heard = vec![0.0_f64; spectra.length];
     let mut song = vec![0.0_f64; spectra.length];
     for bin in band.clone() {
@@ -52,35 +49,16 @@ pub(super) fn before_fit(spectra: &Spectra, band: &Range<usize>) -> Vec<f32> {
     let ratios: Vec<f64> = (0..spectra.length)
         .map(|frame| {
             let played = spread(&song, frame);
-            if played > FLOOR {
-                spread(&heard, frame) / played
-            } else {
+            if spectra.lost[frame] || played <= FLOOR {
                 f64::INFINITY
+            } else {
+                spread(&heard, frame) / played
             }
         })
         .collect();
     let Some(quiet) = quiet(&ratios) else {
-        return vec![1.0; spectra.length];
+        return vec![0.0; spectra.length];
     };
     let base = quiet * OVER_QUIET + FLOOR;
     ratios.iter().map(|ratio| weight(ratio / base)).collect()
-}
-
-pub(super) fn after_fit(spectra: &Spectra, echo: &[Complex32], band: &Range<usize>) -> Vec<f32> {
-    let mut lefts = vec![0.0_f64; spectra.length];
-    let mut founds = vec![0.0_f64; spectra.length];
-    for bin in band.clone() {
-        let line = &echo[bin * spectra.length..(bin + 1) * spectra.length];
-        let frames = lefts
-            .iter_mut()
-            .zip(&mut founds)
-            .zip(spectra.heard(bin).iter().zip(line));
-        for ((left, found), (heard, value)) in frames {
-            *left += f64::from((heard - value).norm_sqr());
-            *found += f64::from(value.norm_sqr());
-        }
-    }
-    (0..spectra.length)
-        .map(|frame| weight(spread(&lefts, frame) / (OVER_ECHO * spread(&founds, frame) + FLOOR)))
-        .collect()
 }
