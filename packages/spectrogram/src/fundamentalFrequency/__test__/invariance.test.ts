@@ -202,4 +202,45 @@ describe('pitch frames', () => {
       }
     },
   );
+
+  it(
+    'decode samples that came while the picture stood elsewhere',
+    { timeout: 120_000 },
+    async () => {
+      const config = pitchConfig('lead', 640, 3.5);
+      const [place, elsewhere] = [5.8, 1.8];
+      const reference = await decodeAlong(config, lead, [
+        place,
+        elsewhere,
+        place,
+      ]);
+      const frameIndex = 5 * sampleRate;
+      const pageFrames = 2 * sampleRate;
+      const samples = lead.slice().fill(0, frameIndex, frameIndex + pageFrames);
+      const late = await withProcessor(
+        { device, config },
+        async (processor) => {
+          const show = async (seconds: number) =>
+            renderComplete(
+              processor,
+              { lead: samples },
+              seconds / durationSeconds,
+            );
+          await show(place);
+          await show(elsewhere);
+          samples.set(
+            lead.subarray(frameIndex, frameIndex + pageFrames),
+            frameIndex,
+          );
+          processor.invalidateSamples([
+            { trackKey: 'lead', frameIndex, frameCount: pageFrames },
+          ]);
+          await show(elsewhere);
+          await show(place);
+          return readFrames(processor, 'lead', firstFrame, frameCount);
+        },
+      );
+      expect(Array.from(late)).toEqual(Array.from(reference));
+    },
+  );
 });

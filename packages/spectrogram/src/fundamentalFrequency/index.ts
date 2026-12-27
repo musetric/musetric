@@ -38,7 +38,6 @@ export type PitchPrepareInput = {
   truncated: boolean;
   recordedEnd: number | undefined;
   voiceDb: number | undefined;
-  invalidations: readonly PitchSampleRange[];
 };
 
 export type PitchStage = {
@@ -50,6 +49,10 @@ export type SpectrogramFundamentalFrequency = {
   settings: PitchSettings;
   lineBuffer: GPUBuffer;
   decodedBuffer: GPUBuffer;
+  invalidate: (
+    source: SpectrogramSource,
+    ranges: readonly PitchSampleRange[],
+  ) => void;
   prepare: (input: PitchPrepareInput) => void;
   stages: readonly PitchStage[];
   dispatch: (pass: GPUComputePassEncoder) => void;
@@ -290,6 +293,15 @@ export const createSpectrogramFundamentalFrequencyCell = (
         settings,
         lineBuffer: line,
         decodedBuffer: buffers.decoded,
+        invalidate: (source, ranges) => {
+          const reach = Math.ceil(settings.support * (source.reach - 1));
+          for (const range of ranges) {
+            schedule.invalidate({
+              frameIndex: range.frameIndex - reach,
+              frameCount: range.frameCount + 2 * reach,
+            });
+          }
+        },
         prepare: (input) => {
           const { source, projection } = input;
           const reset =
@@ -306,7 +318,6 @@ export const createSpectrogramFundamentalFrequencyCell = (
           const availableSamples = input.truncated
             ? Math.min(playheadSamples, input.recordedEnd ?? playheadSamples)
             : source.songLength;
-          const reach = Math.ceil(settings.support * (source.reach - 1));
           const firstTime = projection.baseColumn * arg.columnStep;
           const lastTime =
             (projection.baseColumn + arg.windowCount - 1) * arg.columnStep;
@@ -316,10 +327,6 @@ export const createSpectrogramFundamentalFrequencyCell = (
             availableSamples,
             visibleFirst: Math.floor(firstTime / settings.hop) - 1,
             visibleLast: Math.ceil(lastTime / settings.hop) + 1,
-            invalidations: input.invalidations.map((invalidation) => ({
-              frameIndex: invalidation.frameIndex - reach,
-              frameCount: invalidation.frameCount + 2 * reach,
-            })),
             reset,
             position: source.position,
           });
