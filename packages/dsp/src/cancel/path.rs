@@ -7,7 +7,7 @@ pub(super) const TAPS: usize = 16;
 pub(super) const UNKNOWNS: usize = TAPS * CHANNELS;
 pub(super) const EQUATIONS: usize = UNKNOWNS * UNKNOWNS + UNKNOWNS;
 const NEAR_FRAMES: usize = 2;
-const LEAST_LEFT: f32 = 0.01;
+const LEAST_LEFT: f32 = 0.001;
 const DRIFT: f64 = 0.01;
 pub(super) const RIDGE: f64 = 1e-6;
 const FLOOR: f64 = 1e-24;
@@ -45,7 +45,6 @@ pub(super) struct Path {
     window: Window,
     weights: Vec<f32>,
     lefts: Vec<f32>,
-    sorted: Vec<f32>,
     target: Parts,
     filtered: Parts,
     gram: Vec<Complex64>,
@@ -78,7 +77,6 @@ impl Path {
             window: Window::new(),
             weights: Vec::new(),
             lefts: Vec::new(),
-            sorted: Vec::new(),
             target: Parts::default(),
             filtered: Parts::default(),
             gram: vec![Complex64::default(); UNKNOWNS * UNKNOWNS],
@@ -90,7 +88,7 @@ impl Path {
         if self.fit(bin, found, reweigh) {
             self.subtracted(bin, found);
             if reweigh {
-                self.weigh(bin.lost, found.weights);
+                self.weigh(bin.lost, found);
             }
         } else {
             found.echo.fill(Complex32::default());
@@ -116,21 +114,14 @@ impl Path {
         }
     }
 
-    fn weigh(&mut self, lost: &[bool], weights: &mut [f32]) {
-        let kept = self.lefts.iter().zip(lost).filter(|(_, gone)| !**gone);
-        self.sorted.clear();
-        self.sorted.extend(kept.map(|(left, _)| *left));
-        let middle = self.sorted.len() / 2;
-        if middle == 0 {
-            return;
-        }
-        let (_, median, _) = self.sorted.select_nth_unstable_by(middle, f32::total_cmp);
-        let least = LEAST_LEFT * *median + LEFT_FLOOR;
-        for (frame, (weight, gone)) in weights.iter_mut().zip(lost).enumerate() {
+    fn weigh(&self, lost: &[bool], found: &mut Found<'_>) {
+        let least = LEAST_LEFT * mean(found.echo.iter().map(Complex32::norm_sqr)) + LEFT_FLOOR;
+        for (frame, (weight, gone)) in found.weights.iter_mut().zip(lost).enumerate() {
+            let near = frame.saturating_sub(NEAR_FRAMES)..(frame + NEAR_FRAMES + 1).min(lost.len());
             *weight = if *gone {
                 0.0
             } else {
-                1.0 / (near(&self.lefts, frame) + least)
+                1.0 / (mean(self.lefts[near].iter().copied()) + least)
             };
         }
     }
@@ -221,11 +212,13 @@ impl Path {
     }
 }
 
-#[expect(clippy::cast_precision_loss, reason = "only a few frames lie near one")]
-fn near(lefts: &[f32], frame: usize) -> f32 {
-    let around = frame.saturating_sub(NEAR_FRAMES)..(frame + NEAR_FRAMES + 1).min(lefts.len());
-    let near = &lefts[around];
-    near.iter().sum::<f32>() / near.len() as f32
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the frames of a block are far below the f32 mantissa"
+)]
+fn mean(powers: impl ExactSizeIterator<Item = f32>) -> f32 {
+    let count = powers.len();
+    powers.sum::<f32>() / count as f32
 }
 
 fn add(sums: &mut [Complex64], values: &[Complex64]) {

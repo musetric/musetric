@@ -346,7 +346,7 @@ mod tests {
             });
             let song_left = decibels(power(left) / echo_power);
             assert!(
-                song_left < -20.0,
+                song_left < -25.0,
                 "the song kept {frames} frames later is left at {song_left:.1} dB"
             );
         }
@@ -405,7 +405,7 @@ mod tests {
 
         let (without, with) = (song_left(&alone), song_left(&cleaned));
         assert!(
-            with < without - 4.0,
+            with < without - 5.0,
             "the song left is {with:.1} dB with the path found before, {without:.1} dB without it"
         );
         let kept = inner()

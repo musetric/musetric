@@ -3,7 +3,7 @@ use std::ops::Range;
 use super::{Spectra, narrow_weight};
 
 const REACH: usize = 2;
-const QUIET_SHARE: f64 = 0.1;
+const QUIET_SHARE: f64 = 0.02;
 const OVER_QUIET: f64 = 4.0;
 const FLOOR: f64 = 1e-24;
 
