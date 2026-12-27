@@ -70,13 +70,23 @@ describe('The walk over the places', () => {
     expect(readPhrase(stepPlaces(open([third], goOn(0)), 1))).toBe(7);
   });
 
-  it('goes on from the place one left, and the word goes back to it', () => {
+  it('passes over it on the way forward again as well', () => {
+    const back = stepPlaces(open(all, goOn(2)), -1);
+    const first = stepPlaces(open(all, back), -1);
+
+    expect(readPhrase(stepPlaces(open([worst, third], first), 1))).toBe(7);
+  });
+
+  it('goes on from the place one left, and back to it', () => {
     const left = leavePlace(goOn(1));
 
     expect(left?.here).toBe(false);
     expect(readPhrase(stepPlaces(open(all, left), 1))).toBe(7);
-    expect(readPhrase(stepPlaces(open(all, left), -1))).toBe(4);
-    expect(enterPlaces(open(all, left))).toEqual(goOn(1));
+    expect(stepPlaces(open(all, left), -1)).toEqual(goOn(1));
+  });
+
+  it('begins at the worst when it is turned on again', () => {
+    expect(readPhrase(enterPlaces(open(all, goOn(1))))).toBe(4);
   });
 
   it('keeps an edge one has pulled, and is left when the place is out', () => {
@@ -96,10 +106,6 @@ describe('The walk over the places', () => {
     expect(pullPlace(goOn(0), { before, range: toRange(35, 47) })).toEqual(
       leavePlace(goOn(0)),
     );
-  });
-
-  it('goes back to the place one left when nothing is left to sing', () => {
-    expect(enterPlaces(open([], leavePlace(goOn(1))))).toEqual(goOn(1));
   });
 
   it('ends when nothing is left, which is said from 8 s on', () => {

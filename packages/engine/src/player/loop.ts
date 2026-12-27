@@ -13,6 +13,7 @@ import { type EngineRecorder, type TakeRequest } from './recorder.js';
 export type EnginePlayerLoop = {
   openLoop: (range: EngineRange, walk?: PlaceWalk) => void;
   closeLoop: () => void;
+  closePlaces: () => void;
   recordTry: (projectId: number, plan: LoopTryPlan) => Promise<void>;
   cancelTry: () => Promise<void>;
   takeBackTry: () => Promise<void>;
@@ -130,6 +131,9 @@ export const createEnginePlayerLoop = (
       discardTries();
       setWalk(undefined);
       setRange(undefined);
+    },
+    closePlaces: () => {
+      setWalk(undefined);
     },
     recordTry: async (projectId, plan) =>
       pressRecord(async (press) => {
