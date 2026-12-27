@@ -6,10 +6,22 @@ import {
   type SubmitEventHandler,
 } from 'react';
 import { WindowHead, type WindowHeadProps } from './WindowHead.js';
-import { dialogInsets } from './windowSizes.js';
+import { dialogInsets, windowHeight } from './windowSizes.js';
 
 const roomForActions = '@container (min-height: 260px)';
+const noRoomForActions = '@container (height < 260px)';
 const actionsHeight = 64;
+
+const submitInHead = {
+  '& .MuiDialogActions-root': {
+    position: 'absolute',
+    top: windowHeight.above,
+    right: windowHeight.head + windowHeight.above,
+    height: windowHeight.head - windowHeight.above,
+    p: 0,
+    '& > :not([type=submit])': { display: 'none' },
+  },
+};
 
 export type DialogWindowProps = WindowHeadProps & {
   open: boolean;
@@ -60,6 +72,7 @@ export const DialogWindow: FC<DialogWindowProps> = (props) => {
               backgroundImage: 'var(--Paper-overlay)',
             },
           },
+          [noRoomForActions]: onSubmit && submitInHead,
         }}
       >
         {children}
