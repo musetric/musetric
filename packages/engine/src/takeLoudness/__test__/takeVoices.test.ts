@@ -147,6 +147,42 @@ describe('the voices of the takes', () => {
     expect(voices.voiceDbOf(take)).toBeDefined();
   });
 
+  it('hear the pages in order, though four are read at once', async () => {
+    const { voices, follow, onHeard } = openVoices();
+    const amplitudes = [0.2, 0.001, 0.05, 0.1, 0.02, 0.15];
+    const pageStarts = amplitudes.map((_, index) => index * pageFrames);
+    const frameCount = amplitudes.length * pageFrames;
+    let reading = 0;
+    let most = 0;
+    const read = async (index: number, delay: number) => {
+      reading += 1;
+      most = Math.max(most, reading);
+      await new Promise((resolve) => {
+        setTimeout(resolve, delay);
+      });
+      reading -= 1;
+      const samples = tone(pageFrames, amplitudes[index]);
+      const startFrame = pageStarts[index];
+      return { index, startFrame, frameCount: pageFrames, samples };
+    };
+    const inOrder = createSource('in order', {
+      read: async (index) => read(index, 0),
+    });
+    const late = createSource('late', {
+      read: async (index) => read(index, 20 - 4 * (index % 4)),
+    });
+    follow([
+      { ...inOrder, pageStarts, frameCount },
+      { ...late, pageStarts, frameCount },
+    ]);
+    await vi.waitFor(() => {
+      expect(onHeard).toHaveBeenCalledTimes(1);
+    });
+    expect(most).toBe(4);
+    expect(voices.voiceDbOf(late)).toBeDefined();
+    expect(voices.voiceDbOf(late)).toBe(voices.voiceDbOf(inOrder));
+  });
+
   it('do not hold back the rest when a take cannot be read', async () => {
     const report = vi.spyOn(console, 'error').mockReturnValue(undefined);
     const { voices, hear } = openVoices();
