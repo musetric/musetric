@@ -19,7 +19,8 @@ export const ProcessingPause: FC = () => {
   return (
     <PauseToggleButton
       paused={paused}
-      disabled={processing.isPending || pause.isPending}
+      disabled={processing.isPending}
+      busy={pause.isPending}
       label={label}
       caption={
         paused

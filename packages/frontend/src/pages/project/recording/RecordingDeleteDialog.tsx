@@ -9,6 +9,7 @@ import {
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { routes } from '../../../app/router/routes.js';
+import { BusyButton } from '../../../components/BusyButton.js';
 import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { useProjectStore } from '../store.js';
@@ -61,16 +62,16 @@ export const RecordingDeleteDialog: FC = () => {
         <Button onClick={close}>
           {t('pages.project.recording.deleteDialog.cancel')}
         </Button>
-        <Button
+        <BusyButton
           color='error'
           variant='contained'
-          loading={removed.isPending}
+          busy={removed.isPending}
           onClick={() => {
             removed.mutate(target.id, { onSuccess: close });
           }}
         >
           {t('pages.project.recording.deleteDialog.confirm')}
-        </Button>
+        </BusyButton>
       </DialogActions>
     </DialogWindow>
   );
