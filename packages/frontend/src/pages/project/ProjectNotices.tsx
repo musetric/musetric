@@ -28,7 +28,7 @@ import { UnsavedTakes } from './recording/UnsavedTakes.js';
 import { WhileSingingNotice } from './recording/whileSinging/WhileSingingNotice.js';
 import { SongGoneNotice } from './SongGoneNotice.js';
 import { useProjectStore } from './store.js';
-import { useNoticeLayer } from './useNoticeLayer.js';
+import { noticeLevel, useNoticeLayer } from './useNoticeLayer.js';
 
 const oneAtATime: SxProps = {
   '& > :not(:first-of-type)': { display: 'none' },
@@ -65,7 +65,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
     <Snackbar
       open
       anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-      sx={noticePlace}
+      sx={{ ...noticePlace, ...noticeLevel }}
     >
       <Stack>
         <Stack ref={failuresRef} sx={oneAtATime}>
