@@ -1,5 +1,5 @@
 import { Box, Typography } from '@mui/material';
-import { isLoopFixed, isTryRunning } from '@musetric/engine';
+import { type EngineState, isLoopFixed, isTryRunning } from '@musetric/engine';
 import {
   type SpectrogramExpandedLane,
   stackedLaneGap,
@@ -24,6 +24,12 @@ import {
 import { LoopTryGuard } from '../loop/LoopTryGuard.js';
 import { loopView } from '../loop/loopView.js';
 import { useLoopRunUp, useLoopWordsOutOfSight } from '../loop/useLoopCount.js';
+import {
+  chordsButtonAnchor,
+  lanesLabelsAnchor,
+  pictureAnchor,
+  recordingLabelsAnchor,
+} from '../noticePlace.js';
 import { NoteArrows } from '../places/NoteArrows.js';
 import { PlacesButton } from '../places/PlacesButton.js';
 import { getShownEmptyRecording } from '../recording/emptyRecording.js';
@@ -39,7 +45,6 @@ import { UsualRangeButton } from '../spectrogram/UsualRangeButton.js';
 import { VoiceBeyondArrow } from '../spectrogram/VoiceBeyondArrow.js';
 import { useProjectStore } from '../store.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
-import { areTriesShown } from '../useNoticePlace.js';
 import { pictureLabelHeight } from '../visualization/pictureLabel.js';
 import { VisualizationCursor } from '../visualization/VisualizationCursor.js';
 import { VisualizationTimeline } from '../visualization/VisualizationTimeline.js';
@@ -54,6 +59,9 @@ const labelsGap = 4;
 const labelBottom = chordBlockInset + pictureLabelHeight;
 
 const recordingBandTop = `calc(50% + ${stackedLaneGap / 2}px)`;
+
+const areTriesShown = (state: EngineState): boolean =>
+  state.range !== undefined && isLoopFixed(state);
 
 type PictureLabels = {
   recordingTop: number | string;
@@ -109,6 +117,7 @@ const RecordingLabels: FC<RecordingLabelsProps> = (props) => {
         display: 'flex',
         gap: 1.5,
         zIndex: 1,
+        anchorName: triesShown ? undefined : recordingLabelsAnchor,
       }}
     >
       {triesShown ? (
@@ -189,7 +198,11 @@ export const ProjectSpectrogramVisualization: FC = () => {
         {chordsOpen && <ChordLane />}
         <Box
           ref={spectrogramAreaRef}
-          sx={{ height: '100%', position: 'relative' }}
+          sx={{
+            height: '100%',
+            position: 'relative',
+            anchorName: pictureAnchor,
+          }}
         >
           <SpectrogramCanvas />
           <SpectrogramNoteScale key={String(pictureLost)} />
@@ -218,6 +231,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
                   display: 'flex',
                   zIndex: 1,
                   visibility: buttonsInTry,
+                  anchorName: lanesLabelsAnchor,
                 }}
               >
                 <SpectrumLanes />
@@ -314,6 +328,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           height: `${chordLaneHeight - 2 * chordBlockInset}px`,
           display: 'flex',
           zIndex: 1,
+          anchorName: chordsButtonAnchor,
         }}
       >
         {(!triesShown || chordsOpen) && <ChordsToggleButton />}

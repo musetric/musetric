@@ -14,6 +14,7 @@ import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
 import { OwnVoiceInvite } from './mix/OwnVoiceInvite.js';
 import { OwnVoiceNotice } from './mix/OwnVoiceNotice.js';
 import { useUnheardVoice } from './mix/useUnheardVoice.js';
+import { noticePlace } from './noticePlace.js';
 import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
 import { RealtimeNotice } from './RealtimeNotice.js';
 import { AfterTakeNotice } from './recording/afterTake/AfterTakeNotice.js';
@@ -27,8 +28,7 @@ import { UnsavedTakes } from './recording/UnsavedTakes.js';
 import { WhileSingingNotice } from './recording/whileSinging/WhileSingingNotice.js';
 import { SongGoneNotice } from './SongGoneNotice.js';
 import { useProjectStore } from './store.js';
-import { useNoticeLayer } from './useNoticeLayer.js';
-import { useNoticePlace } from './useNoticePlace.js';
+import { noticeLevel, useNoticeLayer } from './useNoticeLayer.js';
 
 const oneAtATime: SxProps = {
   '& > :not(:first-of-type)': { display: 'none' },
@@ -60,13 +60,12 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
   const ownVoice = unheardVoice && <OwnVoiceNotice {...unheardVoice} />;
 
   const { layer, failuresRef } = useNoticeLayer();
-  const place = useNoticePlace();
 
   return createPortal(
     <Snackbar
       open
       anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-      sx={place}
+      sx={{ ...noticePlace, ...noticeLevel }}
     >
       <Stack>
         <Stack ref={failuresRef} sx={oneAtATime}>
