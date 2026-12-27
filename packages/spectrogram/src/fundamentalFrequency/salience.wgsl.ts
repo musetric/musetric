@@ -11,6 +11,23 @@ fn frequencyAtCandidate(candidate: u32) -> f32 {
 fn binFrequency() -> f32 {
   return params.sampleRate / f32(params.fftSize);
 }
+
+fn periodicityAt(slotIndex: u32, frequency: f32) -> f32 {
+  let rawIndex = params.sampleRate / frequency - f32(params.minimumLag);
+  if (rawIndex < 0.0) {
+    return 0.0;
+  }
+  let lowerIndex = u32(floor(rawIndex));
+  if (lowerIndex + 1u >= params.lagCount) {
+    return 0.0;
+  }
+  let base = slotIndex * params.lagCount;
+  return mix(
+    periodicity[base + lowerIndex],
+    periodicity[base + lowerIndex + 1u],
+    fract(rawIndex),
+  );
+}
 `;
 
 const pitchSalienceFunctions = `
@@ -71,23 +88,6 @@ fn combSalience(slotIndex: u32, frequency: f32) -> f32 {
   }
   return (weighted - params.antiWeight * antiWeighted) / totalWeight +
     params.fundamentalWeight * fundamental;
-}
-
-fn periodicityAt(slotIndex: u32, frequency: f32) -> f32 {
-  let rawIndex = params.sampleRate / frequency - f32(params.minimumLag);
-  if (rawIndex < 0.0) {
-    return 0.0;
-  }
-  let lowerIndex = u32(floor(rawIndex));
-  if (lowerIndex + 1u >= params.lagCount) {
-    return 0.0;
-  }
-  let base = slotIndex * params.lagCount;
-  return mix(
-    periodicity[base + lowerIndex],
-    periodicity[base + lowerIndex + 1u],
-    fract(rawIndex),
-  );
 }
 
 fn candidateSalience(slotIndex: u32, frequency: f32, gate: f32) -> f32 {
