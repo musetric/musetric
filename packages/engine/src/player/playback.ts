@@ -5,6 +5,7 @@ import {
 } from '@musetric/utils';
 import { type EngineAudioOutput } from '../audioOutput/index.js';
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
+import { readEpochMs } from '../common/epochTime.cross.js';
 import { type Store } from '../common/store.js';
 import { type ProtocolTap } from '../measure/protocolTap.js';
 import { type EngineStoreState } from '../ownState.js';
@@ -20,7 +21,6 @@ import {
 } from './playbackSettings.js';
 import {
   createPlayhead,
-  readEpochMs,
   type SentStop,
   type SoundGap,
 } from './playhead.cross.js';
@@ -93,7 +93,9 @@ export const createEnginePlayback = (
   const { onPlaybackEnded, onRecordingPassStarted, onRecordingPassEnded } =
     options;
   const playheadChannel = audioThread.createChannel();
-  const playhead = createPlayhead(sampleRate, options.tap?.recordPlayhead);
+  const playhead = createPlayhead(sampleRate, {
+    observe: options.tap?.recordPlayhead,
+  });
   playhead.connect(playheadChannel.port2);
   let booted = false;
   let failed = false;

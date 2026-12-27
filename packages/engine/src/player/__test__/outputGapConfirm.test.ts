@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readEpochMs } from '../../common/epochTime.cross.js';
 import { createOutputGap } from '../outputGap.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
@@ -20,15 +21,11 @@ const setup = () => {
     outputClock: fake<Options['outputClock']>({
       readStand: () => stand,
       read: () => ({
-        clockOffset:
-          -(performance.timeOrigin + performance.now()) / 1000 +
-          rawFrame / 48000,
+        clockOffset: -readEpochMs() / 1000 + rawFrame / 48000,
       }),
     }),
     outputDelay: fake<Options['outputDelay']>({
-      readOffset: () =>
-        -(performance.timeOrigin + performance.now()) / 1000 +
-        heardFrame / 48000,
+      readOffset: () => -readEpochMs() / 1000 + heardFrame / 48000,
     }),
     playhead: fake<Options['playhead']>({
       followGap: events.push.bind(events),

@@ -9,6 +9,7 @@ import {
 } from '@musetric/utils';
 import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLoop';
 import { getCanvasSize, subscribeResizeObserver } from '@musetric/utils/dom';
+import { readEpochMs } from '../common/epochTime.cross.js';
 import { type Store } from '../common/store.js';
 import { isWebKit } from '../common/webKit.js';
 import { type EngineStoreState } from '../ownState.js';
@@ -96,6 +97,12 @@ export const createEngineSpectrogram = (
   };
 
   port.bindHandlers({
+    askPageTime: (message) => {
+      port.methods.tellPageTime({
+        askedAt: message.askedAt,
+        pageMs: readEpochMs(),
+      });
+    },
     booted: () => {
       bootPromise.resolve();
     },

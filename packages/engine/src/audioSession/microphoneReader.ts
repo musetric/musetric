@@ -1,5 +1,6 @@
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { type OutputClockReading } from '../audioOutput/publishedReading.js';
+import { toEpochMs } from '../common/epochTime.cross.js';
 import { microphoneReaderChannel } from './microphoneReader.cross.js';
 import microphoneReaderWorkerUrl from './microphoneReader.worker.ts?worker&url';
 import { type CapturedChunk } from './timedChunkPusher.cross.js';
@@ -32,7 +33,7 @@ export const openMicrophoneReader = (
   const tellClock = (reading: OutputClockReading) => {
     port.methods.setClock({
       renderAhead: reading.renderAhead,
-      heardOffset: performance.timeOrigin / 1000 + reading.clockOffset,
+      heardOffset: toEpochMs(0) / 1000 + reading.clockOffset,
     });
   };
 

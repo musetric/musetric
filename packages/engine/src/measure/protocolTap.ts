@@ -1,6 +1,6 @@
 import { type PlayheadValue } from '@musetric/transport';
 import { type MessagePortLike } from '@musetric/utils/cross/messagePort';
-import { readEpochMs } from '../player/playhead.cross.js';
+import { readEpochMs } from '../common/epochTime.cross.js';
 import {
   type EngineTapChannel,
   type EngineTapListener,

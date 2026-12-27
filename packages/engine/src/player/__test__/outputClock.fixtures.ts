@@ -1,4 +1,5 @@
 import { type OutputClockReading } from '../../audioOutput/publishedReading.js';
+import { readEpochMs, toEpochMs } from '../../common/epochTime.cross.js';
 import { type NativeOutputClock } from '../../native/outputClock.js';
 import { rate } from './player.fixtures.js';
 import { type StageEngineKind } from './stageEngine.fixtures.js';
@@ -16,7 +17,7 @@ export type StageOutput = {
 const readFirst = (options: StageOutput): OutputClockReading => {
   const { engine, latencyFrames, burstFrames } = options;
   const clockOffset =
-    (burstFrames - latencyFrames) / rate - performance.timeOrigin / 1000;
+    (burstFrames - latencyFrames) / rate - toEpochMs(0) / 1000;
   return engine === 'native'
     ? {
         renderAhead: latencyFrames / rate,
@@ -60,8 +61,7 @@ export const createStageOutputClock = (
       return;
     }
     if (standsAt === undefined && nowMs >= renderedMs + tellsStandMs) {
-      standsAt =
-        (performance.timeOrigin + renderedMs) / 1000 + reading.clockOffset;
+      standsAt = toEpochMs(renderedMs) / 1000 + reading.clockOffset;
     }
   };
 
@@ -81,8 +81,7 @@ export const createStageOutputClock = (
 
   const observeStand = () => {
     const contextSeconds = readContextSeconds();
-    const heardSeconds =
-      (performance.timeOrigin + performance.now()) / 1000 + reading.clockOffset;
+    const heardSeconds = readEpochMs() / 1000 + reading.clockOffset;
     if (standsAt === undefined && heardSeconds >= contextSeconds) {
       standsAt = contextSeconds;
     }
