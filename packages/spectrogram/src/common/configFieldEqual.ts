@@ -77,6 +77,7 @@ const isSpectrogramComparisonEqual = (
   first.reference === second.reference &&
   first.target === second.target &&
   first.matchThresholdCents === second.matchThresholdCents &&
+  first.matchThresholdSeconds === second.matchThresholdSeconds &&
   first.closeThresholdCents === second.closeThresholdCents &&
   first.missThresholdCents === second.missThresholdCents &&
   first.colorWindowLeftSeconds === second.colorWindowLeftSeconds &&

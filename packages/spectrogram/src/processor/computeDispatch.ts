@@ -71,15 +71,9 @@ const dispatchColor = (
     return;
   }
 
-  const range: SpectrogramColumnRange = {
-    screenBase: 0,
-    columnCount: runtime.config.windowCount,
-    slotOffset: 0,
-  };
   color.dispatch(pass, {
     referenceBaseSlot: ctx.plans[reference].baseSlot,
     targetBaseSlot: ctx.plans[target].baseSlot,
-    range,
   });
 };
 

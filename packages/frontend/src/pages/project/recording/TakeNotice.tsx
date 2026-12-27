@@ -1,14 +1,6 @@
-import { Alert, AlertTitle, Box, Button } from '@mui/material';
+import { Alert, AlertTitle, Button } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { oneLineScreen } from '../mix/rowLayout.js';
-
-const actionBesideTitle = {
-  [oneLineScreen]: {
-    py: 0,
-    '& .MuiAlert-message': { display: 'grid', gridTemplateColumns: '1fr auto' },
-  },
-};
 
 export type TakeNoticeProps = {
   severity: 'info' | 'warning' | 'error';
@@ -29,21 +21,15 @@ export const TakeNotice: FC<TakeNoticeProps> = (props) => {
       severity={severity}
       closeText={t('pages.project.take.close')}
       onClose={onClose}
-      sx={actionBesideTitle}
     >
       <AlertTitle>{title}</AlertTitle>
-      <Box sx={{ gridColumn: '1 / 3' }}>{text}</Box>
+      {text}
       {action && (
         <Button
           color='inherit'
           size='small'
           disabled={disabled}
-          sx={{
-            gridArea: '1 / 2',
-            mt: 1,
-            ml: -1.25,
-            [oneLineScreen]: { mt: 0 },
-          }}
+          sx={{ float: 'right', my: -1.5 }}
           onClick={onAction}
         >
           {action}

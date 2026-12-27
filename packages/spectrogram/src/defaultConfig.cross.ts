@@ -94,6 +94,7 @@ export const defaultSpectrogramConfig: Omit<SpectrogramConfig, 'canvas'> = {
     reference: 'lead',
     target: 'recording',
     matchThresholdCents: 50,
+    matchThresholdSeconds: 0.05,
     closeThresholdCents: 100,
     missThresholdCents: 150,
     colorWindowLeftSeconds: 0.12,

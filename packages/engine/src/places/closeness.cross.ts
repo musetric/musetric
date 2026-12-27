@@ -1,8 +1,13 @@
-import { defaultSpectrogramConfig } from '@musetric/spectrogram';
+import {
+  createLineDistance,
+  defaultSpectrogramConfig,
+  getTimePrice,
+} from '@musetric/spectrogram';
 import { type SongSpan } from './coverage.es.js';
 import { type PitchPair, type StepSpan } from './pitch.es.js';
 
 const { comparison } = defaultSpectrogramConfig;
+const timePrice = getTimePrice(comparison);
 const nearCents =
   (comparison.matchThresholdCents + comparison.closeThresholdCents) / 2;
 const offCents =
@@ -11,8 +16,11 @@ const mostAloneShare = 0.5;
 export const breathSeconds = 0.15;
 const shortestSeconds = 0.3;
 
+const countStepsBack = (stepSeconds: number): number =>
+  Math.round(comparison.colorWindowLeftSeconds / stepSeconds);
+
 const measureWeights = (stepSeconds: number): number[] => {
-  const back = Math.round(comparison.colorWindowLeftSeconds / stepSeconds);
+  const back = countStepsBack(stepSeconds);
   const ahead = Math.round(comparison.colorWindowRightSeconds / stepSeconds);
   const sigma = comparison.colorFalloffSigmaSeconds / stepSeconds;
   return Array.from({ length: back + 1 + ahead }, (_, index) =>
@@ -24,37 +32,50 @@ export type VoiceCloseness = 'near' | 'off' | 'far';
 
 type StepCloseness = VoiceCloseness | 'alone' | 'silent';
 
-const judgeStep = (
+const createStepJudge = (
   pair: PitchPair,
-  step: number,
-  weights: readonly number[],
-): StepCloseness => {
-  if (!pair.recording[step]) {
-    return 'silent';
-  }
-  const first =
-    step - Math.round(comparison.colorWindowLeftSeconds / pair.stepSeconds);
-  let error = 0;
-  let together = 0;
-  let alone = 0;
-  weights.forEach((weight, index) => {
-    const sung = pair.recording[first + index];
-    const lead = pair.lead[first + index];
-    if (sung && lead) {
-      error += weight * Math.abs(sung - lead);
-      together += weight;
-    } else if (sung) {
-      alone += weight;
+  span: StepSpan,
+): ((step: number) => StepCloseness) => {
+  const { stepSeconds, lead, recording } = pair;
+  const weights = measureWeights(stepSeconds);
+  const first = span.from - countStepsBack(stepSeconds);
+  const measureDistance = createLineDistance(
+    { stepSeconds, reference: lead, target: recording },
+    timePrice,
+  );
+  const distances = Float32Array.from(
+    { length: span.to - span.from + weights.length - 1 },
+    (_, index) => {
+      const step = first + index;
+      return lead[step] && recording[step] ? measureDistance(step) : 0;
+    },
+  );
+  return (step) => {
+    if (!recording[step]) {
+      return 'silent';
     }
-  });
-  if (alone > mostAloneShare * (alone + together)) {
-    return 'alone';
-  }
-  const cents = error / together;
-  if (cents <= nearCents) {
-    return 'near';
-  }
-  return cents <= offCents ? 'off' : 'far';
+    const start = step - span.from;
+    let error = 0;
+    let together = 0;
+    let alone = 0;
+    weights.forEach((weight, index) => {
+      const near = first + start + index;
+      if (recording[near] && lead[near]) {
+        error += weight * distances[start + index];
+        together += weight;
+      } else if (recording[near]) {
+        alone += weight;
+      }
+    });
+    if (alone > mostAloneShare * (alone + together)) {
+      return 'alone';
+    }
+    const cents = error / together;
+    if (cents <= nearCents) {
+      return 'near';
+    }
+    return cents <= offCents ? 'off' : 'far';
+  };
 };
 
 type Stretch = StepSpan & { closeness: StepCloseness };
@@ -159,9 +180,10 @@ export const listVoiceStretches = (
   missed: readonly StepSpan[],
 ): VoiceStretch[] => {
   const { stepSeconds } = pair;
-  const weights = measureWeights(stepSeconds);
-  const judged = listStretches(span, stepSeconds, (step) =>
-    judgeStep(pair, step, weights),
+  const judged = listStretches(
+    span,
+    stepSeconds,
+    createStepJudge(pair, span),
   ).flatMap((stretch) =>
     Array.from({ length: getLength(stretch) }, () => stretch.closeness),
   );
