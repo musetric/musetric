@@ -413,6 +413,41 @@ mod tests {
         }
     }
 
+    fn pumped(echo: &[f64]) -> Vec<f64> {
+        echo.iter()
+            .enumerate()
+            .map(|(frame, sample)| {
+                let since_beat = seconds(frame % NOTE_FRAMES);
+                let dip = libm::exp(-since_beat / 0.2) - libm::exp(-since_beat / 0.02);
+                sample * (1.0 - 0.7 * dip)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn follows_a_speaker_that_turns_itself_down_on_every_beat() {
+        let Played { song, echo: steady } = bright();
+        let echo = pumped(steady);
+        let room = room();
+        let copy = louder(&sung_voice(true, NOTES.len() / 2), &echo, -5.0);
+        let echo_power = power(inner().map(|frame| echo[frame]));
+
+        let cleaned = without_song(&take(&[&echo, &copy, &room]), song, &4);
+
+        let left = inner().map(|frame| f64::from(cleaned[frame]) - copy[frame] - room[frame]);
+        let song_left = decibels(power(left) / echo_power);
+        let kept = inner()
+            .map(|frame| f64::from(cleaned[frame]) * copy[frame])
+            .sum::<f64>()
+            / power(inner().map(|frame| copy[frame]));
+        assert!(song_left < -17.0, "the song left is {song_left:.1} dB");
+        assert!(
+            decibels(kept * kept).abs() < 0.5,
+            "the voice is kept at {:.2} dB",
+            decibels(kept * kept)
+        );
+    }
+
     #[test]
     fn takes_out_the_song_played_straight_into_the_microphone() {
         let Played { song, echo } = dark();
