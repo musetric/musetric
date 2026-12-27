@@ -23,17 +23,18 @@ export const PlacesSync: FC<PlacesSyncProps> = (props) => {
   const lead = useQuery(endpoints.leadPitch.get(projectId)).data?.line;
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
   const count = useEngineStore((state) => state.places?.length ?? 0);
-  const openedPlace = useProjectStore((state) => state.openedPlace);
+  const place = useEngineStore(({ placeWalk }) =>
+    placeWalk?.here ? placeWalk.visited[placeWalk.at] : undefined,
+  );
   const change = useProjectStore((state) => state.placesChange);
   const sought = useEngineStore((state) => state.placesSought);
-  const news = openedPlace ?? change ?? sought;
+  const news = place ?? change ?? sought;
   const [said, setSaid] = useState('');
   const [saidNews, setSaidNews] = useState(news);
   if (news !== saidNews) {
     setSaidNews(news);
-    if (openedPlace) {
-      const line = subtitle?.at(openedPlace.phraseIndex);
-      setSaid(getPlaceWords(t, openedPlace, line));
+    if (place) {
+      setSaid(getPlaceWords(t, place, subtitle?.at(place.phraseIndex)));
     } else if (change) {
       setSaid(getChangeWords(t, change, count));
     } else if (sought) {

@@ -59,9 +59,6 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
     (state) => state.calibrationOutputChange,
   );
   const forgottenCount = useProjectStore((state) => state.forgottenCount);
-  const placeOpened = useProjectStore(
-    (state) => state.openedPlace !== undefined,
-  );
 
   const unheardVoice = useUnheardVoice();
   const ownVoice = unheardVoice && <OwnVoiceNotice {...unheardVoice} />;
@@ -73,7 +70,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
     <Snackbar
       open
       anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-      sx={{ ...place, visibility: placeOpened ? 'hidden' : undefined }}
+      sx={place}
     >
       <Stack>
         <Stack ref={failuresRef} sx={oneAtATime}>

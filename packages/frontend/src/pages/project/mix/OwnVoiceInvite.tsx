@@ -29,9 +29,7 @@ export const OwnVoiceInvite: FC = () => {
   const invitable = useEngineStore(mayInvite);
   const waits = useProjectStore(
     (state) =>
-      state.audioSettingsOpen ||
-      state.mixAnchorEl !== undefined ||
-      state.openedPlace !== undefined,
+      state.audioSettingsOpen || state.mixAnchorEl !== undefined,
   );
   const may = invitable && !waits;
   const known = useOwnVoiceKnown((state) => state.known);

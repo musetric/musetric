@@ -6,6 +6,7 @@ import {
   isLoopFixed,
   isRecording,
   isTryRunning,
+  type PlaceWalk,
 } from '@musetric/engine';
 import { type QueryClient } from '@tanstack/react-query';
 import { endpoints } from '../../../api/index.js';
@@ -90,26 +91,37 @@ export const enterLoop = (song: LoopSong) => {
     });
 };
 
-const goToLoop = (range: EngineRange) => {
-  engine.player.openLoop(range);
+const openLoopAt = (range: EngineRange, walk?: PlaceWalk) => {
+  engine.player.openLoop(range, walk);
   void engine.player.replayRange();
+  loopView.comeHome();
 };
 
 const goOn = (next: LoopNext | undefined) => {
   if (!next) {
     engine.player.closeLoop();
   } else if (next.kind === 'loop') {
-    goToLoop(next.range);
+    openLoopAt(next.range, next.walk);
   } else {
     engine.player.discardTries();
-    next.go();
+    if (next.kind !== 'stay') {
+      next.go();
+    }
   }
 };
 
+const getNext = (): LoopNext | undefined => {
+  const { loopLeaving } = useProjectStore.getState();
+  if (loopLeaving) {
+    return loopLeaving.next;
+  }
+  return engine.store.get().placeWalk ? { kind: 'stay' } : undefined;
+};
+
 export const dropTries = () => {
-  const { loopLeaving, setLoopLeaving } = useProjectStore.getState();
-  setLoopLeaving(undefined);
-  goOn(loopLeaving?.next);
+  const next = getNext();
+  useProjectStore.getState().setLoopLeaving(undefined);
+  goOn(next);
 };
 
 const isKeepingTry = () =>
@@ -139,6 +151,15 @@ export const leaveLoop = async (next?: LoopNext) => {
     void engine.player.cancelTry();
   }
   setLoopLeaving({ phase: 'asked', next });
+};
+
+export const goToLoop = (range: EngineRange, walk?: PlaceWalk) => {
+  if (engine.store.get().range) {
+    void leaveLoop({ kind: 'loop', range, walk });
+  } else {
+    useProjectStore.getState().setLoopLeaving(undefined);
+    openLoopAt(range, walk);
+  }
 };
 
 const getStep = (
@@ -226,8 +247,8 @@ export const keepChosenTry = async (projectId: number) => {
   if (loopSelectedTryId === undefined) {
     return;
   }
-  const { loopLeaving, setLoopLeaving } = useProjectStore.getState();
-  const next = loopLeaving?.next;
+  const next = getNext();
+  const { setLoopLeaving } = useProjectStore.getState();
   setLoopLeaving({ phase: 'keeping', next });
   if (loopTryPhase) {
     await engine.player.cancelTry();

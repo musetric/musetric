@@ -319,6 +319,7 @@
   "pages.project.places.change.noneLeft": "No places left to sing again",
   "pages.project.places.count_one": "{{count}} place",
   "pages.project.places.count_other": "{{count}} places",
+  "pages.project.places.hint": "Places to sing again, the worst first",
   "pages.project.places.listen": "Singer, then you",
   "pages.project.places.name": "Places",
   "pages.project.places.next": "Next place",

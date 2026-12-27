@@ -24,7 +24,7 @@ import {
 import { LoopTryGuard } from '../loop/LoopTryGuard.js';
 import { loopView } from '../loop/loopView.js';
 import { useLoopRunUp, useLoopWordsOutOfSight } from '../loop/useLoopCount.js';
-import { PlaceMark } from '../places/PlaceMark.js';
+import { NoteArrows } from '../places/NoteArrows.js';
 import { PlacesButton } from '../places/PlacesButton.js';
 import { getShownEmptyRecording } from '../recording/emptyRecording.js';
 import { RecordingPicker } from '../recording/RecordingPicker.js';
@@ -203,7 +203,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
             }}
             darkDrawn
           />
-          <PlaceMark />
+          <NoteArrows />
           <RecordingLabels
             top={labels.recordingTop}
             bandShown={recordingBandShown}

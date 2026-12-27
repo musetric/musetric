@@ -1,5 +1,5 @@
 import { Box } from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { alpha, useTheme } from '@mui/material/styles';
 import { isTryRunning, isTryWriting } from '@musetric/engine';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { useQuery } from '@tanstack/react-query';
@@ -27,10 +27,11 @@ import { useSeekDrag } from '../player/useSeekDrag.js';
 import { useProjectStore } from '../store.js';
 import { keepSystemGesturesOut } from '../systemGestures.js';
 import { alignPixel } from '../visualization/visualizationRender.js';
-import { drawLane, type Lane } from './drawLane.js';
+import { drawLane, type Lane, type LaneInk } from './drawLane.js';
 import { laneHeight, lowPageLaneHeight } from './loopBarHeight.js';
 import { LoopEdges } from './LoopEdges.js';
 import { type LoopOverview } from './loopOverview.js';
+import { readVoiceBars } from './voiceBars.js';
 
 const toSeconds = (span: PieceSpan): PieceSpan => ({
   from: span.from / engine.opened.sampleRate,
@@ -69,7 +70,7 @@ type LaneParts = {
 const subscribeLane = (
   parts: LaneParts,
   overview: LoopOverview,
-  content: Pick<Lane, 'subtitle' | 'peaks' | 'wordless'>,
+  content: Pick<Lane, 'subtitle' | 'peaks' | 'wordless' | 'ink'>,
 ): (() => void) => {
   const { root, canvas, inside, played, cursor } = parts;
 
@@ -101,18 +102,34 @@ const subscribeLane = (
   const render = () => {
     const span = overview.getPiece();
     if (span) {
+      const piece = toSeconds(span);
       paintLane(canvas, {
         ...content,
+        voice: readVoiceBars(piece),
         duration: engine.store.get().duration,
         view: toSeconds(overview.getView()),
-        piece: toSeconds(span),
+        piece,
       });
     }
     renderCursor();
   };
+  let frame: number | undefined = undefined;
+  const renderSoon = () => {
+    frame ??= requestAnimationFrame(() => {
+      frame = undefined;
+      render();
+    });
+  };
 
   render();
   const unsubscribes = [
+    () => {
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+      }
+    },
+    engine.project.voiceWave.subscribe(renderSoon),
+    engine.store.subscribe((state) => state.judgedVoice, renderSoon),
     overview.subscribe(render),
     subscribeResizeObserver(root, render),
     engine.position.subscribe(renderCursor),
@@ -171,6 +188,15 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
   const { ref: rootRef, overview, handlesDrawnBack } = props;
   const { projectId } = routes.project.useAssertMatch();
   const { t } = useTranslation();
+  const { palette } = useTheme();
+  const ink = useMemo<LaneInk>(
+    () => ({
+      near: palette.success.main,
+      off: palette.warning.main,
+      far: palette.error.main,
+    }),
+    [palette],
+  );
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
   const peaks = useQuery(endpoints.audio.masterWave(projectId, 'lead')).data;
   const trying = useEngineStore(isTryRunning);
@@ -208,8 +234,9 @@ export const LoopLane: FC<LoopLaneProps> = (props) => {
       subtitle: subtitle ?? [],
       peaks,
       wordless,
+      ink,
     });
-  }, [rootRef, overview, subtitle, peaks, wordless, pictureLost]);
+  }, [rootRef, overview, subtitle, peaks, wordless, ink, pictureLost]);
 
   const tone = writing ? 'error' : 'primary';
 
