@@ -14,6 +14,11 @@ pipelines (`pipeline.ts`), each with an explicit bind group layout built from
 the `kinds` of its spec by `computeBufferEntries`.
 
 - A binding added to a shader is added to its `kinds` too.
+- A pitch is looked for from 55 to 1760 Hz. Above `periodCheckFrequency` a
+  candidate counts in full only while its own period fits within
+  `periodCheckSlack` of the frame's best one, and over the next
+  `periodCheckRange` its weight falls to zero. Without that, a note at C5 to B5
+  whose second harmonic is louder than its fundamental was read an octave up.
 - `voiceDb` is the loudness of the voice, in LUFS over both channels as the app
   measures it, 3 dB over the same sound on one. Where it is known, the line
   leaves out the pieces that never come within `faintDropDb` of it, such as the

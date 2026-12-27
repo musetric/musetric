@@ -1,4 +1,5 @@
 import { type WindowFunctionName, windowFunctions } from '@musetric/fft';
+import { highestPitchFrequency } from './range.es.js';
 
 const hopSeconds = 0.005;
 const windowSeconds = 2048 / 48000;
@@ -8,7 +9,6 @@ const spectrumMaxFrequency = 12000;
 const phaseMaxFrequency = 8000;
 
 const minimumFrequency = 55;
-const maximumFrequency = 1100;
 const candidateStepCents = 20;
 const harmonicCount = 10;
 const peakSeparationCents = 240;
@@ -21,6 +21,9 @@ const levelFloorDb = -61;
 const levelRangeDb = 20;
 const periodicityFloor = 0.3;
 const agreementBoostCap = 1.25;
+const periodCheckFrequency = 1100;
+const periodCheckSlack = 0.05;
+const periodCheckRange = 0.2;
 const refineHarmonics = 40;
 const refineTolerance = 0.02;
 const refineSearchBins = 2;
@@ -106,6 +109,9 @@ export type PitchSettings = {
   lagCount: number;
   periodicityFloor: number;
   agreementBoostCap: number;
+  periodCheckFrequency: number;
+  periodCheckSlack: number;
+  periodCheckRange: number;
   refineHarmonics: number;
   refineTolerance: number;
   refineSearchBins: number;
@@ -170,8 +176,8 @@ export const createPitchSettings = (sampleRate: number): PitchSettings => {
   const fftSize = 2 ** Math.ceil(Math.log2(windowSize * zeroPaddingFactor));
   const halfSize = fftSize / 2;
   const binFrequency = sampleRate / fftSize;
-  const top = Math.min(maximumFrequency, sampleRate / 2);
-  const minimumLag = Math.ceil(sampleRate / top);
+  const top = Math.min(highestPitchFrequency, sampleRate / 2);
+  const minimumLag = Math.floor(sampleRate / top);
   const maximumLag = Math.floor(sampleRate / minimumFrequency);
   const windowOffset = Math.floor(hop / 2);
   const foldReach = foldMaxFrames + foldGapFrames + foldAnchorFrames;
@@ -222,6 +228,9 @@ export const createPitchSettings = (sampleRate: number): PitchSettings => {
     lagCount: maximumLag - minimumLag + 1,
     periodicityFloor,
     agreementBoostCap,
+    periodCheckFrequency,
+    periodCheckSlack,
+    periodCheckRange,
     refineHarmonics,
     refineTolerance,
     refineSearchBins,

@@ -29,8 +29,14 @@ var<workgroup> pickDone: u32;
 var<workgroup> bestKey: atomic<u32>;
 var<workgroup> bestIndex: atomic<u32>;
 var<workgroup> peakPeriodicity: array<f32, 64>;
+var<workgroup> bestPeriodicity: f32;
 
 ${pitchCandidateFunctions}
+fn periodCheck(slotIndex: u32, frequency: f32, best: f32) -> f32 {
+  let lack = best - periodicityAt(slotIndex, frequency) - params.periodCheckSlack;
+  return clamp(1.0 - lack / params.periodCheckRange, 0.0, 1.0);
+}
+
 fn refineTerm(
   slotIndex: u32,
   frequency: f32,
@@ -146,6 +152,22 @@ fn observe(
   peakPeriodicity[threadIndex] = peak;
   workgroupBarrier();
 
+  if (threadIndex == 0u) {
+    var best = 0.0;
+    for (var index = 0u; index < workgroupWidth; index += 1u) {
+      best = max(best, peakPeriodicity[index]);
+    }
+    bestPeriodicity = best;
+  }
+  let periodicityPeak = workgroupUniformLoad(&bestPeriodicity);
+  for (var candidate = threadIndex; candidate < candidateCount; candidate += workgroupWidth) {
+    let frequency = frequencyAtCandidate(candidate);
+    if (frequency > params.periodCheckFrequency) {
+      salience[candidate] *= periodCheck(slotIndex, frequency, periodicityPeak);
+    }
+  }
+  workgroupBarrier();
+
   let separation = u32(max(1.0, params.peakSeparationCents / params.candidateStepCents));
   for (var rank = 0u; rank < latticeSize; rank += 1u) {
     var bestScore = 0.0;
@@ -235,10 +257,6 @@ fn observe(
   let slot = slots[slotIndex];
   if (threadIndex != 0u || slot.observe == 0u) {
     return;
-  }
-  var periodicityPeak = 0.0;
-  for (var index = 0u; index < workgroupWidth; index += 1u) {
-    periodicityPeak = max(periodicityPeak, peakPeriodicity[index]);
   }
   var observation: PitchObservation;
   for (var index = 0u; index < latticeSize; index += 1u) {

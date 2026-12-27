@@ -1,6 +1,7 @@
 import {
   defaultSpectrogramConfig,
   getSpanSize,
+  highestPitchFrequency,
   type PitchCourse,
   type PitchSpan,
   toStillCourse,
@@ -14,11 +15,9 @@ import {
   toFrequencyRange,
 } from './axis.cross.js';
 
-const notesMaxFrequency = 1100;
-
 export const defaultNotesSpan: PitchSpan = fromFrequencyRange({
   minFrequency: defaultSpectrogramConfig.minFrequency,
-  maxFrequency: notesMaxFrequency,
+  maxFrequency: highestPitchFrequency,
 });
 
 export const defaultSpectrumSpan: PitchSpan = fromFrequencyRange({
