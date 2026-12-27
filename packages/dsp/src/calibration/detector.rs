@@ -15,6 +15,10 @@ const FADED_RATIO: f64 = 0.25;
 const FADE_LIMIT_SECONDS: f64 = 0.1;
 const EVENTS_RESERVE: usize = 64;
 
+pub(super) fn click_band(sample_rate: f64) -> BandPass {
+    BandPass::new(CLICK_FREQUENCY, BAND_QUALITY, sample_rate)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     Level {
@@ -189,7 +193,7 @@ impl Detector {
             click_frames: [0.0; CLICK_COUNT],
             end_frame: 0.0,
             windows: (0..CLICK_COUNT).map(|_| Window::new(capacity)).collect(),
-            band_pass: BandPass::new(CLICK_FREQUENCY, BAND_QUALITY, sample_rate),
+            band_pass: click_band(sample_rate),
             quiet: Quiet::new(sample_rate),
             level_period: js_round(LEVEL_PERIOD_SECONDS * sample_rate),
             fade_limit: js_round(FADE_LIMIT_SECONDS * sample_rate),
@@ -211,7 +215,7 @@ impl Detector {
             let search_end = click_frames.get(index + 1).copied().unwrap_or(end_frame);
             window.reset(click_frame, to_index((search_end - click_frame).max(0.0)));
         }
-        self.band_pass = BandPass::new(CLICK_FREQUENCY, BAND_QUALITY, self.sample_rate);
+        self.band_pass = click_band(self.sample_rate);
         self.quiet = Quiet::new(self.sample_rate);
         self.click_index = 0;
         self.closed_count = 0;

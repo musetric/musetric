@@ -1,7 +1,7 @@
 import { isPlaying, isRecording } from '@musetric/engine';
 import { subscribeSystemBack } from '../../../app/systemBack.js';
 import { engine } from '../../../engine/engine.js';
-import { getCalibrationDevice } from '../calibration/calibrationTexts.js';
+import { getCalibrationDevice } from '../calibration/calibrationPlace.js';
 import { useProjectStore } from '../store.js';
 
 export const subscribeTakeInterruptions = (): (() => void) => {

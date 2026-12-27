@@ -280,16 +280,17 @@ describe.each<[string, OutputClockBasis | undefined, EngineKind]>([
     });
   });
 
-  it('moves only the picture after a calibration that could not split the delay', () => {
+  it('moves the takes with the picture after a calibration that could not split the delay', () => {
     const stage = createStage(basis, [], engine);
     stage.hear(quantum);
     stage.open(bluetoothFloor);
     stage.correction.saveMeasured(14_000);
+    const share = stage.recording() - stage.heard();
     stage.correction.saveOutputLatency(12_000);
     stage.correction.saveOutputLatency(3000);
 
     expect(stage.heard()).toBe(3000);
-    expect(stage.recording()).toBe(14_000);
+    expect(stage.recording()).toBe(3000 + share);
   });
 
   it('moves the takes with the picture after a calibration that split the delay', () => {

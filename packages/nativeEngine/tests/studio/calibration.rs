@@ -45,6 +45,20 @@ fn wait_for_end<const N: usize>(studio: &Studio<N>) -> Notice {
     })
 }
 
+fn measure_clear_clicks<const N: usize>(studio: &Studio<N>, click_count: usize) -> f64 {
+    let Notice::Done {
+        verdicts, outcome, ..
+    } = wait_for_end(studio)
+    else {
+        panic!("the calibration failed");
+    };
+    assert_eq!(verdicts, vec![Verdict::Clear; click_count]);
+    let Outcome::Measured { latency, .. } = outcome else {
+        panic!("the clicks were not measured: {outcome:?}");
+    };
+    latency
+}
+
 #[test]
 fn measures_how_far_behind_the_song_the_microphone_hears_it() {
     let studio = Studio::<32>::open();
@@ -57,13 +71,7 @@ fn measures_how_far_behind_the_song_the_microphone_hears_it() {
         .calibrate(opened.latency_frames - SEARCH_LEAD)
         .expect("the microphone hears");
 
-    let Notice::Done { verdicts, outcome } = wait_for_end(&studio) else {
-        panic!("the calibration failed");
-    };
-    assert_eq!(verdicts, vec![Verdict::Clear; plan.click_count]);
-    let Outcome::Measured { latency, .. } = outcome else {
-        panic!("the clicks were not measured: {outcome:?}");
-    };
+    let latency = measure_clear_clicks(&studio, plan.click_count);
     let room = latency - opened.latency_frames;
     let rise = room - ROOM as f64;
     assert!((0.0..HALF_MILLISECOND).contains(&rise), "{rise}");
@@ -118,13 +126,7 @@ fn keeps_a_microphone_without_a_take_beside_an_output_that_became_slower() {
         .native
         .calibrate(latency_frames - SEARCH_LEAD)
         .expect("the microphone hears");
-    let Notice::Done { verdicts, outcome } = wait_for_end(&studio) else {
-        panic!("the calibration failed");
-    };
-    assert_eq!(verdicts, vec![Verdict::Clear; plan.click_count]);
-    let Outcome::Measured { latency, .. } = outcome else {
-        panic!("the clicks were not measured: {outcome:?}");
-    };
+    let latency = measure_clear_clicks(&studio, plan.click_count);
     let rise = latency - latency_frames - ROOM as f64;
     assert!((0.0..HALF_MILLISECOND).contains(&rise), "{rise}");
     assert_eq!(

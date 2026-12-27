@@ -28,12 +28,9 @@ import {
 } from './takeChange.cross.js';
 import {
   createTakeChanges,
-  type LaidTake,
   type StartedTakeChange,
 } from './takeChanges.worker.js';
 import { hasSameRuns, type HeldTake } from './takePages.worker.js';
-import { type TakePiece } from './takePiece.cross.js';
-import { readTakePiece } from './takePiece.worker.js';
 import {
   finishedSources,
   liveSources,
@@ -72,8 +69,6 @@ export type ProjectAudio = {
     takeId: string,
     change: TakeChange,
   ) => (StartedTakeChange & { before: TakeChange }) | undefined;
-  layTake: (place: LaidTake | undefined) => void;
-  readTakePiece: (takeId: string) => Promise<TakePiece | undefined>;
   getSinger: () => Singer | undefined;
   reconnect: () => void;
   reloadRecording: (finishedTakeId?: string) => void;
@@ -110,11 +105,8 @@ export const createProjectAudio = (
   let reloadOnMount: Reload | undefined = undefined;
   const changes = createTakeChanges();
 
-  const sources = (
-    audio: MountedAudio,
-    changeOf = changes.of,
-  ): TakeSource[] => {
-    const finished = finishedSources(audio, held, changeOf);
+  const sources = (audio: MountedAudio): TakeSource[] => {
+    const finished = finishedSources(audio, held, changes.of);
     return [...finished.stored.map(voiceWave.hear), ...finished.held];
   };
 
@@ -352,21 +344,7 @@ export const createProjectAudio = (
       const before = valuesUnder({ ...take, ...changes.of(takeId) }, change);
       return { ...changes.start(takeId, change, showTakes), before };
     },
-    layTake: (place) => {
-      changes.lay(place, showTakes);
-    },
     getSinger,
-    readTakePiece: async (takeId) => {
-      const singer = getSinger();
-      if (!mounted || !singer) {
-        return undefined;
-      }
-      const { sampleRate, signal } = mounted;
-      const own = sources(mounted, () => ({ movedFrames: 0 })).filter(
-        (source) => source.takeId === takeId,
-      );
-      return readTakePiece({ ...singer, sources: own, sampleRate }, signal);
-    },
     reconnect: () => {
       pageReads?.reconnect();
     },

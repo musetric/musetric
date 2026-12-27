@@ -1,6 +1,7 @@
 import {
   calibrationClickCount,
   CalibrationEventKind,
+  calibrationEventLength,
   calibrationEvents,
   calibrationInput,
   calibrationNames,
@@ -8,12 +9,15 @@ import {
   calibrationSeconds,
   closeCalibration,
   type InitOutput,
+  layCalibrationRound,
   openCalibration,
   processCalibration,
   startCalibration,
-  takeCalibrationEvents,
+  startCalibrationRound,
 } from '@musetric/dsp/capture';
 import {
+  type ClickRoundGap,
+  type ClickRoundStart,
   type microphoneCalibrationChannel,
   type RecordingLatencyCalibrationClickVerdict,
   recordingLatencyCalibrationClickVerdicts,
@@ -77,6 +81,8 @@ type ReadOutcome = {
 
 export type MicrophoneCalibrationRuntime = {
   handleStart: (message: RecordingLatencyCalibrationStart, now: number) => void;
+  startRound: (message: ClickRoundStart) => void;
+  layRound: (message: ClickRoundGap) => void;
   process: (
     inputs: (Float32Array[] | undefined)[],
     outputs: Float32Array[][],
@@ -168,9 +174,10 @@ export const createMicrophoneCalibrationRuntime = (
     port.methods.done({
       verdicts: Array.from(words.subarray(at + 2, at + 2 + count), readVerdict),
       outcome,
+      guessFrameCount: known(words[end]),
     });
     release();
-    return end;
+    return end + 1;
   };
   readers[CalibrationEventKind.Failed] = (_words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the calibration fails
@@ -180,9 +187,14 @@ export const createMicrophoneCalibrationRuntime = (
     release();
     return at + 1;
   };
+  readers[CalibrationEventKind.Beat] = (words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once a second, when a click of the round begins
+    port.methods.beat({ index: words[at + 1] });
+    return at + 2;
+  };
 
   const post = () => {
-    const length = takeCalibrationEvents(handle);
+    const length = calibrationEventLength(handle);
     if (heap.buffer !== capture.memory.buffer) {
       // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the module's memory grows
       heap = new Float64Array(capture.memory.buffer);
@@ -208,6 +220,16 @@ export const createMicrophoneCalibrationRuntime = (
     handleStart: (message, now) => {
       started = true;
       startCalibration(handle, now, message.searchOffsetFrameCount);
+    },
+    startRound: (message) => {
+      const { gapFrameCount, leadFrameCount, heard } = message;
+      started = true;
+      startCalibrationRound(handle, gapFrameCount, leadFrameCount, heard);
+    },
+    layRound: (message) => {
+      if (!released) {
+        layCalibrationRound(handle, message.gapFrameCount);
+      }
     },
     process: (inputs, outputs, currentFrame) => {
       for (let channel = 0; channel < outputs[0].length; channel += 1) {

@@ -87,6 +87,8 @@ const createStage = (
         },
       });
     },
+    startRound: async () =>
+      Promise.resolve({ lay: () => undefined, release: () => undefined }),
   };
   const store = createStore(initialEngineState);
   const calibration = createEngineCalibration({
