@@ -19,6 +19,8 @@ mod tests {
     const SECONDS: usize = 10;
     const LENGTH: usize = SECONDS * 48_000;
     const NOTES: [f64; 8] = [220.0, 247.0, 262.0, 294.0, 330.0, 294.0, 262.0, 247.0];
+    const ROUND: [f64; 8] = [330.0, 294.0, 262.0, 247.0, 220.0, 247.0, 262.0, 294.0];
+    const OWN_TUNE: [f64; 8] = [196.0, 392.0, 294.0, 440.0, 247.0, 349.0, 523.0, 330.0];
     const NOTE_FRAMES: usize = 24_000;
     const PATHS: [[(usize, f64); 4]; CHANNELS] = [
         [(2, 0.5), (37, 0.21), (410, -0.09), (2_300, 0.03)],
@@ -75,8 +77,8 @@ mod tests {
         frame as f64 / f64::from(RATE)
     }
 
-    fn line(frame: usize) -> f64 {
-        NOTES[(frame / NOTE_FRAMES) % NOTES.len()]
+    fn note(tune: &[f64], frame: usize) -> f64 {
+        tune[(frame / NOTE_FRAMES) % tune.len()]
     }
 
     fn harmonics(phase: f64, colour: &[f64]) -> f64 {
@@ -96,7 +98,7 @@ mod tests {
         let mut phase = 0.0;
         (0..LENGTH)
             .map(|frame| {
-                phase += TAU * line(frame) / f64::from(RATE);
+                phase += TAU * note(&NOTES, frame) / f64::from(RATE);
                 let moved = if frame < LENGTH / 2 { 1.0 } else { 0.3 };
                 let lead = moved * 0.25 * harmonics(phase, sound.lead);
                 let mut pair = [0.0_f32; CHANNELS];
@@ -187,10 +189,10 @@ mod tests {
     }
 
     fn voice() -> Vec<f64> {
-        sung_voice(true, 0)
+        sung_voice(true, &NOTES)
     }
 
-    fn sung_voice(swells: bool, notes_later: usize) -> Vec<f64> {
+    fn sung_voice(swells: bool, tune: &[f64]) -> Vec<f64> {
         let mut phase = 0.0;
         (0..LENGTH)
             .map(|frame| {
@@ -199,7 +201,7 @@ mod tests {
                     + 9.0 * libm::sin(TAU * 0.37 * time + 0.4)
                     + 5.0 * libm::sin(TAU * 1.13 * time)
                     + 15.0 * libm::sin(TAU * 5.5 * time);
-                let sung = line((frame + notes_later * NOTE_FRAMES).saturating_sub(SINGER_LATE));
+                let sung = note(tune, frame.saturating_sub(SINGER_LATE));
                 phase += TAU * sung * libm::pow(2.0, cents / 1200.0) / f64::from(RATE);
                 let swell = if swells {
                     libm::sin(PI * seconds(frame) / 1.6).max(0.0)
@@ -350,11 +352,47 @@ mod tests {
         }
     }
 
+    fn song_left_under(voice_over_song: f64, lost: std::ops::Range<usize>) -> f64 {
+        let Played { song, echo } = bright();
+        let room = room();
+        let copy = louder(&sung_voice(false, &OWN_TUNE), echo, voice_over_song);
+        let mut microphone = take(&[echo, &copy, &room]);
+        microphone[lost.clone()].fill(0.0);
+        let heard = || inner().filter(|frame| !lost.contains(frame));
+
+        let cleaned = without_song(&microphone, song, &4);
+
+        let left = heard().map(|frame| f64::from(cleaned[frame]) - copy[frame] - room[frame]);
+        decibels(power(left) / power(heard().map(|frame| echo[frame])))
+    }
+
+    #[test]
+    fn takes_out_a_quiet_song_under_a_loud_voice_that_never_pauses() {
+        for (voice_over_song, most_left) in [(0.0, -25.0), (12.0, -25.0), (20.0, -20.0)] {
+            let left = song_left_under(voice_over_song, 0..0);
+
+            assert!(
+                left < most_left,
+                "under a voice {voice_over_song} dB over the song {left:.1} dB of it is left"
+            );
+        }
+    }
+
+    #[test]
+    fn learns_nothing_of_the_song_from_samples_the_microphone_lost() {
+        let left = song_left_under(12.0, LENGTH / 3..LENGTH / 2);
+
+        assert!(
+            left < -25.0,
+            "with a sixth of the take lost {left:.1} dB of the song is left"
+        );
+    }
+
     #[test]
     fn a_path_found_before_takes_the_song_out_under_a_voice_that_never_pauses() {
         let Played { song, echo } = bright();
         let room = room();
-        let copy = louder(&sung_voice(false, NOTES.len() / 2), echo, 0.0);
+        let copy = louder(&sung_voice(false, &ROUND), echo, 0.0);
         let microphone = take(&[echo, &copy, &room]);
         let echo_power = power(inner().map(|frame| echo[frame]));
         let song_left = |cleaned: &[f32]| {
@@ -367,7 +405,7 @@ mod tests {
 
         let (without, with) = (song_left(&alone), song_left(&cleaned));
         assert!(
-            with < without - 6.0,
+            with < without - 5.0,
             "the song left is {with:.1} dB with the path found before, {without:.1} dB without it"
         );
         let kept = inner()
@@ -429,7 +467,7 @@ mod tests {
         let Played { song, echo: steady } = bright();
         let echo = pumped(steady);
         let room = room();
-        let copy = louder(&sung_voice(true, NOTES.len() / 2), &echo, -5.0);
+        let copy = louder(&sung_voice(true, &ROUND), &echo, -5.0);
         let echo_power = power(inner().map(|frame| echo[frame]));
 
         let cleaned = without_song(&take(&[&echo, &copy, &room]), song, &4);

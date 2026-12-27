@@ -1,4 +1,4 @@
-use std::{f64::consts::TAU, sync::Arc};
+use std::{f64::consts::TAU, ops::Range, sync::Arc};
 
 use rustfft::{Fft, FftPlanner, num_complex::Complex32};
 
@@ -24,6 +24,10 @@ fn hann(index: usize) -> f32 {
 
 pub(super) const fn frame_count(length: usize) -> usize {
     (length + REACH).div_ceil(HOP)
+}
+
+pub(super) const fn frames_over(samples: &Range<usize>) -> Range<usize> {
+    samples.start / HOP..frame_count(samples.end)
 }
 
 pub(super) struct Frames {

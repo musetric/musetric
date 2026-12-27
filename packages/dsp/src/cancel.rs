@@ -18,11 +18,11 @@ use std::{
 
 use rustfft::num_complex::{Complex32, Complex64};
 
-use crate::CHANNELS;
+use crate::{CHANNELS, holes::holes};
 pub use hint::SpeakerPath;
 use motion::{Fit, Motion};
 use path::{Apart, Bin, EQUATIONS, Found, Hint, Path, TAPS, UNKNOWNS};
-use spectrum::{BINS, Frames, SIZE, frame_count};
+use spectrum::{BINS, Frames, SIZE, frame_count, frames_over};
 
 pub const LEAD_FRAMES: usize = 240;
 const BLOCK_FRAMES: usize = 1536;
@@ -30,6 +30,7 @@ const OVERLAP_FRAMES: usize = 128;
 const REWEIGHTS: usize = 4;
 const VOICE_LOWEST_HZ: f64 = 250.0;
 const VOICE_HIGHEST_HZ: f64 = 8_000.0;
+const HINT_PASS: usize = 1;
 const HINT_APART_DB: f64 = -3.0;
 
 pub trait Workers: Sync {
@@ -97,7 +98,6 @@ fn blocks(frames: usize) -> Vec<Block> {
 }
 
 struct Pass<'pass> {
-    voice: &'pass [f32],
     modulation: &'pass [Complex32],
     reweigh: bool,
     hint: Hint<'pass>,
@@ -105,7 +105,7 @@ struct Pass<'pass> {
 
 struct Lines<'found> {
     echo: &'found mut [Complex32],
-    weights: &'found mut [f32],
+    weights: &'found [f32],
     apart: &'found mut [Apart],
     equations: &'found mut [Complex64],
 }
@@ -120,6 +120,7 @@ struct Source<'take> {
     sung: &'take [f32],
     played: &'take [[f32; CHANNELS]],
     shift: isize,
+    lost: &'take [bool],
     start: usize,
 }
 
@@ -144,6 +145,7 @@ impl Source<'_> {
 
 struct Spectra {
     length: usize,
+    lost: Vec<bool>,
     heard: Vec<Complex32>,
     played: [Vec<Complex32>; CHANNELS],
 }
@@ -154,6 +156,7 @@ impl Spectra {
         let history = length + TAPS - 1;
         let mut spectra = Self {
             length,
+            lost: take.lost[frames.clone()].to_vec(),
             heard: vec![Complex32::default(); BINS * length],
             played: [(); CHANNELS].map(|()| vec![Complex32::default(); BINS * history]),
         };
@@ -200,7 +203,6 @@ impl Spectra {
             played: std::array::from_fn(|channel| {
                 &self.played[channel][bin * history..(bin + 1) * history]
             }),
-            voice: pass.voice,
             modulation: &pass.modulation[bin * self.length..(bin + 1) * self.length],
             hint: match pass.hint {
                 Hint::Unused => Hint::Unused,
@@ -214,7 +216,7 @@ impl Spectra {
         let found = lines
             .echo
             .chunks_mut(self.length)
-            .zip(lines.weights.chunks_mut(self.length))
+            .zip(lines.weights.chunks(self.length))
             .zip(lines.apart.iter_mut())
             .zip(lines.equations.chunks_mut(EQUATIONS))
             .map(|(((echo, weights), apart), equations)| Found {
@@ -258,9 +260,8 @@ impl Spectra {
         workers: &dyn Workers,
     ) -> Vec<Complex32> {
         let mut echo = vec![Complex32::default(); BINS * self.length];
-        let mut weights = vec![1.0_f32; BINS * self.length];
+        let mut weights = voice::first_weights(self, band).repeat(BINS);
         let mut apart = vec![Apart::default(); BINS];
-        let mut voice = voice::before_fit(self, band);
         let mut motion = Motion::new(self.length);
         let mut modulation = vec![Complex32::default(); BINS * self.length];
         motion.modulate(&mut modulation);
@@ -268,18 +269,17 @@ impl Spectra {
         for pass in 0..=REWEIGHTS {
             let reweigh = pass < REWEIGHTS;
             let shape = Pass {
-                voice: &voice,
                 modulation: &modulation,
                 reweigh,
                 hint: match run.hint {
-                    Some(taps) if pass == 0 => Hint::Weighed(taps),
+                    Some(taps) if pass == HINT_PASS => Hint::Weighed(taps),
                     Some(taps) if followed => Hint::Followed(taps),
                     _ => Hint::Unused,
                 },
             };
             let mut lines = Lines {
                 echo: &mut echo,
-                weights: &mut weights,
+                weights: &weights,
                 apart: &mut apart,
                 equations: &mut *run.equations,
             };
@@ -288,18 +288,17 @@ impl Spectra {
                 followed = near_enough(&apart);
             }
             if reweigh {
-                voice = voice::after_fit(self, &echo, band);
+                weights = voice::weights(self, &echo, band);
                 let fit = Fit {
                     heard: &self.heard,
                     echo: &echo,
                     weights: &weights,
-                    voice: &voice,
                 };
                 motion.follow(&fit, band);
                 motion.modulate(&mut modulation);
             }
         }
-        swing::follow(&self.heard, &mut echo, self.length, band);
+        swing::follow(&self.heard, &mut echo, &self.lost, band);
         echo
     }
 }
@@ -337,6 +336,14 @@ fn narrow_weight(value: f64) -> f32 {
     value as f32
 }
 
+fn lost_frames(sung: &[f32]) -> Vec<bool> {
+    let mut lost = vec![false; frame_count(sung.len())];
+    for hole in holes(sung, 1) {
+        lost[frames_over(&hole)].fill(true);
+    }
+    lost
+}
+
 #[expect(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
@@ -364,17 +371,22 @@ pub struct Cleaned {
 
 #[must_use]
 pub fn take_out_song(take: &Take<'_>, workers: &dyn Workers) -> Cleaned {
+    let Some(place) = align::place(take.sung, take.played, take.sample_rate) else {
+        return Cleaned {
+            take: take.sung.to_vec(),
+            path: None,
+        };
+    };
     let band = voice_band(take.sample_rate);
-    let place = align::place(take.sung, take.played, take.sample_rate);
+    let lost = lost_frames(take.sung);
     let source = Source {
         sung: take.sung,
         played: take.played,
-        shift: place.map_or(0, |found| found.shift),
+        shift: place.shift,
+        lost: &lost,
         start: 0,
     };
-    let hint = place
-        .zip(take.hint)
-        .map(|(found, hint)| hint.turned(found.late));
+    let hint = take.hint.map(|hint| hint.turned(place.late));
     let mut equations = vec![Complex64::default(); BINS * EQUATIONS];
     let mut run = Run {
         hint: hint.as_deref(),
@@ -394,6 +406,6 @@ pub fn take_out_song(take: &Take<'_>, workers: &dyn Workers) -> Cleaned {
     guard::subtract(take.sung, &mut echo, take.sample_rate);
     Cleaned {
         take: echo,
-        path: place.map(|found| SpeakerPath::solved(&equations, found.late)),
+        path: Some(SpeakerPath::solved(&equations, place.late)),
     }
 }

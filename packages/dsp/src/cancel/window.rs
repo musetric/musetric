@@ -1,6 +1,6 @@
 use rustfft::num_complex::{Complex32, Complex64};
 
-use super::path::{TAPS, UNKNOWNS, narrow, widen};
+use super::path::{TAPS, UNKNOWNS, narrow};
 use crate::CHANNELS;
 
 pub(super) const LANES: usize = 4;
@@ -252,21 +252,6 @@ impl Window {
                 taps[unknown(channel, first + offset)] = sum;
             }
         }
-    }
-
-    pub(super) fn power(&self, scales: &[f64]) -> f64 {
-        let mut total = 0.0;
-        for played in &self.played {
-            let mut covering = 0.0;
-            let values = played.re.iter().zip(&played.im);
-            for (at, (re, im)) in values.take(self.frames + TAPS - 1).enumerate() {
-                covering += scales[..self.frames].get(at).copied().unwrap_or_default();
-                let left = at.checked_sub(TAPS).and_then(|left| scales.get(left));
-                covering -= left.copied().unwrap_or_default();
-                total += covering * widen(Complex32::new(*re, *im)).norm_sqr();
-            }
-        }
-        total
     }
 
     #[inline(never)]
@@ -526,29 +511,6 @@ mod tests {
                 "a sum of {played} is off by {worst:e} of its bound"
             );
         }
-    }
-
-    #[test]
-    fn weighs_the_power_of_every_lag_in_one_pass() {
-        let fit = Fit::noise();
-        let scales: Vec<f64> = fit
-            .weights
-            .iter()
-            .map(|weight| f64::from(*weight))
-            .collect();
-
-        let power = fit.window().power(&scales);
-
-        let exact: f64 = (0..UNKNOWNS)
-            .map(|unknown| {
-                fit.line(unknown)
-                    .zip(&scales)
-                    .map(|(value, scale)| value.norm_sqr() * scale)
-                    .sum::<f64>()
-            })
-            .sum();
-        let off = (power - exact).abs() / exact;
-        assert!(off < 1e-12, "the power is off by {off:e}");
     }
 
     #[test]
