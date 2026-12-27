@@ -25,6 +25,7 @@ import { LoopTryGuard } from '../loop/LoopTryGuard.js';
 import { loopView } from '../loop/loopView.js';
 import { useLoopRunUp, useLoopWordsOutOfSight } from '../loop/useLoopCount.js';
 import {
+  chordsButtonAnchor,
   lanesLabelsAnchor,
   pictureAnchor,
   recordingLabelsAnchor,
@@ -327,6 +328,7 @@ export const ProjectSpectrogramVisualization: FC = () => {
           height: `${chordLaneHeight - 2 * chordBlockInset}px`,
           display: 'flex',
           zIndex: 1,
+          anchorName: chordsButtonAnchor,
         }}
       >
         {(!triesShown || chordsOpen) && <ChordsToggleButton />}
