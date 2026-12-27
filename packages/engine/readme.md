@@ -113,17 +113,33 @@ its worker or worklet.
   gives the pitch the user sang every 10 ms of the song, in cents with A4 at
   6900 and 0 where nobody sings, in the key and at the tempo of the song itself.
   It is tracked only when asked for, and after a new take only where the
-  recording has changed. It gives nothing while a take is recorded, with the
-  picture closed, and when the recording changes meanwhile: ask again then.
+  recording has changed. It gives nothing while a take is recorded and when the
+  recording changes meanwhile: ask again then.
 - **The places to sing again**: `engine.places.follow` takes the lead's pitch,
-  in the same form, and the lines of the lyrics, and keeps `places` of
-  `EngineState` true to the recording that plays until it is left: at most
-  three, the worst first. They are looked for when the picture has been drawn
-  and the recording is another one, never while a take is recorded, in a loop or
-  below 15 s sung over the lines. No `places` means that nobody knows yet.
-  `placesSought` is true from the end of a take, or of a loop closed with a try
-  kept, until its places are found or the search is given up; a song that is only
-  opened is searched without it.
+  in the same form, and the lines and words of the lyrics, and keeps `places` of
+  `EngineState` true to the recording that plays until it is left: all of them,
+  the worst first. They are looked for whenever the recording has changed, with
+  the picture closed and in a loop too, but never while a take is recorded or
+  while a try that is not kept is chosen: `places` stay as they were then. Notes
+  sung late or early are told from 8 s sung over the lines on. No `places` means
+  that nobody knows yet, and `isNothingToSingAgain` is true only when at least
+  8 s of notes were judged, `placesJudgedSeconds`. `placesSought` is true from
+  the end of a take, or from a try that was kept, until its places are found or
+  the search is given up; a song that is only opened is searched without it.
+- **The walk over the places**: `enterPlaces` gives the worst of them and
+  `stepPlaces` the next or the one before, and change nothing.
+  `engine.player.openLoop` takes the walk they give and keeps it as `placeWalk`
+  of `EngineState`; a loop opened without one, or another range, leaves the
+  place, but the walk goes on from it. One edge pulled with `setRange` is kept
+  with the place. `closePlaces` ends the walk and leaves the loop open,
+  `closeLoop` ends both.
+- **How the voice was sung**: `judgedVoice` of `EngineState` tells of the voice
+  that plays, the recording with the chosen try in it, how close to the notes
+  each stretch is (`near`, `off`, `far`; no stretch where there is nothing to
+  tell) and the arrows from what was sung to the note. A stretch is `far` only
+  under an arrow. While a try is sung the stretches grow with the voice, without
+  `far` and without arrows, as long as the picture is open. No `judgedVoice`
+  means that nobody knows yet.
 - **The engine itself**: `engine.opened` names the engine that answers, the
   rate of its frames and who holds the card of the system's player, `card`:
   the page, or the engine itself, as the native one does on macOS and iOS. There

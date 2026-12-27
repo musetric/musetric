@@ -24,6 +24,10 @@ export type RecordingPiece = SongSpan & {
   takeId: string;
 };
 
+export type HeardPiece = RecordingPiece & {
+  transpose: number;
+};
+
 const listParts = (
   phrase: SongSpan,
   pieces: readonly RecordingPiece[],

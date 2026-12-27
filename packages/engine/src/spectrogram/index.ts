@@ -278,6 +278,9 @@ export const createEngineSpectrogram = (
       port.methods.setPlaying({ playing: isPlaying(engineState) });
       mounted = true;
       sendPageFrames();
+      store.update((state) => {
+        state.pictureOpen = true;
+      });
 
       const unsubscribeResizeObserver = subscribeResizeObserver(canvas, () => {
         port.methods.updateConfig({
@@ -303,6 +306,7 @@ export const createEngineSpectrogram = (
         mounted = false;
         sendPageFrames();
         store.update((state) => {
+          state.pictureOpen = false;
           if (state.statuses.spectrogram !== 'lost') {
             state.statuses.spectrogram = 'pending';
           }

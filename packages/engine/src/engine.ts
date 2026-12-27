@@ -254,7 +254,7 @@ export const createEngine = (sound?: EngineSound): Engine => {
     waveform: createEngineWaveform(store),
     places: createEnginePlaces({
       store,
-      readRecordingPitch: spectrogram.readRecordingPitch,
+      spectrogram,
       getProject: () => ref.project,
     }),
     view,

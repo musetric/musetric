@@ -1,9 +1,4 @@
-import { type Place } from '@musetric/engine';
-
-export const isSamePlace = (left: Place, right: Place): boolean =>
-  left.phraseIndex === right.phraseIndex &&
-  left.start < right.end &&
-  right.start < left.end;
+import { isSamePlace, type Place } from '@musetric/engine';
 
 const countMissing = (places: readonly Place[], from: readonly Place[]) =>
   places.filter((place) => !from.some((other) => isSamePlace(place, other)))

@@ -1,5 +1,6 @@
 import { type Miss } from './distance.es.js';
 import { findNoteLateness, type LaidPhrase } from './lateness.es.js';
+import { getHeldSpan, isLongEnough } from './notes.es.js';
 import {
   leastSungShare,
   median,
@@ -7,10 +8,6 @@ import {
   readDifference,
   type StepSpan,
 } from './pitch.es.js';
-
-const leastNoteSeconds = 0.15;
-const edgeShare = 0.2;
-const longestEdgeSeconds = 0.08;
 
 export type NoteMiss = StepSpan & Miss;
 
@@ -20,23 +17,19 @@ export const findNoteMiss = (
   pair: PitchPair,
 ): NoteMiss | undefined => {
   const { stepSeconds } = pair;
-  const seconds = (note.to - note.from) * stepSeconds;
-  if (seconds < leastNoteSeconds) {
+  if (!isLongEnough(note, stepSeconds)) {
     return undefined;
   }
   const lateSteps = findNoteLateness(note, phrase, pair);
-  const edge = Math.round(
-    Math.min(longestEdgeSeconds, seconds * edgeShare) / stepSeconds,
-  );
+  const held = getHeldSpan(note, stepSeconds);
   const differences: number[] = [];
-  for (let step = note.from + edge; step < note.to - edge; step += 1) {
+  for (let step = held.from; step < held.to; step += 1) {
     const cents = readDifference(pair, step, phrase.steadySteps + lateSteps);
     if (cents !== undefined) {
       differences.push(cents);
     }
   }
-  const heldSteps = note.to - note.from - 2 * edge;
-  return differences.length < heldSteps * leastSungShare
+  return differences.length < (held.to - held.from) * leastSungShare
     ? undefined
     : {
         ...note,
