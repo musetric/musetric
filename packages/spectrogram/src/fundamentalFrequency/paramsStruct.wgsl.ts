@@ -87,5 +87,4 @@ export const pitchParamsStruct = `struct PitchParams {
   windowCount: u32,
   baseSlot: u32,
   shownFrames: i32,
-  faintLevelDb: f32,
 };`;

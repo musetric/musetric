@@ -54,6 +54,21 @@ describe('the live take', () => {
     );
   });
 
+  it('has the loudness of its voice as it is heard so far', () => {
+    const source = openLiveTake();
+    source.prepare(undefined, 0);
+    const drawn = source.get(take.frameCount);
+    expect(drawn?.voiceDbAt(1000)).toBeUndefined();
+    source.setLiveVoice({ ownDb: -30 });
+    expect(drawn?.voiceDbAt(1000)).toBe(-30);
+    source.setTakes({ takes: [{ ...take, gainDb: 6 }], live: take.key });
+    source.prepare(undefined, 0);
+    expect(source.get(take.frameCount)?.voiceDbAt(1000)).toBe(-24);
+    source.setTakes({ takes: [{ ...take, voiceDb: -28 }] });
+    source.prepare(undefined, 0);
+    expect(source.get(take.frameCount)?.voiceDbAt(1000)).toBe(-28);
+  });
+
   it('tapers the voice it draws to the live end', () => {
     const source = openLiveTake();
     for (let chunk = 0; chunk < 32; chunk += 1) {

@@ -1,6 +1,6 @@
 import {
+  plainVoice,
   type SpectrogramSource,
-  unshifted,
   visitSamples,
 } from '@musetric/spectrogram';
 import { findPageIndex, pageEndFrame } from '../player/pageLayout.cross.js';
@@ -225,6 +225,6 @@ export const toPlainSource = (
   stretch: 1,
   reach: 1,
   position: (songFrame) => songFrame,
-  ...unshifted,
+  ...plainVoice,
   forEachRun: pages.forEachRun,
 });

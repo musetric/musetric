@@ -10,6 +10,7 @@ import {
   spectrogramLeadKey,
   type SpectrogramTakes,
 } from '../spectrogram/protocol.cross.js';
+import { createTakeVoices } from '../takeLoudness/takeVoices.worker.js';
 import { type LivePreview } from './livePreview.worker.js';
 import { openStems, type StoredStems } from './openStems.worker.js';
 import { type PageReads } from './pageReads.worker.js';
@@ -48,6 +49,7 @@ export type CreateProjectAudioOptions = {
   >;
   livePreview: Pick<LivePreview, 'show' | 'place' | 'clear'>;
   voiceWave: Pick<VoiceWaveReads, 'hear' | 'setRecording'>;
+  sampleRate: number;
   keepAwake: boolean;
   songReads: Pick<SongReadsOptions, 'onFailing' | 'onGone'>;
 };
@@ -104,6 +106,12 @@ export const createProjectAudio = (
   let reloading: Promise<void> = Promise.resolve();
   let reloadOnMount: Reload | undefined = undefined;
   const changes = createTakeChanges();
+  const voices = createTakeVoices({
+    sampleRate: options.sampleRate,
+    onLiveHeard: (ownDb) => {
+      spectrogramPort.methods.setLiveVoice({ ownDb });
+    },
+  });
 
   const sources = (audio: MountedAudio): TakeSource[] => {
     const finished = finishedSources(audio, held, changes.of);
@@ -121,7 +129,16 @@ export const createProjectAudio = (
       : [];
     const laid = sources(audio);
     spectrogramSources = [...laid, ...liveRuns];
-    const listed = listSpectrogramTakes({ laid, live, liveRuns });
+    voices.follow({
+      sources: laid,
+      signal: audio.signal,
+      onHeard: () => {
+        if (mounted === audio) {
+          spectrogramPort.methods.setTakes(spectrogramTakes(audio));
+        }
+      },
+    });
+    const listed = listSpectrogramTakes({ laid, live, liveRuns, voices });
     livePreview.show(listed.preview);
     return listed.shown;
   };
@@ -315,6 +332,7 @@ export const createProjectAudio = (
         showLiveTake(take);
       }
       livePreview.place(chunk.offset, chunk.samples.slice());
+      voices.hearLive(chunk, take);
     },
     showLiveTake,
     holdTake: (take) => {
@@ -360,6 +378,7 @@ export const createProjectAudio = (
       live = undefined;
       spectrogramSources = [];
       voiceWave.setRecording(undefined);
+      voices.clear();
       pageReads?.close();
       pageReads = undefined;
       if (readers) {

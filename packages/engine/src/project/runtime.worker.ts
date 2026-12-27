@@ -71,6 +71,7 @@ export const createProjectWorkerRuntime = (
     spectrogramPort,
     livePreview,
     voiceWave,
+    sampleRate,
     keepAwake,
     songReads: {
       onFailing: port.methods.pagesFailing,

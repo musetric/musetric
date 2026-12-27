@@ -117,6 +117,7 @@ export type RecordingSource = {
     offset: number,
     samples: Float32Array,
   ) => SongRange | undefined;
+  setLiveVoice: (message: { ownDb: number }) => void;
   liveEnd: () => number | undefined;
   liveOctave: () => number | undefined;
   prepare: (span: ViewSpan | undefined, epochMs: number) => void;
@@ -132,6 +133,7 @@ export type RecordingSource = {
 type LiveTail = {
   key: string;
   written: number;
+  ownDb?: number;
 };
 
 export type RecordingSourceOptions = {
@@ -220,6 +222,10 @@ export const createRecordingSource = (
             tempo: piece.tempo,
             readTranspose: () => transposes.read(piece.key),
             readShownTranspose: () => transposes.readShown(piece.key),
+            readVoiceDb: () =>
+              live && tail?.ownDb !== undefined
+                ? tail.ownDb + piece.gainDb
+                : piece.voiceDb,
             forEachRun: gainAndTaper(forEachRun, pieceGain(piece), () => ({
               start,
               end: live ? tail?.written : end,
@@ -274,6 +280,11 @@ export const createRecordingSource = (
       }
       tail.written = Math.max(tail.written, pages.write(offset, samples));
       return toLiveRange(take, offset, samples.length);
+    },
+    setLiveVoice: (message) => {
+      if (tail) {
+        tail.ownDb = message.ownDb;
+      }
     },
     liveEnd: () => {
       const take = liveTake();

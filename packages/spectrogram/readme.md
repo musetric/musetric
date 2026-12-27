@@ -14,9 +14,12 @@ pipelines (`pipeline.ts`), each with an explicit bind group layout built from
 the `kinds` of its spec by `computeBufferEntries`.
 
 - A binding added to a shader is added to its `kinds` too.
-- `voiceDb` of a lane, the loudness of its voice, lets the line leave out the
-  pieces that never come near it. A take goes without: its voice can stand far
-  under the lead, and its singing would be left out as well.
+- `voiceDb` is the loudness of the voice, in LUFS over both channels as the app
+  measures it, 3 dB over the same sound on one. Where it is known, the line
+  leaves out the pieces that never come within `faintDropDb` of it, such as the
+  song from the headphones. A lane has one for its whole song, and a mapped
+  source one for each of its takes: a take can stand far under the lead, and by
+  the loudness of the lead its singing would be left out as well.
 
 ## Measuring the pitch line
 

@@ -1,5 +1,6 @@
 import { type PitchTracker } from '@musetric/spectrogram';
 import { describe, expect, it } from 'vitest';
+import { type HeardPiece } from '../../places/phrases.es.js';
 import { type SpectrogramTake } from '../protocol.cross.js';
 import { createRecordingPitch } from '../recordingPitch.worker.js';
 import { type TakePagesRequest } from '../recordingSource.worker.js';
@@ -30,6 +31,7 @@ const createTake = (
 const openReader = () => {
   const requests: TakePagesRequest[] = [];
   let trackedSeconds = 0;
+  let told: HeardPiece[] | undefined = undefined;
   const tracker: PitchTracker = {
     track: async (source, frames) => {
       if (source instanceof Float32Array) {
@@ -57,7 +59,9 @@ const openReader = () => {
     requestPages: (request) => {
       requests.push(request);
     },
-    setPieces: () => undefined,
+    setPieces: (message) => {
+      told = message.pieces;
+    },
   });
   const answerPages = (frequencyOf: (key: string) => number | undefined) => {
     for (const { key, indices, requestId } of requests.splice(0)) {
@@ -83,7 +87,12 @@ const openReader = () => {
       clearInterval(answering);
     });
   };
-  return { pitch, read, countTracked: () => trackedSeconds };
+  return {
+    pitch,
+    read,
+    countTracked: () => trackedSeconds,
+    pieces: () => told,
+  };
 };
 
 const at = (line: Float32Array | undefined, seconds: number) =>
@@ -157,6 +166,22 @@ describe('the pitch of a recording', () => {
     expect(await read(() => undefined)).toBeUndefined();
     pitch.setTakes({ takes: [createTake('second', 0, 5)] });
     expect(at(await read(), 2)).toBe(6900);
+  });
+
+  it('waits for the voices of the takes and follows them', async () => {
+    const { pitch, read, countTracked, pieces } = openReader();
+    const take = createTake('first', 0, 5);
+    pitch.setTakes({ takes: [take], voicesPending: true });
+    expect(pieces()).toBeUndefined();
+    expect(await read()).toBeUndefined();
+
+    pitch.setTakes({ takes: [{ ...take, voiceDb: -30 }] });
+    expect(pieces()).toHaveLength(1);
+    expect(at(await read(), 2)).toBe(6900);
+
+    pitch.setTakes({ takes: [{ ...take, voiceDb: -20 }] });
+    await read();
+    expect(countTracked()).toBeGreaterThan(4);
   });
 
   it('is not read while a take is recorded', async () => {

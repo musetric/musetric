@@ -114,12 +114,14 @@ export type SpectrogramTake = Omit<
 > & {
   key: string;
   takeId: string;
+  voiceDb?: number;
   crossing?: CrossedEdges;
 };
 
 export type SpectrogramTakes = {
   takes: SpectrogramTake[];
   live?: string;
+  voicesPending?: boolean;
 };
 
 export type SpectrogramPage = {
@@ -142,6 +144,7 @@ export type SpectrogramDataMethods = {
     offset: number;
     samples: Float32Array<ArrayBuffer>;
   }) => void;
+  setLiveVoice: (message: { ownDb: number }) => void;
   unmount: () => void;
 };
 
@@ -167,6 +170,7 @@ export const spectrogramDataChannel = createMessageChannel<
       'putPage',
       'pageFailed',
       'writeLiveTake',
+      'setLiveVoice',
       'unmount',
     ],
     transfers: {

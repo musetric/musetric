@@ -13,6 +13,7 @@ const describeTake = (take: SpectrogramTake): string =>
     take.transpose,
     take.octave,
     take.gainDb,
+    take.voiceDb,
   ].join(' ');
 
 export type StepOwners = readonly (string | undefined)[];

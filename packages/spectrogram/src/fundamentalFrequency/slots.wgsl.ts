@@ -3,6 +3,7 @@ export const pitchSlotStruct = `struct PitchSlot {
   spanOffset: u32,
   predecessor: i32,
   observe: u32,
+  faintLevelDb: f32,
 };`;
 
 export const pitchObservationStruct = `struct PitchObservation {
@@ -10,6 +11,7 @@ export const pitchObservationStruct = `struct PitchObservation {
   voicing: f32,
   frame: i32,
   level: f32,
+  faint: u32,
 };`;
 
 export const pitchDecodedStruct = `struct PitchDecoded {

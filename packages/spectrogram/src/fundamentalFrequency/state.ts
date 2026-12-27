@@ -4,7 +4,7 @@ import { type PitchParams } from './params.js';
 import { type PitchPipelines } from './pipeline.js';
 import { type PitchSettings } from './settings.es.js';
 
-export const pitchSlotBytes = 16;
+export const pitchSlotBytes = 20;
 export const pitchObservationBytes = 56;
 export const pitchDecodedBytes = 16;
 

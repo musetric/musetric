@@ -1,4 +1,5 @@
 import { type SpectrogramTakes } from '../spectrogram/protocol.cross.js';
+import { type TakeVoices } from '../takeLoudness/takeVoices.worker.js';
 import { type LivePreviewTake } from './livePreview.worker.js';
 import { crossedEdges } from './takeCrossing.worker.js';
 import { type HeldTake } from './takePages.worker.js';
@@ -8,6 +9,7 @@ export type SpectrogramSources = {
   laid: TakeSource[];
   live?: HeldTake;
   liveRuns: TakeSource[];
+  voices: Pick<TakeVoices, 'voiceDbOf' | 'arePending'>;
 };
 
 export type ListedTakes = {
@@ -18,7 +20,7 @@ export type ListedTakes = {
 export const listSpectrogramTakes = (
   sources: SpectrogramSources,
 ): ListedTakes => {
-  const { laid, live, liveRuns } = sources;
+  const { laid, live, liveRuns, voices } = sources;
   const takes = [...laid, ...liveRuns].map((source, index) => {
     const run = index - laid.length;
     const edges = live && run >= 0 ? crossedEdges(live, run) : undefined;
@@ -30,6 +32,7 @@ export const listSpectrogramTakes = (
       transpose: source.transpose,
       octave: source.octave,
       gainDb: source.gainDb,
+      voiceDb: voices.voiceDbOf(source),
       frameCount: source.frameCount,
       pageStarts: source.pageStarts,
       crossing: edges && {
@@ -42,7 +45,7 @@ export const listSpectrogramTakes = (
   const liveTake = takes.find((take) => take.key === liveKey);
   const liveRun = live?.runs.at(-1);
   return {
-    shown: { takes, live: liveKey },
+    shown: { takes, live: liveKey, voicesPending: voices.arePending() },
     preview: liveTake &&
       liveRun && {
         key: liveTake.key,

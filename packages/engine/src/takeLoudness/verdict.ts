@@ -1,4 +1,5 @@
 import { type api } from '@musetric/api';
+import { gatedLevel, levelOf, mean, meanLevel, powerOf } from './levels.es.js';
 import { heardBlockSeconds, type HeardRun } from './protocol.cross.js';
 
 const silentDb = -120;
@@ -27,17 +28,6 @@ const fullScaleDb = -0.1;
 const leastBrokenBlocks = 3;
 const brokenWithinBlocks = 100;
 
-const powerOf = (db: number) => 10 ** (db / 10);
-
-const levelOf = (power: number) =>
-  power > 0 ? 10 * Math.log10(power) : silentDb;
-
-const mean = (values: readonly number[]) =>
-  values.reduce((sum, value) => sum + value, 0) / values.length;
-
-const meanLevel = (values: readonly number[]) =>
-  levelOf(mean(values.map(powerOf)));
-
 const quantile = (values: readonly number[], share: number): number => {
   const sorted = values.toSorted((left, right) => left - right);
   const at = share * (sorted.length - 1);
@@ -47,12 +37,8 @@ const quantile = (values: readonly number[], share: number): number => {
 };
 
 const findQuietest = (levels: readonly number[]): number | undefined => {
-  const loud = levels.filter((level) => level > silenceDb + 20);
-  if (loud.length === 0) {
-    return undefined;
-  }
-  const gate = meanLevel(loud) - 10;
-  return meanLevel(loud.filter((level) => level > gate)) - quietestUnderDb;
+  const loudness = gatedLevel(levels);
+  return loudness === undefined ? undefined : loudness - quietestUnderDb;
 };
 
 const findSinging = (lead: readonly number[]): boolean[] => {

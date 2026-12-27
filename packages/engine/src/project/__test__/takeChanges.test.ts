@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { initSync } from '@musetric/dsp/stretch';
 import axios, { AxiosError, AxiosHeaders } from 'axios';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { loadTestCapture } from '../../audioSession/__test__/captureModule.js';
 import { recordingStreamChannel } from '../../player/recordingStream.cross.js';
 import { spectrogramDataChannel } from '../../spectrogram/protocol.cross.js';
 import { createProjectAudio } from '../audio.worker.js';
@@ -12,6 +13,10 @@ import { createTakeDelivery } from '../takeDelivery.worker.js';
 import { createVoiceWaveReads } from '../voiceWave.worker.js';
 
 const rate = 48000;
+
+beforeAll(() => {
+  loadTestCapture();
+});
 
 const host = vi.hoisted(() => ({
   take: { octave: 0, gainDb: 0, movedFrames: 0 },
@@ -116,6 +121,7 @@ const openTake = async (links?: TakeLinks) => {
       clear: () => undefined,
     },
     voiceWave: createVoiceWaveReads(() => undefined),
+    sampleRate: rate,
     keepAwake: false,
     songReads: { onFailing: () => undefined, onGone: () => undefined },
   });

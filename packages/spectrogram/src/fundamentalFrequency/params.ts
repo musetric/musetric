@@ -104,7 +104,6 @@ export type PitchDispatchValues = {
   windowCount: number;
   baseSlot: number;
   shownFrames: number;
-  faintLevelDb: number;
 };
 
 const dispatchFields: readonly (readonly [
@@ -124,7 +123,6 @@ const dispatchFields: readonly (readonly [
   ['windowCount', 'u32'],
   ['baseSlot', 'u32'],
   ['shownFrames', 'i32'],
-  ['faintLevelDb', 'f32'],
 ];
 
 const dispatchByteOffset = constantFields.length * 4;

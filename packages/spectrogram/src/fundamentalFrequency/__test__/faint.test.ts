@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { device } from '../../__test__/processor.fixtures.js';
+import { createMappedSource, visitSamples } from '../../common/source.js';
 import { defaultSpectrogramConfig } from '../../defaultConfig.cross.js';
-import { trackPitch } from '../../pitchTrack.js';
+import { createPitchTracker, trackPitch } from '../../pitchTrack.js';
 
 const { sampleRate } = defaultSpectrogramConfig;
 const framesPerSecond = 200;
 const voiceAmplitude = 0.2;
-const voiceDb = -15;
+const voiceDb = -12;
 
 type Tone = {
   from: number;
@@ -59,6 +60,44 @@ describe('pitch line under a leak', () => {
     expect(countVoiced(known, 1.7, 3.3)).toBe(0);
     expect(countVoiced(known, 0.6, 1.4)).toBe(160);
     expect(countVoiced(known, 3.6, 4.4)).toBe(160);
+  });
+
+  it('knows the voice of every take apart', async () => {
+    const samples = createTones(6, [
+      { from: 0.5, to: 1.5, frequency: 220, levelDb: () => 0 },
+      { from: 2, to: 2.8, frequency: 330, levelDb: () => -25 },
+      { from: 3.5, to: 5.5, frequency: 262, levelDb: () => -25 },
+    ]);
+    const createTake = (from: number, to: number, takeDb: number) => ({
+      songStartFrame: from * sampleRate,
+      songEndFrame: to * sampleRate,
+      rawStartFrame: from * sampleRate,
+      tempo: 1,
+      readTranspose: () => 0,
+      readShownTranspose: () => 0,
+      readVoiceDb: () => takeDb,
+      forEachRun: (
+        samplesStart: number,
+        count: number,
+        run: Parameters<typeof visitSamples>[1],
+      ) => {
+        visitSamples({ samples, samplesStart, offset: 0, count }, run);
+      },
+    });
+    const tracker = createPitchTracker({ device });
+    const track = await tracker.track(
+      createMappedSource(
+        [createTake(0, 3, voiceDb), createTake(3, 6, voiceDb - 25)],
+        samples.length,
+        () => 0,
+      ),
+      { firstFrame: 0, frameCount: 6 * framesPerSecond },
+    );
+    tracker.dispose();
+    const line = Array.from(track.values);
+    expect(countVoiced(line, 0.6, 1.4)).toBe(160);
+    expect(countVoiced(line, 1.7, 3)).toBe(0);
+    expect(countVoiced(line, 3.6, 5.4)).toBe(360);
   });
 
   it('keeps the quiet end of a sung note', async () => {

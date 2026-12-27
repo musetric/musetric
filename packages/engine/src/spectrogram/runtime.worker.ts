@@ -294,6 +294,7 @@ export const createSpectrogramRuntime = async (
       renderIfPaused();
       retryWake.schedule();
     },
+    setLiveVoice: recording.setLiveVoice,
     writeLiveTake: (message) => {
       const range = recording.writeLiveTake(message.offset, message.samples);
       if (!range) {

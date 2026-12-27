@@ -61,7 +61,7 @@ options
   --hop-ms <ms>               frame step of the reference (default: 5; the tracker keeps its own 5 ms)
   --window-size <samples>     window of the display spectrogram (default: 4096)
   --zero-padding <1|2|4>      zero padding of the display spectrogram (default: 2)
-  --voice-db <LUFS>           loudness of the voice, to leave out what never comes near it
+  --voice-db <LUFS>           loudness of the voice over both channels, to leave out what never comes near it
   --columns <count>           columns of the rendered view (default: 4096, perf 1920)
   --tag <name>                name of the tracker output (default: ours)
   --out <dir>                 output root (default: tmp/pitch)

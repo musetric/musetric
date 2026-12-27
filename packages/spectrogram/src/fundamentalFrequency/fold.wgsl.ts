@@ -35,6 +35,11 @@ fn levelAt(frame: i32) -> f32 {
   return observation.level;
 }
 
+fn faintAt(frame: i32) -> bool {
+  let observation = observations[u32(frame) % params.ringFrames];
+  return observation.frame != frame || observation.faint == 1u;
+}
+
 fn centsOf(frequency: f32) -> f32 {
   return 1200.0 * log2(frequency);
 }
@@ -144,7 +149,7 @@ fn reachesVoice(frame: i32, direction: i32, limit: i32) -> bool {
     }
     edge += direction;
     cents = next;
-    if (levelAt(edge) >= params.faintLevelDb) {
+    if (!faintAt(edge)) {
       return true;
     }
   }
@@ -152,7 +157,7 @@ fn reachesVoice(frame: i32, direction: i32, limit: i32) -> bool {
 }
 
 fn isFaint(frame: i32) -> bool {
-  return levelAt(frame) < params.faintLevelDb &&
+  return faintAt(frame) &&
     !reachesVoice(frame, -1, i32(params.faintBackFrames)) &&
     !reachesVoice(frame, 1, i32(params.faintAheadFrames));
 }
