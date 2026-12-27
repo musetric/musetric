@@ -21,6 +21,7 @@ import {
 import { createSpanUploader, uploadSlots } from './upload.js';
 
 const workgroupSize = 64;
+const anyLevelDb = -1000;
 
 const frameCountOf = (settings: PitchSettings, length: number): number =>
   length > 0 ? Math.floor((length - 1) / settings.hop) + 1 : 0;
@@ -36,6 +37,7 @@ export type PitchPrepareInput = {
   trackProgress: number;
   truncated: boolean;
   recordedEnd: number | undefined;
+  voiceDb: number | undefined;
   invalidations: readonly PitchSampleRange[];
 };
 
@@ -73,6 +75,7 @@ type Pending = {
 type SampleIdentity = {
   source: SpectrogramSource | undefined;
   length: number;
+  voiceDb: number | undefined;
 };
 
 export const createSpectrogramFundamentalFrequencyCell = (
@@ -96,7 +99,11 @@ export const createSpectrogramFundamentalFrequencyCell = (
   const fourierCell = createFourierCell(device);
   const inverseCell = createPitchInverseCell(device);
   let pending: Pending | undefined = undefined;
-  const identity: SampleIdentity = { source: undefined, length: 0 };
+  const identity: SampleIdentity = {
+    source: undefined,
+    length: 0,
+    voiceDb: undefined,
+  };
 
   return {
     get: (arg) => {
@@ -286,9 +293,12 @@ export const createSpectrogramFundamentalFrequencyCell = (
         prepare: (input) => {
           const { source, projection } = input;
           const reset =
-            identity.source !== source || identity.length !== source.length;
+            identity.source !== source ||
+            identity.length !== source.length ||
+            identity.voiceDb !== input.voiceDb;
           identity.source = source;
           identity.length = source.length;
+          identity.voiceDb = input.voiceDb;
           const trackFrames = frameCountOf(settings, source.songLength);
           const playheadSamples = Math.round(
             input.trackProgress * source.songLength,
@@ -318,7 +328,13 @@ export const createSpectrogramFundamentalFrequencyCell = (
             source,
             availableSamples: Math.round(source.position(availableSamples)),
           });
-          uploadSlots(device, buffers.slots, plan);
+          uploadSlots(device, buffers.slots, plan, (frame) => {
+            const voiceDb =
+              source.voiceDbAt(frame * settings.hop) ?? input.voiceDb;
+            return voiceDb === undefined
+              ? anyLevelDb
+              : voiceDb - settings.faintDropDb;
+          });
           const shownFrames = input.truncated
             ? Math.min(
                 trackFrames,
@@ -327,7 +343,12 @@ export const createSpectrogramFundamentalFrequencyCell = (
                 ) + 1,
               )
             : trackFrames;
-          pending = { plan, trackFrames, shownFrames, projection };
+          pending = {
+            plan,
+            trackFrames,
+            shownFrames,
+            projection,
+          };
         },
         stages,
         dispatch: (pass) => {

@@ -131,6 +131,7 @@ export const measureKernelRow = async (
         trackProgress: 0,
         truncated: false,
         recordedEnd: undefined,
+        voiceDb: -20,
         invalidations: [],
       });
     };

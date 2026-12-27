@@ -53,6 +53,7 @@ const isLaneComputeConfigEqual = (
   current.showNotes === next.showNotes &&
   current.truncateAfterPlayhead === next.truncateAfterPlayhead &&
   current.gainDb === next.gainDb &&
+  current.voiceDb === next.voiceDb &&
   current.transposeSemitones === next.transposeSemitones;
 
 const isColorComputeConfigEqual = (
@@ -315,6 +316,7 @@ export const writeTrackSamples = (options: WriteTrackSamplesOptions): void => {
         trackProgress,
         truncated: runtime.config.lanes[key].truncateAfterPlayhead,
         recordedEnd: recordedEnds?.[key],
+        voiceDb: runtime.config.lanes[key].voiceDb,
         invalidations: plan.invalidations,
       });
     }

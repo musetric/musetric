@@ -28,6 +28,7 @@ export type SpectrogramLaneConfig = {
   lineWidthCents: number;
   truncateAfterPlayhead: boolean;
   gainDb: number;
+  voiceDb?: number;
   sourceStretch: number;
   transposeSemitones: number;
 };

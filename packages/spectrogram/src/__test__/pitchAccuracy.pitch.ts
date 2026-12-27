@@ -61,6 +61,7 @@ const extractFundamental = async (
     columns: request.columns,
     windowSize: request.windowSize,
     zeroPaddingFactor: request.zeroPaddingFactor,
+    voiceDb: request.voiceDb,
   });
   return {
     hopSeconds: track.hopSeconds,

@@ -20,6 +20,7 @@ type PitchExtractRequest = {
   windowSize: number;
   zeroPaddingFactor: 1 | 2 | 4;
   columns: number;
+  voiceDb?: number;
 };
 
 declare module 'vitest' {
@@ -60,6 +61,7 @@ options
   --hop-ms <ms>               frame step of the reference (default: 5; the tracker keeps its own 5 ms)
   --window-size <samples>     window of the display spectrogram (default: 4096)
   --zero-padding <1|2|4>      zero padding of the display spectrogram (default: 2)
+  --voice-db <LUFS>           loudness of the voice over both channels, to leave out what never comes near it
   --columns <count>           columns of the rendered view (default: 4096, perf 1920)
   --tag <name>                name of the tracker output (default: ours)
   --out <dir>                 output root (default: tmp/pitch)
@@ -110,6 +112,7 @@ type PitchArgs = {
   windowSize: number;
   zeroPaddingFactor: 1 | 2 | 4;
   columns: number;
+  voiceDb: number | undefined;
   tag: string;
   outDir: string;
   worstCount: number;
@@ -128,6 +131,7 @@ const parseArgs = (argv: readonly string[]): PitchArgs => {
     throw new Error(usage);
   }
   const to = options.get('--to');
+  const voiceDb = options.get('--voice-db');
   return {
     stage,
     audioPaths: listAudio(audio),
@@ -137,6 +141,7 @@ const parseArgs = (argv: readonly string[]): PitchArgs => {
     windowSize: readNumber(options, '--window-size', 4096),
     zeroPaddingFactor: readZeroPadding(options),
     columns: readNumber(options, '--columns', stage === 'perf' ? 1920 : 4096),
+    voiceDb: voiceDb === undefined ? undefined : Number(voiceDb),
     tag: options.get('--tag') ?? 'ours',
     outDir: resolve(options.get('--out') ?? resolve(packageRoot, 'tmp/pitch')),
     worstCount: readNumber(options, '--worst', 10),
@@ -238,6 +243,7 @@ const buildExtractRequest = (
     windowSize: args.windowSize,
     zeroPaddingFactor: args.zeroPaddingFactor,
     columns: args.columns,
+    voiceDb: args.voiceDb,
   };
 };
 

@@ -41,6 +41,21 @@ export const createPitchTracker = (
   options: PitchTrackerOptions,
 ): PitchTracker => {
   const { device, columns = defaultColumns } = options;
+  const createLanes = (voiceDb?: number): SpectrogramConfig['lanes'] => ({
+    lead: {
+      ...defaultSpectrogramConfig.lanes.lead,
+      showSpectrogram: false,
+      showFundamental: true,
+      showNotes: false,
+      voiceDb,
+    },
+    recording: {
+      ...defaultSpectrogramConfig.lanes.recording,
+      showSpectrogram: false,
+      showFundamental: false,
+      showNotes: false,
+    },
+  });
   const processor = createSpectrogramProcessor({
     device,
     config: {
@@ -52,26 +67,14 @@ export const createPitchTracker = (
       windowSize: options.windowSize ?? defaultSpectrogramConfig.windowSize,
       zeroPaddingFactor:
         options.zeroPaddingFactor ?? defaultSpectrogramConfig.zeroPaddingFactor,
-      lanes: {
-        lead: {
-          ...defaultSpectrogramConfig.lanes.lead,
-          showSpectrogram: false,
-          showFundamental: true,
-          showNotes: false,
-        },
-        recording: {
-          ...defaultSpectrogramConfig.lanes.recording,
-          showSpectrogram: false,
-          showFundamental: false,
-          showNotes: false,
-        },
-      },
+      lanes: createLanes(),
     },
   });
 
   return {
     track: async (source, frames) => {
       const { firstFrame } = frames;
+      processor.updateConfig({ lanes: createLanes(frames.voiceDb) });
       const values = new Float32Array(Math.max(0, frames.frameCount));
       const confidence = new Float32Array(values.length);
       const songFrameCount = countSongFrames(source);
@@ -113,6 +116,7 @@ export const trackPitch = async (
   try {
     return await tracker.track(samples, {
       firstFrame,
+      voiceDb: options.voiceDb,
       frameCount:
         options.frameCount ?? Math.floor(samples.length / hop) - firstFrame,
     });

@@ -40,16 +40,18 @@ export type SpectrogramSource = {
   transposeAt: (songFrame: number) => number;
   shownTransposeAt: (songFrame: number) => number;
   readShownStamp: () => number;
+  voiceDbAt: (songFrame: number) => number | undefined;
   forEachRun: (from: number, count: number, run: SpectrogramSourceRun) => void;
 };
 
-export const unshifted: Pick<
+export const plainVoice: Pick<
   SpectrogramSource,
-  'transposeAt' | 'shownTransposeAt' | 'readShownStamp'
+  'transposeAt' | 'shownTransposeAt' | 'readShownStamp' | 'voiceDbAt'
 > = {
   transposeAt: () => 0,
   shownTransposeAt: () => 0,
   readShownStamp: () => 0,
+  voiceDbAt: () => undefined,
 };
 
 export const createPlainSource = (
@@ -61,7 +63,7 @@ export const createPlainSource = (
   stretch: 1,
   reach: 1,
   position: (songFrame) => songFrame,
-  ...unshifted,
+  ...plainVoice,
   forEachRun: (from, count, run) => {
     visitSamples({ samples, samplesStart: from, offset: 0, count }, run);
   },
@@ -93,6 +95,7 @@ export type SpectrogramSourcePiece = {
   tempo: number;
   readTranspose: () => number;
   readShownTranspose: () => number;
+  readVoiceDb: () => number | undefined;
   forEachRun: SpectrogramSource['forEachRun'];
 };
 
@@ -213,6 +216,7 @@ export const createMappedSource = (
     shownTransposeAt: (songFrame) =>
       findPiece(songFrame)?.readShownTranspose() ?? 0,
     readShownStamp,
+    voiceDbAt: (songFrame) => findPiece(songFrame)?.readVoiceDb(),
     forEachRun: (from, count, run) => {
       const end = from + count;
       let cursor = from;

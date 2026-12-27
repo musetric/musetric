@@ -35,6 +35,11 @@ fn levelAt(frame: i32) -> f32 {
   return observation.level;
 }
 
+fn faintAt(frame: i32) -> bool {
+  let observation = observations[u32(frame) % params.ringFrames];
+  return observation.frame != frame || observation.faint == 1u;
+}
+
 fn centsOf(frequency: f32) -> f32 {
   return 1200.0 * log2(frequency);
 }
@@ -130,12 +135,39 @@ fn isEcho(frame: i32) -> bool {
   return held >= params.echoHeldFrames && runLevel <= heldLevel - params.echoDropDb;
 }
 
+fn reachesVoice(frame: i32, direction: i32, limit: i32) -> bool {
+  var edge = frame;
+  var cents = centsOf(rawAt(frame));
+  for (var step = 0; step < limit; step += 1) {
+    let value = rawAt(edge + direction);
+    if (value <= 0.0) {
+      return false;
+    }
+    let next = centsOf(value);
+    if (abs(next - cents) > params.faintSplitCents) {
+      return false;
+    }
+    edge += direction;
+    cents = next;
+    if (!faintAt(edge)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn isFaint(frame: i32) -> bool {
+  return faintAt(frame) &&
+    !reachesVoice(frame, -1, i32(params.faintBackFrames)) &&
+    !reachesVoice(frame, 1, i32(params.faintAheadFrames));
+}
+
 fn foldedRaw(frame: i32) -> f32 {
   let raw = rawAt(frame);
   if (raw <= 0.0) {
     return raw;
   }
-  if (isEcho(frame)) {
+  if (isFaint(frame) || isEcho(frame)) {
     return 0.0;
   }
   if (params.foldMaxFrames == 0u) {

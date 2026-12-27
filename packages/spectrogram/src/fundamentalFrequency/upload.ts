@@ -54,20 +54,26 @@ export const createSpanUploader = (device: GPUDevice, target: GPUBuffer) => {
     }
   };
 };
+
 export const uploadSlots = (
   device: GPUDevice,
   target: GPUBuffer,
   plan: PitchPlan,
+  faintLevelAt: (frame: number) => number,
 ): void => {
   if (plan.slots.length === 0) {
     return;
   }
-  const table = new Int32Array((plan.slots.length * pitchSlotBytes) / 4);
+  const table = new DataView(
+    new ArrayBuffer(plan.slots.length * pitchSlotBytes),
+  );
   plan.slots.forEach((slot, index) => {
-    table[index * 4] = slot.frame;
-    table[index * 4 + 1] = slot.spanOffset;
-    table[index * 4 + 2] = slot.predecessor;
-    table[index * 4 + 3] = slot.observe ? 1 : 0;
+    const offset = index * pitchSlotBytes;
+    table.setInt32(offset, slot.frame, true);
+    table.setUint32(offset + 4, slot.spanOffset, true);
+    table.setInt32(offset + 8, slot.predecessor, true);
+    table.setUint32(offset + 12, slot.observe ? 1 : 0, true);
+    table.setFloat32(offset + 16, faintLevelAt(slot.frame), true);
   });
   device.queue.writeBuffer(target, 0, table);
 };

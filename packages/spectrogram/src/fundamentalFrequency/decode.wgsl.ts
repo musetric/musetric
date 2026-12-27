@@ -135,8 +135,10 @@ ${joinLines(voiced.map(readCandidate))}
 }
 
 fn jumpCost(freqA: f32, freqB: f32) -> f32 {
-  return params.jumpCostCents *
-    min(centsDistance(freqA, freqB), params.jumpCapCents);
+  let cents = centsDistance(freqA, freqB);
+  let leap = clamp(cents / params.leapFreeCents - 1.0, 0.0, 1.0);
+  return params.jumpCostCents * min(cents, params.jumpCapCents) +
+    params.leapCost * leap;
 }
 
 @compute @workgroup_size(64)

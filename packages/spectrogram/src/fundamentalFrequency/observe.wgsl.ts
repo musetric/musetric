@@ -267,6 +267,7 @@ fn observe(
   observation.voicing = 1.0 / (1.0 + exp(-z));
   observation.frame = slot.frame;
   observation.level = level;
+  observation.faint = select(0u, 1u, level < slot.faintLevelDb);
   observations[u32(slot.frame) % params.ringFrames] = observation;
 }
 `;

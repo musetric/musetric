@@ -69,7 +69,7 @@ export const createRecordingPitch = (
   let arrival: ControlledPromise<void> | undefined = undefined;
   let current: Promise<RecordingPitchLine | undefined> | undefined = undefined;
   let reading = 0;
-  let live = false;
+  let settled = true;
 
   const getPieces = (): HeardPiece[] =>
     recording.segments().map((segment) => ({
@@ -187,10 +187,10 @@ export const createRecordingPitch = (
   return {
     setTakes: (takes) => {
       stopReading();
-      live = takes.live !== undefined;
+      settled = takes.live === undefined && takes.voicesPending !== true;
       recording.setTakes(takes);
       recording.prepare(undefined, readEpochMs());
-      options.setPieces({ pieces: live ? undefined : getPieces() });
+      options.setPieces({ pieces: settled ? getPieces() : undefined });
     },
     put: (...page) => {
       const range = recording.put(...page);
@@ -203,7 +203,7 @@ export const createRecordingPitch = (
       return failed;
     },
     read: async (songFrameCount) => {
-      if (live || songFrameCount <= 0) {
+      if (!settled || songFrameCount <= 0) {
         return undefined;
       }
       current ??= startReading(songFrameCount);
@@ -212,7 +212,7 @@ export const createRecordingPitch = (
     },
     clear: () => {
       stopReading();
-      live = false;
+      settled = true;
       recording.clear();
       options.setPieces({});
       known = { owners: [], line: new Float32Array() };
