@@ -132,7 +132,6 @@ export const measureKernelRow = async (
         truncated: false,
         recordedEnd: undefined,
         voiceDb: -20,
-        invalidations: [],
       });
     };
     prepare(0);

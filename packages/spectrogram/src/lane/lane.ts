@@ -13,6 +13,7 @@ import {
 import {
   createSpectrogramFundamentalFrequencyCell,
   type PitchPrepareInput,
+  type SpectrogramFundamentalFrequency,
 } from '../fundamentalFrequency/index.js';
 import { type PitchSettings } from '../fundamentalFrequency/settings.es.js';
 import { createStateSamplesCell } from '../sliceSamples/samples.js';
@@ -86,6 +87,7 @@ export type SpectrogramLane = {
   columnScaleBuffer: GPUBuffer;
   writeColumnScales: (write: Omit<ColumnScaleWrite, 'columnStep'>) => void;
   pitchSettings: PitchSettings;
+  invalidatePitch: SpectrogramFundamentalFrequency['invalidate'];
   preparePitch: (input: PitchPrepareInput) => void;
   dispatchPitch: (pass: GPUComputePassEncoder) => void;
   pitchPending: () => boolean;
@@ -197,6 +199,7 @@ const buildSpectrogramLane = (
       columnScale.write({ ...write, columnStep: config.columnStep });
     },
     pitchSettings: fundamentalFrequency.settings,
+    invalidatePitch: fundamentalFrequency.invalidate,
     preparePitch: fundamentalFrequency.prepare,
     dispatchPitch: fundamentalFrequency.dispatch,
     pitchPending: fundamentalFrequency.pending,

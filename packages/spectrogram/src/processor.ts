@@ -219,7 +219,6 @@ export const createSpectrogramProcessor = (
         pendingInvalidations,
         samples,
       );
-      pendingInvalidations = [];
       const plans = createRenderPlans({
         columns,
         configInvalidationScope,
@@ -240,6 +239,7 @@ export const createSpectrogramProcessor = (
       ) {
         return { ok: true };
       }
+      pendingInvalidations = [];
       writeBuffers({
         runtime,
         samples,

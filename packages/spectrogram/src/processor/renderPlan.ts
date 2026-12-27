@@ -302,6 +302,7 @@ export const writeTrackSamples = (options: WriteTrackSamplesOptions): void => {
         invalidations: plan.invalidations,
       });
     }
+    lane.invalidatePitch(trackSamples, plan.invalidations);
     if (trackWork.fundamental) {
       lane.preparePitch({
         source: trackSamples,
@@ -310,7 +311,6 @@ export const writeTrackSamples = (options: WriteTrackSamplesOptions): void => {
         truncated: runtime.config.lanes[key].truncateAfterPlayhead,
         recordedEnd: recordedEnds?.[key],
         voiceDb: runtime.config.lanes[key].voiceDb,
-        invalidations: plan.invalidations,
       });
     }
   }

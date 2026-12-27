@@ -135,7 +135,6 @@ export type PitchScheduleInput = {
   availableSamples: number;
   visibleFirst: number;
   visibleLast: number;
-  invalidations: readonly PitchSampleRange[];
   reset: boolean;
   position: (songFrame: number) => number;
 };
@@ -329,18 +328,19 @@ const foldRange = (
 };
 
 export type PitchSchedule = {
+  invalidate: (range: PitchSampleRange) => void;
   plan: (input: PitchScheduleInput) => PitchPlan;
 };
 
 export const createPitchSchedule = (settings: PitchSettings): PitchSchedule => {
   const state = createScheduleState(settings.ringFrames);
   return {
+    invalidate: (range) => {
+      invalidate(state, settings, range);
+    },
     plan: (input) => {
       if (input.reset) {
         resetState(state);
-      }
-      for (const invalidation of input.invalidations) {
-        invalidate(state, settings, invalidation);
       }
       const plan: PitchPlan = {
         slots: [],
