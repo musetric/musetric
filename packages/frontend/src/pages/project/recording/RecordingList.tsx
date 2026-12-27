@@ -10,6 +10,7 @@ import { type FC, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
+import { BusyButton } from '../../../components/BusyButton.js';
 import { lowScreen } from '../../../components/lowScreen.js';
 import {
   getSongProgress,
@@ -102,6 +103,7 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
     : undefined;
   const listRef = useRef<HTMLDivElement>(null);
   const keyboardKeeperRef = useRef<HTMLInputElement>(null);
+  const newButtonRef = useRef<HTMLButtonElement>(null);
   const createRecording = () => {
     keyboardKeeperRef.current?.focus();
     created.mutate(undefined, {
@@ -111,7 +113,7 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
         );
       },
       onError: () => {
-        keyboardKeeperRef.current?.blur();
+        newButtonRef.current?.focus();
       },
     });
   };
@@ -264,34 +266,35 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
       >
         <Box sx={{ flex: '1 1 min-content' }}>
           {creatingRecordingId === undefined ? (
-            <Button
+            <BusyButton
               key='new'
+              ref={newButtonRef}
               color='inherit'
               startIcon={<AddRoundedIcon />}
-              loading={creating}
+              busy={creating}
               onClick={() => {
                 chooseRecording(createRecording);
               }}
               sx={actionSx}
             >
               {t('pages.project.recording.new')}
-            </Button>
+            </BusyButton>
           ) : (
-            <Button
+            <BusyButton
               key='create'
               type='submit'
               form={getRecordingNameFormId(creatingRecordingId)}
               variant='contained'
               color='success'
               startIcon={<CheckRoundedIcon />}
-              loading={naming}
+              busy={naming}
               onMouseDown={(event) => {
                 event.preventDefault();
               }}
               sx={actionSx}
             >
               {t('pages.project.recording.create')}
-            </Button>
+            </BusyButton>
           )}
         </Box>
         <Stack direction='row' sx={{ gap: 1, ml: 'auto' }}>

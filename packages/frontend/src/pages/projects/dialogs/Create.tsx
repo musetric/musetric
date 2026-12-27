@@ -19,6 +19,7 @@ import { endpoints } from '../../../api/index.js';
 import { receivedSong, useReceivedSong } from '../../../app/receivedSong.js';
 import { routes } from '../../../app/router/routes.js';
 import { stripExt } from '../../../common/stripExt.js';
+import { BusyButton } from '../../../components/BusyButton.js';
 import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { SongPlayer } from '../common/SongPlayer.js';
 import { NameField } from '../fields/Name/index.js';
@@ -246,15 +247,15 @@ export const CreateDialog: FC = () => {
         <Button color='primary' onClick={close} disabled={create.isPending}>
           {t('pages.projects.dialogs.create.cancel')}
         </Button>
-        <Button
+        <BusyButton
           type='submit'
           color='primary'
           variant='contained'
-          disabled={!song || create.isPending}
-          loading={create.isPending || receiving}
+          disabled={!song}
+          busy={create.isPending || receiving}
         >
           {t('pages.projects.dialogs.create.create')}
-        </Button>
+        </BusyButton>
       </DialogActions>
     </DialogWindow>
   );

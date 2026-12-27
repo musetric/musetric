@@ -1,5 +1,6 @@
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { type OutputClockReading } from '../audioOutput/publishedReading.js';
+import { toEpochMs } from '../common/epochTime.cross.js';
 import { type NativeClock } from './bridge.js';
 
 const nanosPerMs = 1_000_000;
@@ -110,8 +111,7 @@ export const createNativeOutputClock = (
       }
       const renderAhead = Math.max(0, ...aheads);
       const reading = {
-        clockOffset:
-          clock.frame / sampleRate - (performance.timeOrigin + heardMs) / 1000,
+        clockOffset: clock.frame / sampleRate - toEpochMs(heardMs) / 1000,
         renderAhead,
         leastAhead: Math.max(0, renderAhead - clock.burstFrames / sampleRate),
         processed: clock.processed,

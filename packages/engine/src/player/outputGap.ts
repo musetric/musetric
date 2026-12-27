@@ -1,4 +1,5 @@
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
+import { readEpochMs } from '../common/epochTime.cross.js';
 import { type OutputDelay } from './outputDelay.js';
 import { type Playhead, type SoundGap } from './playhead.cross.js';
 
@@ -71,9 +72,7 @@ export const createOutputGap = (options: CreateOutputGapOptions): OutputGap => {
       options.verifyResume(sequence);
     }
     if (confirmedFrame === undefined) return;
-    const heardFrame =
-      ((performance.timeOrigin + performance.now()) / 1000 + offset) *
-      sampleRate;
+    const heardFrame = (readEpochMs() / 1000 + offset) * sampleRate;
     const line = playhead.read();
     if (
       heardFrame < confirmedFrame ||

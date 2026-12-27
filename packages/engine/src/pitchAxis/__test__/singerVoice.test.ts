@@ -1,8 +1,8 @@
 import { type PitchSpan } from '@musetric/spectrogram';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readEpochMs } from '../../common/epochTime.cross.js';
 import { createStore } from '../../common/store.js';
 import { type EngineStoreState, initialEngineState } from '../../ownState.js';
-import { readEpochMs } from '../../player/playhead.cross.js';
 import { createEnginePosition } from '../../player/position.js';
 import { createEngineView } from '../../view.js';
 import { createPitchAxisReader, fromFrequencyRange } from '../axis.cross.js';

@@ -6,6 +6,7 @@ import {
 import { createLazyMount } from '@musetric/utils/cross/lazyMount';
 import { compileCapture } from '../audioSession/captureModule.js';
 import { type CapturedChunk } from '../audioSession/timedChunkPusher.cross.js';
+import { toEpochMs } from '../common/epochTime.cross.js';
 import { type Store } from '../common/store.js';
 import { isWebKit } from '../common/webKit.js';
 import { type EngineStoreState } from '../ownState.js';
@@ -278,7 +279,7 @@ export const createEngineProject = (
       const correctionMs =
         (getInputCorrectionFrameCount(store.get()) / runtimeSampleRate) * 1000;
       port.methods.previewLiveTake({
-        capturedAt: performance.timeOrigin + chunk.startMs - correctionMs,
+        capturedAt: toEpochMs(chunk.startMs) - correctionMs,
         sampleRate: chunk.sampleRate,
         samples: chunk.samples.map((sample) => sample * gain),
       });

@@ -1,5 +1,6 @@
 import { type SpectrogramConfig } from '@musetric/spectrogram';
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
+import { type PageTimeAnswer } from '../common/pageTime.cross.js';
 import { type PitchAxis, type SungPitch } from '../pitchAxis/axis.cross.js';
 import { type PitchOpening } from '../pitchAxis/opening.cross.js';
 import { type HeardPiece } from '../places/phrases.es.js';
@@ -23,6 +24,7 @@ export type SpectrogramOutboundMethods = {
     keepAwake: boolean;
     followPage: boolean;
   }) => void;
+  tellPageTime: (message: PageTimeAnswer) => void;
   connectPlayhead: (message: { playheadPort: MessagePort }) => void;
   mount: (message: {
     config: Partial<SpectrogramConfig>;
@@ -50,6 +52,7 @@ export type SpectrogramOutboundMethods = {
 export type SpectrogramStatus = 'pending' | 'error' | 'success' | 'lost';
 
 export type SpectrogramInboundMethods = {
+  askPageTime: (message: { askedAt: number }) => void;
   booted: () => void;
   setState: (message: { status: SpectrogramStatus }) => void;
   setRecordingPieces: (message: { pieces?: HeardPiece[] }) => void;
@@ -67,6 +70,7 @@ export const spectrogramChannel = createMessageChannel<
 >({
   inbound: {
     keys: [
+      'askPageTime',
       'booted',
       'setState',
       'setRecordingPieces',
@@ -82,6 +86,7 @@ export const spectrogramChannel = createMessageChannel<
   outbound: {
     keys: [
       'boot',
+      'tellPageTime',
       'connectPlayhead',
       'mount',
       'unmount',
