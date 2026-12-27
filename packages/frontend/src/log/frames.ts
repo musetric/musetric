@@ -12,30 +12,47 @@ const pageSampleMs = 1_000;
 const summaryMs = 60_000;
 const lowRate = 30;
 
-const layers = ['page', 'picture', 'screen'] as const;
+const layers = ['page', 'cursor', 'picture', 'moved', 'screen'] as const;
 
 const wait = async (ms: number) =>
   new Promise<void>((resolve) => {
     setTimeout(resolve, ms);
   });
 
-const countPageFrames = async (): Promise<number> => {
+type PageCount = { page: number; cursor: number };
+
+const countPageFrames = async (): Promise<PageCount> => {
   const startedAt = performance.now();
   let frames = 0;
+  let moves = 0;
+  let place = engine.position.read();
   let counting = true;
   const count = () => {
     if (counting) {
+      const next = engine.position.read();
       frames += 1;
+      moves += next === place ? 0 : 1;
+      place = next;
       requestAnimationFrame(count);
     }
   };
   requestAnimationFrame(count);
   await wait(pageSampleMs);
   counting = false;
-  return Math.round((frames * 1000) / (performance.now() - startedAt));
+  const seconds = (performance.now() - startedAt) / 1000;
+  return {
+    page: Math.round(frames / seconds),
+    cursor: Math.round(moves / seconds),
+  };
 };
 
-const noFrames: PictureFrames = { asked: 0, drawn: 0, slowestMs: 0, spanMs: 0 };
+const noFrames: PictureFrames = {
+  asked: 0,
+  drawn: 0,
+  moved: 0,
+  slowestMs: 0,
+  spanMs: 0,
+};
 
 const createPictureCount = () => {
   let count = noFrames;
@@ -48,6 +65,7 @@ const createPictureCount = () => {
     count = {
       asked: count.asked + frames.asked,
       drawn: count.drawn + frames.drawn,
+      moved: count.moved + frames.moved,
       slowestMs: Math.max(count.slowestMs, frames.slowestMs),
       spanMs: count.spanMs + frames.spanMs,
     };
@@ -68,9 +86,9 @@ const createPictureCount = () => {
 const isShown = (state: EngineState) =>
   state.statuses.spectrogram === 'success';
 
-type Rates = {
-  page: number;
+type Rates = PageCount & {
   picture?: number;
+  moved?: number;
   asked?: number;
   slowestMs?: number;
   screen?: number;
@@ -80,14 +98,18 @@ const describe = (rates: Rates, device: DeviceBridge | undefined) => {
   const picture =
     rates.picture === undefined
       ? 'no picture'
-      : `picture ${rates.picture} (asked ${rates.asked}, slowest ${Math.round(rates.slowestMs ?? 0)} ms)`;
+      : `picture ${rates.picture} (asked ${rates.asked}, moved ${rates.moved}, slowest ${Math.round(rates.slowestMs ?? 0)} ms)`;
   const screen = rates.screen === undefined ? '' : `, screen ${rates.screen}`;
   const about = device ? `; ${device.readDevice()}` : '';
-  return `page ${rates.page}, ${picture}${screen}${about}`;
+  return `page ${rates.page}, cursor ${rates.cursor}, ${picture}${screen}${about}`;
 };
+
+const fallsBehindCursor = (rates: Rates): boolean =>
+  rates.cursor >= lowRate && (rates.moved ?? lowRate) < lowRate;
 
 const isSlow = (rates: Rates): boolean =>
   rates.page < lowRate ||
+  fallsBehindCursor(rates) ||
   (rates.picture !== undefined &&
     (rates.picture < lowRate || (rates.screen ?? lowRate) < lowRate));
 
@@ -112,20 +134,21 @@ export const logFrames = (): void => {
     const pictured = isShown(engine.store.get());
     const startedAt = performance.now();
     device?.takeFrameCount();
-    const page = await countPageFrames();
+    const pageCount = await countPageFrames();
     await wait(windowMs - pageSampleMs);
     if (current !== run) {
       return undefined;
     }
     const seconds = (performance.now() - startedAt) / 1000;
-    const { asked, drawn, slowestMs, spanMs } = pictureCount.take();
+    const { asked, drawn, moved, slowestMs, spanMs } = pictureCount.take();
     const pictureSeconds = Math.max(spanMs, 1) / 1000;
     const screen = device?.takeFrameCount();
     const shown = pictured && isShown(engine.store.get());
     return {
-      page,
+      ...pageCount,
       ...(shown && {
         picture: Math.round(drawn / pictureSeconds),
+        moved: Math.round(moved / pictureSeconds),
         asked: Math.round(asked / pictureSeconds),
         slowestMs,
       }),

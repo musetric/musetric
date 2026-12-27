@@ -2,7 +2,6 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import CircleOutlinedIcon from '@mui/icons-material/CircleOutlined';
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
 import {
-  Button,
   CircularProgress,
   LinearProgress,
   Stack,
@@ -13,6 +12,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../../api/index.js';
+import { BusyButton } from '../../../../components/BusyButton.js';
 import { getRetryReason } from '../../../processing/queue.js';
 import { FlowStepDownload } from './FlowStepDownload.js';
 import { FlowStepStatus } from './FlowStepStatus.js';
@@ -91,16 +91,16 @@ const FlowStepRetry: FC<FlowStepRetryProps> = (props) => {
   }
 
   return (
-    <Button
+    <BusyButton
       size='small'
       color={waiting ? 'warning' : 'error'}
-      loading={retry.isPending}
+      busy={retry.isPending}
       onClick={() => {
         retry.mutate({ step: stepName });
       }}
     >
       {t('pages.project.progress.retry')}
-    </Button>
+    </BusyButton>
   );
 };
 

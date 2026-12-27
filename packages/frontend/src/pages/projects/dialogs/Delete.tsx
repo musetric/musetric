@@ -13,6 +13,7 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
+import { BusyButton } from '../../../components/BusyButton.js';
 import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { ProjectPreview } from '../cards/Preview.js';
 
@@ -92,15 +93,15 @@ export const DeleteDialog: FC<DeleteDialogProps> = (props) => {
         >
           {t('pages.projects.dialogs.delete.cancel')}
         </Button>
-        <Button
+        <BusyButton
           type='submit'
           variant='contained'
           color='error'
-          disabled={deleteProject.isPending || !projectInfo.isSuccess}
-          loading={deleteProject.isPending}
+          disabled={!projectInfo.isSuccess}
+          busy={deleteProject.isPending}
         >
           {t('pages.projects.dialogs.delete.delete')}
-        </Button>
+        </BusyButton>
       </DialogActions>
     </DialogWindow>
   );

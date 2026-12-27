@@ -1,7 +1,8 @@
+import { toEpochMs } from '../common/epochTime.cross.js';
 import { type Heard, heardReaders } from './outputClockBasis.js';
 
 export const readClockOffset = (heard: Heard) =>
-  heard.contextTime - (performance.timeOrigin + heard.performanceMs) / 1000;
+  heard.contextTime - toEpochMs(heard.performanceMs) / 1000;
 
 export const readReportedOffsets = async (
   readContext: () => AudioContext,

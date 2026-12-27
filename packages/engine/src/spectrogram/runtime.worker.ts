@@ -6,12 +6,13 @@ import {
 } from '@musetric/spectrogram/gpu';
 import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLoop';
 import { createAwakeThread } from '../common/awakeThread.cross.js';
+import { type PageTime } from '../common/pageTime.worker.js';
 import {
   createPitchAxisReader,
   type PitchAxisReader,
   toFrequencyRange,
 } from '../pitchAxis/axis.cross.js';
-import { type Playhead, readEpochMs } from '../player/playhead.cross.js';
+import { type Playhead } from '../player/playhead.cross.js';
 import { type PageFrames } from './pageFrames.worker.js';
 import { createPictureFrames } from './pictureFrames.worker.js';
 import {
@@ -43,6 +44,7 @@ export type CreateSpectrogramRuntimeOptions = {
   >;
   dataPort: ReturnType<typeof spectrogramDataChannel.inbound<MessagePort>>;
   playhead: Playhead;
+  pageTime: PageTime;
   sampleRate: number;
   profiling?: boolean;
   keepAwake: boolean;
@@ -53,7 +55,7 @@ export type CreateSpectrogramRuntimeOptions = {
 export const createSpectrogramRuntime = async (
   options: CreateSpectrogramRuntimeOptions,
 ) => {
-  const { port, dataPort, playhead, sampleRate } = options;
+  const { port, dataPort, playhead, pageTime, sampleRate } = options;
   const { profiling, keepAwake, pageFrames, onRendered } = options;
 
   const setStatus = createStatusReport(port.methods.setState);
@@ -131,8 +133,9 @@ export const createSpectrogramRuntime = async (
 
   const render = async () => {
     const frameIndex = trackProgress * frameCount;
+    const epochMs = pageTime.now();
     if (lead) {
-      recording.prepare(viewWindow.span(frameIndex), readEpochMs());
+      recording.prepare(viewWindow.span(frameIndex), epochMs);
     }
     viewWindow.keepLoopStart(lead?.pages, recording);
     holding = holdsJump(frameIndex);
@@ -141,10 +144,7 @@ export const createSpectrogramRuntime = async (
       return;
     }
     const samples = lead
-      ? {
-          lead: lead.source,
-          recording: recording.get(lead.source.length),
-        }
+      ? { lead: lead.source, recording: recording.get(lead.source.length) }
       : {};
     const view = viewWindow.view(frameIndex);
     if (view) {
@@ -152,13 +152,14 @@ export const createSpectrogramRuntime = async (
     }
     if (pitchAxis) {
       const seconds = frameIndex / sampleRate;
-      const span = pitchAxis.read({ seconds, epochMs: readEpochMs(), playing });
+      const span = pitchAxis.read({ seconds, epochMs, playing });
       processor.updateConfig(toFrequencyRange(span));
     }
     const liveEnd = recording.liveEnd();
     const written = liveEnd === undefined ? {} : { recording: liveEnd };
     const ok = await frames.follow(
       processor.render(samples, trackProgress, written),
+      trackProgress,
     );
     requestPages();
     if (!ok || !lead) {
@@ -172,13 +173,6 @@ export const createSpectrogramRuntime = async (
     }
   };
 
-  const playheadTrackProgress = () => {
-    if (frameCount <= 0) {
-      return trackProgress;
-    }
-    return Math.min(1, Math.max(0, playhead.readFrameIndex() / frameCount));
-  };
-
   const renderFromPlayhead = async () => {
     frames.ask();
     if (rendering) {
@@ -186,8 +180,11 @@ export const createSpectrogramRuntime = async (
     }
     rendering = true;
     try {
-      trackProgress = playheadTrackProgress();
-      const startedAt = performance.timeOrigin + performance.now();
+      if (frameCount > 0) {
+        const place = playhead.readFrameIndex() / frameCount;
+        trackProgress = Math.min(1, Math.max(0, place));
+      }
+      const startedAt = pageTime.now();
       const writtenEnd = recording.liveEnd();
       metrics.forget();
       await render();
@@ -222,7 +219,7 @@ export const createSpectrogramRuntime = async (
       request !== renderRequest ||
       processor.hasPendingWork() ||
       playhead.read().rate !== 0 ||
-      pitchAxis?.isMoving(readEpochMs()) === true ||
+      pitchAxis?.isMoving(pageTime.now()) === true ||
       recording.isGliding() ||
       holding
     );
@@ -306,6 +303,7 @@ export const createSpectrogramRuntime = async (
   });
 
   port.bindHandlers({
+    tellPageTime: pageTime.tell,
     connectPlayhead: (message) => {
       playhead.connect(message.playheadPort);
     },

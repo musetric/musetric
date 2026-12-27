@@ -5,10 +5,8 @@ import {
   type PlayheadBounds,
   type PlayheadValue,
 } from '@musetric/transport';
+import { readEpochMs } from '../common/epochTime.cross.js';
 import { type PlayerPort, playheadChannel } from './protocol.cross.js';
-
-export const readEpochMs = (): number =>
-  performance.timeOrigin + performance.now();
 
 export type SoundGap = {
   outputFrame: number;
@@ -42,10 +40,16 @@ type Heard = {
   bounds?: PlayheadBounds;
 };
 
+export type PlayheadOptions = {
+  now?: () => number;
+  observe?: (value: PlayheadValue) => void;
+};
+
 export const createPlayhead = (
   sampleRate: number,
-  observe?: (value: PlayheadValue) => void,
+  options: PlayheadOptions = {},
 ): Playhead => {
+  const { now = readEpochMs, observe } = options;
   let value: PlayheadValue = createHeldPlayheadValue(0, 0);
   let connected: PlayerPort | undefined = undefined;
   let told = false;
@@ -104,7 +108,7 @@ export const createPlayhead = (
     read: () => value,
     readFrameIndex: () => {
       const { line, bounds } = hear();
-      return presenter.present(line, holdAtStop(readEpochMs()), bounds);
+      return presenter.present(line, holdAtStop(now()), bounds);
     },
     readFrameIndexAt: (epochMs) => {
       const { line, bounds } = hear();

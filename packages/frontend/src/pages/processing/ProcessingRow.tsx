@@ -2,7 +2,6 @@ import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 import PauseIcon from '@mui/icons-material/Pause';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import {
-  Button,
   Card,
   IconButton,
   LinearProgress,
@@ -14,6 +13,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../api/index.js';
+import { BusyButton } from '../../components/BusyButton.js';
+import { holdWhileBusy } from '../../components/holdWhileBusy.js';
 import {
   failedSteps,
   runningStep,
@@ -69,10 +70,10 @@ export const ProcessingRow: FC<ProcessingRowProps> = (props) => {
           )}
         </Stack>
         {state === 'failed' ? (
-          <Button
+          <BusyButton
             size='small'
             color='error'
-            loading={retry.isPending}
+            busy={retry.isPending}
             onClick={() => {
               failedSteps(projectItem).forEach((step) => {
                 retry.mutate({ step });
@@ -80,7 +81,7 @@ export const ProcessingRow: FC<ProcessingRowProps> = (props) => {
             }}
           >
             {t('pages.project.progress.retry')}
-          </Button>
+          </BusyButton>
         ) : (
           <IconButton
             aria-label={
@@ -88,11 +89,10 @@ export const ProcessingRow: FC<ProcessingRowProps> = (props) => {
                 ? t('pages.processing.resumeProject')
                 : t('pages.processing.pauseProject')
             }
-            disabled={pause.isPending}
             sx={{ visibility: state === 'done' ? 'hidden' : 'visible' }}
-            onClick={() => {
+            {...holdWhileBusy(pause.isPending, () => {
               pause.mutate({ paused: !projectItem.paused });
-            }}
+            })}
           >
             {projectItem.paused ? <PlayArrowIcon /> : <PauseIcon />}
           </IconButton>

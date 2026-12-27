@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
+import { BusyButton } from '../../../components/BusyButton.js';
 import { QueryError } from '../../../components/QueryView/QueryError.js';
 import { DialogWindow } from '../../../components/window/DialogWindow.js';
 import { NameField } from '../fields/Name/index.js';
@@ -139,15 +140,15 @@ export const EditDialog: FC<EditDialogProps> = (props) => {
         <Button color='primary' onClick={close} disabled={edit.isPending}>
           {t('pages.projects.dialogs.edit.cancel')}
         </Button>
-        <Button
+        <BusyButton
           type='submit'
-          disabled={edit.isPending || !project.isSuccess}
-          loading={edit.isPending}
+          disabled={!project.isSuccess}
+          busy={edit.isPending}
           color='primary'
           variant='contained'
         >
           {t('pages.projects.dialogs.edit.save')}
-        </Button>
+        </BusyButton>
       </DialogActions>
     </DialogWindow>
   );

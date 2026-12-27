@@ -1,8 +1,8 @@
 import { getSpanMiddle, type PitchSpan } from '@musetric/spectrogram';
 import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLoop';
+import { readEpochMs } from '../common/epochTime.cross.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
-import { readEpochMs } from '../player/playhead.cross.js';
 import { type EnginePosition } from '../player/position.js';
 import { isPlaying } from '../state.js';
 import {

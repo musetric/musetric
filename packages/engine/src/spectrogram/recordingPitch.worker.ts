@@ -9,8 +9,8 @@ import {
   createControlledPromise,
   defaultSampleRate,
 } from '@musetric/utils';
+import { readEpochMs } from '../common/epochTime.cross.js';
 import { type HeardPiece } from '../places/phrases.es.js';
-import { readEpochMs } from '../player/playhead.cross.js';
 import {
   findChangedSteps,
   framesInStep,

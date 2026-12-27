@@ -1,4 +1,5 @@
 import { expect } from 'vitest';
+import { readEpochMs } from '../../common/epochTime.cross.js';
 
 export const heardDelay = 0.07;
 export const suspendMs = 5;
@@ -150,9 +151,7 @@ export const createFakeContext = (quantum = 0) => {
       }
     },
     heardClockOffset: (delay: number) =>
-      readRenderedTime() -
-      delay -
-      (performance.timeOrigin + performance.now()) / 1000,
+      readRenderedTime() - delay - readEpochMs() / 1000,
   };
 };
 

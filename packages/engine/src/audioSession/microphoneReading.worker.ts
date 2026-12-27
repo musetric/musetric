@@ -1,9 +1,9 @@
+import { type PageTimeAnswer } from '../common/pageTime.cross.js';
+import { createPageTime } from '../common/pageTime.worker.js';
 import {
   type microphoneReaderChannel,
   type MicrophoneReaderOpen,
-  type PageTimeAnswer,
 } from './microphoneReader.cross.js';
-import { createPageTime } from './pageTime.worker.js';
 import { type HeardClock, timedChunksChannel } from './protocol.cross.js';
 import { createChunkPusher } from './timedChunkPusher.cross.js';
 
