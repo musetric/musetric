@@ -1,4 +1,4 @@
-export const leastSungSeconds = 15;
+export const leastTimedSeconds = 8;
 
 export type SongSpan = {
   start: number;

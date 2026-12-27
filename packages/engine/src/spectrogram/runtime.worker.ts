@@ -377,7 +377,7 @@ export const createSpectrogramRuntime = async (
       renderIfPaused();
     },
     readRecordingPitch: async (message) => {
-      const line = mounted ? await recordingPitch.read(frameCount) : undefined;
+      const line = lead && (await recordingPitch.read(lead.source.length));
       port.methods.recordingPitchRead({ ...message, line });
     },
     setPitchAxis: (message) => {

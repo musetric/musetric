@@ -1,6 +1,6 @@
 import {
   countSungSeconds,
-  leastSungSeconds,
+  leastTimedSeconds,
   type SongSpan,
 } from './coverage.es.js';
 import { type Miss } from './distance.es.js';
@@ -20,7 +20,6 @@ import {
 } from './pitch.es.js';
 import { listRuns, type MissKind, type MissRun, weighMiss } from './runs.es.js';
 
-const mostPlaces = 3;
 const leastPlaceSeconds = 0.3;
 const longestPlaceSeconds = 1.5;
 const leastWeight = 0.8;
@@ -74,11 +73,16 @@ const tellLate = (
   };
 };
 
-const findPhrasePlaces = (
+export type JudgedSinging = {
+  places: FoundPlace[];
+  judgedSeconds: number;
+};
+
+const judgePhrase = (
   phrase: SungPhrase,
   notes: readonly StepSpan[],
   pair: PitchPair,
-): FoundPlace[] => {
+): JudgedSinging => {
   const { stepSeconds } = pair;
   const misses = notes
     .filter((note) => {
@@ -87,11 +91,17 @@ const findPhrasePlaces = (
     })
     .map((note) => findNoteMiss(note, phrase, pair))
     .filter((miss) => miss !== undefined);
-  return listRuns(misses, stepSeconds)
-    .map((run) => tellLate(run, phrase, pair))
+  const places = listRuns(misses, stepSeconds, (run) =>
+    tellLate(run, phrase, pair),
+  )
     .filter((run) => run.sungSteps * stepSeconds >= leastPlaceSeconds)
     .map((run) => toPlace(run, phrase.index, pair))
     .filter((place) => place.weight >= leastWeight);
+  const judgedSteps = misses.reduce(
+    (sum, note) => sum + note.to - note.from,
+    0,
+  );
+  return { places, judgedSeconds: judgedSteps * stepSeconds };
 };
 
 export type PlacesInput = PitchPair & {
@@ -99,22 +109,22 @@ export type PlacesInput = PitchPair & {
   pieces: readonly RecordingPiece[];
 };
 
-export const findPlaces = (input: PlacesInput): FoundPlace[] => {
+export const findPlaces = (input: PlacesInput): JudgedSinging => {
   const { phrases, pieces } = input;
-  if (countSungSeconds(phrases, pieces) < leastSungSeconds) {
-    return [];
-  }
+  const timed = countSungSeconds(phrases, pieces) >= leastTimedSeconds;
   const notes = splitNotes(input.lead, input.stepSeconds);
-  const worst = sortWorstFirst(
-    listSungPhrases(phrases, pieces, input).flatMap((phrase) =>
-      findPhrasePlaces(phrase, notes, input),
-    ),
+  const judged = listSungPhrases(phrases, pieces, input).map((phrase) =>
+    judgePhrase(phrase, notes, input),
   );
-  return worst
-    .filter(
-      (place, index) =>
-        worst.findIndex((other) => other.phraseIndex === place.phraseIndex) ===
-        index,
-    )
-    .slice(0, mostPlaces);
+  return {
+    places: sortWorstFirst(
+      judged
+        .flatMap((phrase) => phrase.places)
+        .filter((place) => timed || place.kind === 'pitch'),
+    ),
+    judgedSeconds: judged.reduce(
+      (sum, phrase) => sum + phrase.judgedSeconds,
+      0,
+    ),
+  };
 };

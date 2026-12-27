@@ -1,18 +1,18 @@
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
-import { type FoundPlace, type PlacesInput } from './places.es.js';
+import { type FoundVoice, type VoiceInput } from './judgeVoice.cross.js';
 
 export type PlacesOutboundMethods = {
-  find: (message: PlacesInput) => void;
+  judge: (message: VoiceInput) => void;
 };
 
 export type PlacesInboundMethods = {
-  found: (message: { places: FoundPlace[] }) => void;
+  judged: (message: FoundVoice) => void;
 };
 
 export const placesChannel = createMessageChannel<
   PlacesInboundMethods,
   PlacesOutboundMethods
 >({
-  inbound: { keys: ['found'] },
-  outbound: { keys: ['find'] },
+  inbound: { keys: ['judged'] },
+  outbound: { keys: ['judge'] },
 });

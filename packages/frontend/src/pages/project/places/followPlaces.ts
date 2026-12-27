@@ -2,8 +2,10 @@ import {
   type EngineSeekEvent,
   getActiveRecording,
   isLoopFixed,
+  isNothingToSingAgain,
   isPlaying,
   isRecording,
+  isSamePlace,
   type Place,
 } from '@musetric/engine';
 import { subscribeSystemBack } from '../../../app/systemBack.js';
@@ -11,7 +13,7 @@ import { engine } from '../../../engine/engine.js';
 import { subscribeForeignSeek } from '../../../engine/foreignSeek.js';
 import { useProjectStore } from '../store.js';
 import { subscribeCardBeside } from './cardBeside.js';
-import { comparePlaces, isSamePlace, nothingFound } from './comparePlaces.js';
+import { comparePlaces, nothingFound } from './comparePlaces.js';
 import { closePlace, showOpenedPlace } from './placeActions.js';
 
 const getActiveId = () => getActiveRecording(engine.store.get())?.id;
@@ -76,7 +78,7 @@ export const followPlaces = (): (() => void) => {
         const { before, sought, recordingId } = sungOver;
         sungOver = undefined;
         if (recordingId === getActiveId()) {
-          const none = sought && places.length === 0;
+          const none = sought && isNothingToSingAgain(engine.store.get());
           useProjectStore
             .getState()
             .setPlacesChange(

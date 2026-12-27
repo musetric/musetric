@@ -9,6 +9,8 @@ import { type NoteMiss } from './noteMiss.es.js';
 import { type StepSpan } from './pitch.es.js';
 
 const joinSeconds = 0.5;
+const mistakeJoinSeconds = 1;
+const longestMistakeSeconds = 4;
 const nearDistance = 1;
 
 export type MissKind = 'pitch' | 'time';
@@ -52,28 +54,50 @@ const joinRuns = (left: MissRun, right: MissRun): MissRun => {
   };
 };
 
+const joinNeighbours = (
+  runs: readonly MissRun[],
+  isOne: (left: MissRun, right: MissRun) => boolean,
+): MissRun[] => {
+  const joined: MissRun[] = [];
+  for (const run of runs) {
+    const last = joined.at(-1);
+    if (
+      last?.kind === run.kind &&
+      getDirection(last) === getDirection(run) &&
+      isOne(last, run)
+    ) {
+      joined[joined.length - 1] = joinRuns(last, run);
+    } else {
+      joined.push(run);
+    }
+  }
+  return joined;
+};
+
+const listFarStretches = (misses: readonly NoteMiss[]): MissRun[][] => {
+  const stretches: MissRun[][] = [[]];
+  for (const miss of misses) {
+    const run = toRun(miss);
+    if (run.distance < nearDistance) {
+      stretches.push([]);
+    } else {
+      stretches[stretches.length - 1].push(run);
+    }
+  }
+  return stretches;
+};
+
 export const listRuns = (
   misses: readonly NoteMiss[],
   stepSeconds: number,
+  explain: (run: MissRun) => MissRun,
 ): MissRun[] => {
-  const runs: MissRun[] = [];
-  let open = false;
-  for (const miss of misses) {
-    const run = toRun(miss);
-    const last = runs.at(-1);
-    if (run.distance < nearDistance) {
-      open = false;
-    } else if (
-      open &&
-      last?.kind === run.kind &&
-      getDirection(last) === getDirection(run) &&
-      (run.from - last.to) * stepSeconds <= joinSeconds
-    ) {
-      runs[runs.length - 1] = joinRuns(last, run);
-    } else {
-      runs.push(run);
-      open = true;
-    }
-  }
-  return runs;
+  const isRun = (left: MissRun, right: MissRun) =>
+    (right.from - left.to) * stepSeconds <= joinSeconds;
+  const isMistake = (left: MissRun, right: MissRun) =>
+    (right.from - left.to) * stepSeconds <= mistakeJoinSeconds &&
+    (right.to - left.from) * stepSeconds <= longestMistakeSeconds;
+  return listFarStretches(misses).flatMap((stretch) =>
+    joinNeighbours(joinNeighbours(stretch, isRun).map(explain), isMistake),
+  );
 };

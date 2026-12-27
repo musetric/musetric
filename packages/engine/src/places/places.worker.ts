@@ -1,10 +1,10 @@
-import { findPlaces } from './places.es.js';
+import { judgeVoice } from './judgeVoice.cross.js';
 import { placesChannel } from './protocol.cross.js';
 
 const port = placesChannel.inbound(self);
 
 port.bindHandlers({
-  find: (message) => {
-    port.methods.found({ places: findPlaces(message) });
+  judge: (message) => {
+    port.methods.judged(judgeVoice(message));
   },
 });

@@ -19,6 +19,7 @@ export const forgetSong = (state: EngineStoreState): void => {
   state.voiceBeyond = undefined;
   state.loopTries = [];
   state.droppedTryIds = [];
+  state.placeWalk = undefined;
   state.loopSelectedTryId = undefined;
   state.loopTryPhase = undefined;
   state.loopTryLoudness = undefined;

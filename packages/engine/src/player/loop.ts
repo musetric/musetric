@@ -2,6 +2,7 @@ import { type EngineSessionMachine } from '@musetric/transport';
 import { type Store } from '../common/store.js';
 import { isCountingIn } from '../loopState.js';
 import { type EngineStoreState } from '../ownState.js';
+import { leavePlace, type PlaceWalk } from '../places/placeWalk.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
 import { isPlaying, isRecording, type LoopTryPlan } from '../state.js';
@@ -10,8 +11,9 @@ import { type PressPlay, type PressRecord } from './pressPlay.js';
 import { type EngineRecorder, type TakeRequest } from './recorder.js';
 
 export type EnginePlayerLoop = {
-  openLoop: (range: EngineRange) => void;
+  openLoop: (range: EngineRange, walk?: PlaceWalk) => void;
   closeLoop: () => void;
+  closePlaces: () => void;
   recordTry: (projectId: number, plan: LoopTryPlan) => Promise<void>;
   cancelTry: () => Promise<void>;
   takeBackTry: () => Promise<void>;
@@ -108,16 +110,30 @@ export const createEnginePlayerLoop = (
     });
   };
 
+  const setWalk = (walk: PlaceWalk | undefined) => {
+    store.update((draft) => {
+      draft.placeWalk = walk;
+    });
+  };
+
   return {
-    openLoop: (range) => {
+    openLoop: (range, walk) => {
       discardTries();
+      setWalk(leavePlace(walk ?? store.get().placeWalk));
       setRange(range);
+      if (walk) {
+        setWalk(walk);
+      }
     },
     closeLoop: () => {
       enterLoop();
       void queue.run(finishTry);
       discardTries();
+      setWalk(undefined);
       setRange(undefined);
+    },
+    closePlaces: () => {
+      setWalk(undefined);
     },
     recordTry: async (projectId, plan) =>
       pressRecord(async (press) => {
@@ -191,6 +207,7 @@ export const createEnginePlayerLoop = (
     deleteTry: (tryId) => {
       store.update((draft) => {
         draft.loopTries = draft.loopTries.filter((item) => item.id !== tryId);
+        draft.droppedTryIds = [...draft.droppedTryIds, tryId];
         if (draft.loopSelectedTryId === tryId) {
           draft.loopSelectedTryId = undefined;
         }
