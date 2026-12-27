@@ -1,6 +1,6 @@
 import {
-  type VoiceCloseness,
   isTryRunning,
+  type VoiceCloseness,
   type VoiceStretch,
 } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
@@ -8,6 +8,21 @@ import { type PieceSpan } from '../piece/pieceModel.js';
 
 const leastSound = 0.004;
 const leastLoudest = 0.05;
+
+const findCloseness = (
+  stretches: readonly VoiceStretch[],
+  time: number,
+): VoiceCloseness | undefined =>
+  stretches.find((stretch) => time >= stretch.start && time < stretch.end)
+    ?.closeness;
+
+const findLoudest = (peaks: Float32Array, least: number): number => {
+  let loudest = least;
+  for (const peak of peaks) {
+    loudest = Math.max(loudest, peak);
+  }
+  return loudest;
+};
 
 export type VoiceBar = {
   peak: number;
@@ -20,12 +35,6 @@ export type VoiceBars = {
   read: (from: number, to: number) => VoiceBar;
 };
 
-const findCloseness = (
-  stretches: readonly VoiceStretch[],
-  time: number,
-): VoiceCloseness | undefined =>
-  stretches.find(({ start, end }) => time >= start && time < end)?.closeness;
-
 export const readVoiceBars = (piece: PieceSpan): VoiceBars | undefined => {
   const wave = engine.project.voiceWave.read();
   if (!wave) {
@@ -34,7 +43,7 @@ export const readVoiceBars = (piece: PieceSpan): VoiceBars | undefined => {
   const { stepSeconds, peaks } = wave;
   const state = engine.store.get();
   const stretches = (state.judgedVoice?.stretches ?? []).filter(
-    ({ start, end }) => end > piece.from && start < piece.to,
+    (stretch) => stretch.end > piece.from && stretch.start < piece.to,
   );
   const lastSung = peaks
     .subarray(
@@ -46,7 +55,7 @@ export const readVoiceBars = (piece: PieceSpan): VoiceBars | undefined => {
     return undefined;
   }
   return {
-    loudest: peaks.reduce((most, peak) => Math.max(most, peak), leastLoudest),
+    loudest: findLoudest(peaks, leastLoudest),
     sungTo: isTryRunning(state)
       ? piece.from + (lastSung + 1) * stepSeconds
       : Infinity,
@@ -54,9 +63,7 @@ export const readVoiceBars = (piece: PieceSpan): VoiceBars | undefined => {
       const first = Math.max(0, Math.floor(from / stepSeconds));
       const last = Math.max(first + 1, Math.ceil(to / stepSeconds));
       return {
-        peak: peaks
-          .subarray(first, last)
-          .reduce((most, peak) => Math.max(most, peak), 0),
+        peak: findLoudest(peaks.subarray(first, last), 0),
         closeness: findCloseness(stretches, (from + to) / 2),
       };
     },

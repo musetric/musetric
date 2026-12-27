@@ -1,22 +1,21 @@
 import { isSamePlace, type Place } from '@musetric/engine';
 
-const countMissing = (places: readonly Place[], from: readonly Place[]) =>
-  places.filter((place) => !from.some((other) => isSamePlace(place, other)))
-    .length;
+const hasOthers = (places: readonly Place[], from: readonly Place[]) =>
+  places.some((place) => !from.some((other) => isSamePlace(place, other)));
 
-export type PlacesChange = {
-  before: number;
-  gone: number;
-  come: number;
-};
-
-export const nothingFound: PlacesChange = { before: 0, gone: 0, come: 0 };
+export type PlacesChange = 'first' | 'changed' | 'none';
 
 export const comparePlaces = (
   before: readonly Place[],
   now: readonly Place[],
 ): PlacesChange | undefined => {
-  const gone = countMissing(before, now);
-  const come = countMissing(now, before);
-  return gone + come > 0 ? { before: before.length, gone, come } : undefined;
+  if (now.length === 0) {
+    return before.length > 0 ? 'none' : undefined;
+  }
+  if (before.length === 0) {
+    return 'first';
+  }
+  return hasOthers(before, now) || hasOthers(now, before)
+    ? 'changed'
+    : undefined;
 };

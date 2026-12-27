@@ -135,24 +135,4 @@ describe('the picture of a loop', () => {
       settings.playheadRatio + 500 / scale,
     );
   });
-
-  it('eases from the window of a place into its own', () => {
-    loopView.show({ startFrame: 20_000, frameCount: 12_000 });
-    drawFrames(400);
-    expect(loopView.getPlaceWindow()).toEqual({
-      startFrame: 20_000,
-      frameCount: 12_000,
-    });
-
-    loopView.comeHome();
-    const counts: number[] = [];
-    while (getOwnWindow()) {
-      counts.push(loopView.getWindow().frameCount);
-      drawFrames(16);
-    }
-    expect(counts[0]).toBe(12_000);
-    expect(counts).toEqual(counts.toSorted((a, b) => b - a));
-    expect(counts.at(-1)).toBe(scale);
-    expect(loopView.getPlaceWindow()).toBeUndefined();
-  });
 });

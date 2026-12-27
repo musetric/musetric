@@ -11,7 +11,6 @@ import { engine } from '../../../engine/engine.js';
 import { subscribeForeignSeek } from '../../../engine/foreignSeek.js';
 import { createInteractionFreeze } from '../../../engine/interactionFreeze.js';
 import { playHaptic } from '../haptics.js';
-import { loopView } from '../loop/loopView.js';
 import { useSettingsStore } from '../settings/store.js';
 import {
   createSpectrogramGesture,
@@ -49,7 +48,6 @@ export const useSpectrogramGesture = (
       getFrameIndex: () => engine.position.read(),
       getVisibleTime: () => useSettingsStore.getState().visibleTime,
       getPlayheadRatio: () => useSettingsStore.getState().playheadRatio,
-      getViewWindow: loopView.getPlaceWindow,
       getRange: () => engine.store.get().range,
       getMinFrequency: () => engine.view.pitchAxis.read().minFrequency,
       getMaxFrequency: () => engine.view.pitchAxis.read().maxFrequency,
@@ -69,10 +67,6 @@ export const useSpectrogramGesture = (
         if (settings.visibleTime !== visibleTime) {
           settings.setVisibleTime(visibleTime);
         }
-        lookAside.touch();
-      },
-      setViewWindow: (viewWindow) => {
-        loopView.movePlace(viewWindow);
         lookAside.touch();
       },
       setFrequencyRange: (range, movement) => {
@@ -133,9 +127,7 @@ export const useSpectrogramGesture = (
       'spectrogramVisualization',
       (seekEvent) => {
         requestedFrameIndex = Math.round(seekEvent.frameIndex);
-        if (!loopView.getPlaceWindow()) {
-          gesture.abort();
-        }
+        gesture.abort();
         if (seekEvent.origin === 'playhead') {
           lookAside.touch();
         } else if (seekEvent.origin !== 'playbackEnd') {

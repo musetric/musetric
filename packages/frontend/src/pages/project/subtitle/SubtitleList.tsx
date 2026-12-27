@@ -1,7 +1,6 @@
 import { Box, Stack } from '@mui/material';
 import { type api } from '@musetric/api';
-import { type TopLine } from '@musetric/interaction';
-import { type FC, useEffect, useRef, useSyncExternalStore } from 'react';
+import { type FC, useEffect, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { SubtitleCurrentLineButton } from './SubtitleCurrentLineButton.js';
 import { SubtitleLoopHandles } from './SubtitleLoopHandles.js';
@@ -13,24 +12,18 @@ import { useSubtitleFollowScroll } from './useSubtitleFollowScroll.js';
 export type SubtitleListProps = {
   subtitle: api.subtitle.Segment[];
   pieces: SubtitlePieces;
-  topLine: TopLine;
 };
 
 export const SubtitleList: FC<SubtitleListProps> = (props) => {
-  const { subtitle, pieces, topLine } = props;
+  const { subtitle, pieces } = props;
   const subtitleListRef = useRef<HTMLDivElement>(null);
-  const topLineKept = useSyncExternalStore(
-    topLine.subscribe,
-    () => topLine.getIndex() !== undefined,
-  );
   const subtitleCursor = useSubtitleCursor(subtitle);
-  const centerCurrentLine = useSubtitleFollowScroll({
+  const centerCurrentLine = useSubtitleFollowScroll(
     subtitle,
     subtitleCursor,
     subtitleListRef,
     pieces,
-    topLine,
-  });
+  );
 
   useEffect(
     () =>
@@ -72,19 +65,12 @@ export const SubtitleList: FC<SubtitleListProps> = (props) => {
             subtitleCursor={subtitleCursor}
           />
         ))}
-        <Box
-          sx={{
-            flexShrink: 0,
-            height: topLineKept ? '100%' : 'calc(50% - 2em)',
-            transition: topLineKept ? 'none' : 'height 300ms ease-out',
-          }}
-        />
+        <Box sx={{ height: 'calc(50% - 2em)', flexShrink: 0 }} />
         <SubtitleLoopHandles subtitle={subtitle} />
       </Stack>
       <SubtitleCurrentLineButton
         listRef={subtitleListRef}
         cursor={subtitleCursor}
-        topLine={topLine}
         onClick={centerCurrentLine}
       />
     </Box>

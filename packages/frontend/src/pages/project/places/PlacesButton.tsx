@@ -87,14 +87,80 @@ const PlacesArrow: FC<PlacesArrowProps> = (props) => {
   );
 };
 
-export const PlacesButton: FC = () => {
+type PlacesWordProps = {
+  on: boolean;
+  found: boolean;
+  seeking: boolean;
+  leaving: boolean;
+};
+
+const PlacesWord: FC<PlacesWordProps> = (props) => {
+  const { on, found, seeking, leaving } = props;
   const { t } = useTranslation();
+  const recording = useEngineStore(isRecording);
+  const done = useEngineStore(isNothingToSingAgain);
+
+  return (
+    <ButtonBase
+      aria-pressed={on}
+      aria-busy={seeking}
+      title={t('pages.project.places.hint')}
+      disabled={recording || seeking || leaving}
+      onClick={() => {
+        if (on) {
+          engine.player.closePlaces();
+        } else {
+          openPlaces();
+        }
+      }}
+      sx={(theme) => ({
+        position: 'relative',
+        gap: 0.5,
+        ...(on ? { minWidth: wordWidth } : { pl: 1, pr: 1.5 }),
+        borderRadius: 1,
+        fontFamily: theme.typography.fontFamily,
+        fontSize: '0.75rem',
+        fontWeight: 600,
+        lineHeight: 1,
+        whiteSpace: 'nowrap',
+        '&.Mui-disabled': {
+          color: recording ? alpha(theme.palette.common.white, 0.5) : undefined,
+        },
+        '@media (any-pointer: coarse)': {
+          '&::after': {
+            content: '""',
+            position: 'absolute',
+            inset: `-${touchReach}px ${on ? 0 : -2}px`,
+          },
+        },
+      })}
+    >
+      {seeking && (
+        <CircularProgress
+          aria-hidden
+          disableShrink
+          color='inherit'
+          size={14}
+          thickness={6}
+          sx={{
+            '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+          }}
+        />
+      )}
+      {!on && !seeking && <PlaceOutlinedIcon sx={{ fontSize: 14 }} />}
+      {t('pages.project.places.name')}
+      {!found && !seeking && done && (
+        <CheckRoundedIcon sx={{ fontSize: 16, color: 'success.main' }} />
+      )}
+    </ButtonBase>
+  );
+};
+
+export const PlacesButton: FC = () => {
   const keepFromGestures = useKeepFromGestures();
   const found = useEngineStore((state) => Boolean(state.places?.length));
   const sought = useEngineStore((state) => state.placesSought);
-  const recording = useEngineStore(isRecording);
   const on = useEngineStore((state) => state.placeWalk !== undefined);
-  const done = useEngineStore(isNothingToSingAgain);
   const change = useProjectStore((state) => state.placesChange);
   const setChange = useProjectStore((state) => state.setPlacesChange);
 
@@ -104,7 +170,6 @@ export const PlacesButton: FC = () => {
   }
 
   const seeking = sought && !on;
-  const fresh = change?.before === 0 && !leaving;
   const endChange = () => {
     setChange(undefined);
   };
@@ -135,62 +200,9 @@ export const PlacesButton: FC = () => {
       })}
     >
       {on && <PlacesArrow step={-1} />}
-      <ButtonBase
-        aria-pressed={on}
-        aria-busy={seeking}
-        title={t('pages.project.places.hint')}
-        disabled={recording || seeking || leaving}
-        onClick={() => {
-          if (on) {
-            engine.player.closePlaces();
-          } else {
-            openPlaces();
-          }
-        }}
-        sx={(theme) => ({
-          position: 'relative',
-          gap: 0.5,
-          ...(on ? { minWidth: wordWidth } : { pl: 1, pr: 1.5 }),
-          borderRadius: 1,
-          fontFamily: theme.typography.fontFamily,
-          fontSize: '0.75rem',
-          fontWeight: 600,
-          lineHeight: 1,
-          whiteSpace: 'nowrap',
-          '&.Mui-disabled': {
-            color: recording
-              ? alpha(theme.palette.common.white, 0.5)
-              : undefined,
-          },
-          '@media (any-pointer: coarse)': {
-            '&::after': {
-              content: '""',
-              position: 'absolute',
-              inset: `-${touchReach}px ${on ? 0 : -2}px`,
-            },
-          },
-        })}
-      >
-        {seeking && (
-          <CircularProgress
-            aria-hidden
-            disableShrink
-            color='inherit'
-            size={14}
-            thickness={6}
-            sx={{
-              '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-            }}
-          />
-        )}
-        {!on && !seeking && <PlaceOutlinedIcon sx={{ fontSize: 14 }} />}
-        {t('pages.project.places.name')}
-        {!found && !seeking && done && (
-          <CheckRoundedIcon sx={{ fontSize: 16, color: 'success.main' }} />
-        )}
-      </ButtonBase>
+      <PlacesWord on={on} found={found} seeking={seeking} leaving={leaving} />
       {on && <PlacesArrow step={1} />}
-      {change && <PlacesGlint fresh={fresh} onEnd={endChange} />}
+      {change && <PlacesGlint fresh={change === 'first'} onEnd={endChange} />}
     </Box>
   );
 };

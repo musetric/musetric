@@ -2,7 +2,6 @@ import { nextNumber } from '@musetric/utils';
 
 export type EngineSeekOrigin =
   | 'hold'
-  | 'place'
   | 'playbackEnd'
   | 'player'
   | 'playerProgress'

@@ -31,12 +31,6 @@ export type Lane = {
   wordless: boolean;
 };
 
-export type LaneCanvas = {
-  context: CanvasRenderingContext2D;
-  width: number;
-  height: number;
-};
-
 type LaneBar = {
   share: number;
   closeness?: VoiceCloseness;
@@ -68,6 +62,12 @@ const createBars = (lane: Lane): ReadBar => {
     const { peak, closeness } = voice.read(from, to);
     return { share: peak / voice.loudest, closeness };
   };
+};
+
+export type LaneCanvas = {
+  context: CanvasRenderingContext2D;
+  width: number;
+  height: number;
 };
 
 const drawWave = (canvas: LaneCanvas, lane: Lane) => {

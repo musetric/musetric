@@ -22,8 +22,8 @@ export const NoteArrows: FC = () => {
       return [];
     }
     const { sampleRate } = engine.opened;
-    return voice.arrows.filter(({ tail }) => {
-      const frame = tail.seconds * sampleRate;
+    return voice.arrows.filter((arrow) => {
+      const frame = arrow.tail.seconds * sampleRate;
       return frame >= range.fromFrame && frame <= range.toFrame;
     });
   }, [range, voice]);
@@ -87,10 +87,10 @@ export const NoteArrows: FC = () => {
           <path stroke='#15171a' strokeWidth={outlineWidth} />
           <Box
             component='path'
-            sx={({ palette }) => ({
+            sx={(theme) => ({
               stroke: isFar(arrow, voice?.stretches ?? [])
-                ? palette.error.main
-                : palette.warning.main,
+                ? theme.palette.error.main
+                : theme.palette.warning.main,
               strokeWidth: inkWidth,
             })}
           />

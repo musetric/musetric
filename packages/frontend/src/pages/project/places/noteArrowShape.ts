@@ -16,13 +16,6 @@ const headLength = 8;
 const headWidth = 7;
 const colorReachSeconds = 0.15;
 
-export type PictureSize = {
-  width: number;
-  height: number;
-};
-
-type Point = { x: number; y: number };
-
 const getCentsY = (
   state: EngineState,
   cents: number,
@@ -49,6 +42,8 @@ const getVoiceLane = (state: EngineState, height: number) => {
   return { top: laneHeight + stackedLaneGap, height: laneHeight };
 };
 
+type Point = { x: number; y: number };
+
 const drawPath = (tail: Point, head: Point): string => {
   const length = Math.hypot(head.x - tail.x, head.y - tail.y) || 1;
   const x = (head.x - tail.x) / length;
@@ -63,6 +58,11 @@ const drawPath = (tail: Point, head: Point): string => {
   ].join('');
 };
 
+export type PictureSize = {
+  width: number;
+  height: number;
+};
+
 export type ArrowShape = {
   path: string;
   left: number;
@@ -75,11 +75,11 @@ export const getArrowShape = (
   const state = engine.store.get();
   const { startFrame, frameCount } = loopView.getWindow();
   const lane = getVoiceLane(state, size.height);
-  const toPoint = ({ seconds, cents }: NoteArrow['tail']): Point => ({
+  const toPoint = (end: NoteArrow['tail']): Point => ({
     x:
-      ((seconds * engine.opened.sampleRate - startFrame) / frameCount) *
+      ((end.seconds * engine.opened.sampleRate - startFrame) / frameCount) *
       size.width,
-    y: lane.top + getCentsY(state, cents, lane.height),
+    y: lane.top + getCentsY(state, end.cents, lane.height),
   });
   const tail = toPoint(arrow.tail);
   const head = toPoint(arrow.head);
@@ -94,8 +94,8 @@ export const isFar = (
   stretches: readonly VoiceStretch[],
 ): boolean =>
   stretches.some(
-    ({ start, end, closeness }) =>
-      closeness === 'far' &&
-      start < arrow.tail.seconds + colorReachSeconds &&
-      end > arrow.tail.seconds - colorReachSeconds,
+    (stretch) =>
+      stretch.closeness === 'far' &&
+      stretch.start < arrow.tail.seconds + colorReachSeconds &&
+      stretch.end > arrow.tail.seconds - colorReachSeconds,
   );
