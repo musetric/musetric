@@ -39,10 +39,6 @@ const groupSx = (theme: Theme) => ({
   scrollbarWidth: 'none',
   border: outline(theme),
   borderRadius: 2.5,
-  '&[data-crowded]': {
-    maskImage:
-      'linear-gradient(90deg, transparent, #000 14px calc(100% - 14px), transparent)',
-  },
   '& > :not(:last-child)': { borderRight: outline(theme) },
 });
 
@@ -118,10 +114,6 @@ const useShownInSight = (ref: RefObject<HTMLElement | null>, shown: string) => {
     if (!group) {
       return;
     }
-    group.toggleAttribute(
-      'data-crowded',
-      group.scrollWidth > group.clientWidth + 1,
-    );
     const one = group.querySelector<HTMLElement>('[data-shown]');
     if (one) {
       const from = one.getBoundingClientRect().left;

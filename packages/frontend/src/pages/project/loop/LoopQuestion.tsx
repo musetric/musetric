@@ -16,7 +16,7 @@ import { getChosenTry } from './loopTryName.js';
 const answerSx = { height: 40, borderRadius: 4, fontSize: 14 } as const;
 
 const getWhatThen = (t: TFunction, next: LoopNext | undefined): string => {
-  if (!next || next.kind === 'stay') {
+  if (!next) {
     return t('pages.project.loop.askThen');
   }
   if (next.kind === 'away') {

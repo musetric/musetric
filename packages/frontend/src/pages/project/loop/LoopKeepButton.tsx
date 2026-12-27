@@ -33,8 +33,6 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
   const number = useEngineStore((state) => getChosenTry(state)?.number);
   const recording = useEngineStore((state) => getActiveRecording(state)?.name);
 
-  const stays = useEngineStore((state) => state.placeWalk !== undefined);
-
   const { sampleRate } = engine.opened;
   const what =
     number === undefined || !range
@@ -45,9 +43,7 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
           from: formatLoopTime(range.fromFrame / sampleRate),
           to: formatLoopTime(range.toFrame / sampleRate),
         });
-  const then = stays
-    ? t('pages.project.loop.keepStays')
-    : t('pages.project.loop.keepCloses');
+  const then = t('pages.project.loop.keepCloses');
 
   return (
     <Box

@@ -12,7 +12,6 @@ const song = vi.hoisted(() => ({
   state: {},
   openLoop: vi.fn(),
   closeLoop: vi.fn(),
-  discardTries: vi.fn(),
   insertTry: vi.fn(async () => Promise.resolve(true)),
 }));
 vi.mock('../../../../engine/engine.js', () => ({
@@ -22,7 +21,6 @@ vi.mock('../../../../engine/engine.js', () => ({
     player: {
       openLoop: song.openLoop,
       closeLoop: song.closeLoop,
-      discardTries: song.discardTries,
       insertTry: song.insertTry,
       replayRange: vi.fn(async () => Promise.resolve()),
     },
@@ -44,32 +42,33 @@ beforeEach(() => {
   useProjectStore.getState().setLoopLeaving(undefined);
 });
 
-describe('the tries of a place, with the places on', () => {
+describe.each([
+  ['on', { ...sung, placeWalk: walk }],
+  ['off', sung],
+])('an answer about the tries, with the places %s', (_, state) => {
   beforeEach(() => {
-    song.state = { ...sung, placeWalk: walk };
+    song.state = state;
   });
 
-  it('leaves the loop open once a try is kept', async () => {
+  it('closes the loop once a try is applied', async () => {
     await keepChosenTry(1);
     expect(song.insertTry).toHaveBeenCalledWith(1, 'first');
-    expect(song.discardTries).toHaveBeenCalledOnce();
-    expect(song.closeLoop).not.toHaveBeenCalled();
+    expect(song.closeLoop).toHaveBeenCalledOnce();
     expect(useProjectStore.getState().loopLeaving).toBeUndefined();
   });
 
-  it('leaves the loop open once the original is kept', () => {
+  it('closes the loop once the original is applied', () => {
     dropTries();
-    expect(song.discardTries).toHaveBeenCalledOnce();
-    expect(song.closeLoop).not.toHaveBeenCalled();
+    expect(song.closeLoop).toHaveBeenCalledOnce();
   });
 
-  it('leaves the loop open when a try kept again after a failure is in', async () => {
+  it('closes the loop only once a try that failed is in', async () => {
     song.insertTry.mockResolvedValueOnce(false);
     await keepChosenTry(1);
     expect(useProjectStore.getState().loopLeaving?.phase).toBe('failed');
-    await keepChosenTry(1);
-    expect(song.discardTries).toHaveBeenCalledOnce();
     expect(song.closeLoop).not.toHaveBeenCalled();
+    await keepChosenTry(1);
+    expect(song.closeLoop).toHaveBeenCalledOnce();
   });
 
   it('closes the loop when its cross was pressed', async () => {
@@ -79,26 +78,11 @@ describe('the tries of a place, with the places on', () => {
     expect(song.closeLoop).toHaveBeenCalledOnce();
   });
 
-  it('goes to the next place only after an answer', () => {
+  it('goes to another loop only after an answer', () => {
     goToLoop(other, walk);
     expect(song.openLoop).not.toHaveBeenCalled();
     dropTries();
     expect(song.openLoop).toHaveBeenCalledWith(other, walk);
-  });
-});
-
-describe('the tries of a loop, with the places off', () => {
-  beforeEach(() => {
-    song.state = sung;
-  });
-
-  it('closes the loop once a try is kept', async () => {
-    await keepChosenTry(1);
-    expect(song.closeLoop).toHaveBeenCalledOnce();
-  });
-
-  it('closes the loop once the original is kept', () => {
-    dropTries();
-    expect(song.closeLoop).toHaveBeenCalledOnce();
+    expect(song.closeLoop).not.toHaveBeenCalled();
   });
 });
