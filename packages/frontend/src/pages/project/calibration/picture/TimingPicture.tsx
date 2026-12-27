@@ -112,7 +112,7 @@ export const TimingPicture: FC<TimingPictureProps> = (props) => {
     const unsubscribes = [
       subscribeResizeObserver(canvas, created.redraw),
       store.subscribe((state) => state.calibrationClickIndex, created.play),
-      store.subscribe((state) => state.clickRound?.beat, created.beat),
+      store.subscribe((state) => state.clickRound?.beganAtMs, created.sound),
       store.subscribe(
         (state) => state.calibrationHeard,
         (heard) => {

@@ -81,7 +81,7 @@ export type HeardClick = {
 };
 
 export type ClickRound = {
-  beat?: { index: number; atMs: number };
+  beganAtMs?: number;
 };
 
 export type SpectrogramViewMode = 'notes' | 'spectrum';

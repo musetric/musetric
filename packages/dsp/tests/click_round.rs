@@ -69,17 +69,14 @@ mod tests {
         }
     }
 
-    fn sound(round: &mut Round, from: usize, frames: usize) -> (Vec<f32>, Vec<usize>) {
+    fn sound(round: &mut Round, frames: usize) -> Vec<f32> {
         let mut sounded = Vec::new();
-        let mut beats = Vec::new();
         while sounded.len() < frames {
-            let frame = from + sounded.len();
             let mut output = [0.0; QUANTUM];
-            round.add(at(frame), &mut output);
+            round.add(at(sounded.len()), &mut output);
             sounded.extend_from_slice(&output);
-            beats.extend(round.beat(at(frame), QUANTUM).map(|_| frame));
         }
-        (sounded, beats)
+        sounded
     }
 
     fn mark(onset: f64) -> HeardClick {
@@ -99,20 +96,14 @@ mod tests {
             .expect("something sounds")
     }
 
-    fn find_marks(gap: f64, frames: usize, pull: impl Fn(usize) -> f64) -> Vec<usize> {
+    fn find_marks(gap: f64) -> Vec<usize> {
         let sounded = |heard: &HeardClick| -> Vec<f32> {
             let start = RoundStart {
                 heard: Some(heard),
                 gap,
                 lead: LEAD,
             };
-            let mut round = Round::new(at(RATE), &start);
-            let mut sounded = Vec::new();
-            while sounded.len() < frames {
-                round.lay(pull(sounded.len()));
-                sounded.extend(sound(&mut round, sounded.len(), QUANTUM).0);
-            }
-            sounded
+            sound(&mut Round::new(at(RATE), &start), 3 * RATE)
         };
         let silent = HeardClick {
             sound: vec![0.0],
@@ -128,31 +119,51 @@ mod tests {
     }
 
     #[test]
-    fn lays_what_was_heard_to_the_frame() {
+    fn lays_what_was_heard_once_and_to_the_frame() {
         for gap in [0, 7, 28_800] {
-            let first = LEAD_FRAMES + gap;
-            let marks = find_marks(at(gap), 3 * RATE, |_| at(gap));
-            assert_eq!(marks, [first, first + RATE, first + 2 * RATE]);
+            assert_eq!(find_marks(at(gap)), [LEAD_FRAMES + gap]);
         }
     }
 
     #[test]
     fn begins_later_when_what_was_heard_comes_before_the_click() {
-        let marks = find_marks(-9_000.0, 3 * RATE, |_| -9_000.0);
-        assert_eq!(marks, [1_000, 1_000 + RATE, 1_000 + 2 * RATE]);
+        assert_eq!(find_marks(-9_000.0), [1_000]);
+    }
+
+    fn find_end(gap: f64) -> usize {
+        let heard = mark(1_000.0);
+        let start = RoundStart {
+            heard: Some(&heard),
+            gap,
+            lead: LEAD,
+        };
+        let mut round = Round::new(at(RATE), &start);
+        let mut begun = 0;
+        for frame in (0..3 * RATE).step_by(QUANTUM) {
+            if round.span().is_over(at(frame)) {
+                assert_eq!(begun, 1);
+                return frame;
+            }
+            round.add(at(frame), &mut [0.0; QUANTUM]);
+            begun += usize::from(round.span().begins_in(at(frame), QUANTUM));
+        }
+        panic!("the round does not end");
     }
 
     #[test]
-    fn sounds_each_click_once_while_a_hand_pulls() {
-        let to_and_fro = |frame: usize| 6_000.0 + 20.0 * at((frame / QUANTUM) % 300);
-        assert_eq!(find_marks(6_000.0, 5 * RATE, to_and_fro).len(), 5);
-        let start = RoundStart {
-            heard: None,
-            gap: 0.0,
-            lead: LEAD,
-        };
-        let (_, beats) = sound(&mut Round::new(at(RATE), &start), 0, 3 * RATE);
-        assert_eq!(beats.len(), 3);
+    fn is_over_when_both_clicks_have_sounded() {
+        let click = short_click(at(RATE)).len();
+        for (gap, sounded) in [
+            (28_800.0, LEAD_FRAMES + 28_800 + 1_000),
+            (0.0, LEAD_FRAMES + click.max(1_000)),
+            (-9_000.0, 10_000 + click),
+        ] {
+            let over = find_end(gap);
+            assert!(
+                (sounded..sounded + QUANTUM).contains(&over),
+                "{gap}: {over}"
+            );
+        }
     }
 
     #[test]
@@ -163,7 +174,7 @@ mod tests {
                 gap,
                 lead: LEAD,
             };
-            let (sounded, _) = sound(&mut Round::new(at(RATE), &start), 0, RATE);
+            let sounded = sound(&mut Round::new(at(RATE), &start), RATE);
             sounded
                 .iter()
                 .map(|sample| f64::from(*sample).powi(2))

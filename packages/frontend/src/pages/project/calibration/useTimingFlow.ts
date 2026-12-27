@@ -3,7 +3,7 @@ import {
   getHeardLatencyFrameCount,
   getOutputLatencyFrameCount,
 } from '@musetric/engine';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { routes } from '../../../app/router/routes.js';
 import { engine } from '../../../engine/engine.js';
@@ -101,6 +101,8 @@ export type TimingFlow = {
   sound: FrameAction;
   wayOn: FrameAction;
   play: () => void;
+  held: boolean;
+  hold: (held: boolean) => void;
   turn: (valueMs: number) => void;
   arrive: () => void;
 };
@@ -115,12 +117,13 @@ export const useTimingFlow = (
   const leaving = useCalibrationLeaving('timing', prompt);
   const calibrating = useEngineStore((state) => state.calibrating);
   const calibrationError = useEngineStore((state) => state.calibrationError);
-  const sounding = useEngineStore((state) => state.clickRound !== undefined);
   const delay = useTimingDelay();
   const [asked, setAsked] = useState(false);
   const [measured, setMeasured] = useState(false);
   const [arriving, setArriving] = useState(false);
   const [hand, setHand] = useState(false);
+  const [held, setHeld] = useState(false);
+  const heldFromRef = useRef<number>(undefined);
   const [turns] = useState(createTurns);
   const running = calibrating || asked;
   const laid = !running && delay.heard !== undefined;
@@ -245,23 +248,28 @@ export const useTimingFlow = (
     hand,
     arriving: arriving && laid && delay.heard?.sure === true,
     sungTake: shownTake?.state,
-    playing: running || sounding,
+    playing: running,
+    held,
     ...getActions(),
     play: () => {
       if (running) {
         stop();
-      } else if (sounding) {
-        engine.calibration.stopClicks();
       } else {
+        engine.calibration.playClicks(playLeadSeconds);
+      }
+    },
+    hold: (next) => {
+      setHeld(next);
+      const frameCount = getOutputLatencyFrameCount(engine.store.get());
+      if (next) {
+        heldFromRef.current = frameCount;
+      } else if (heldFromRef.current !== frameCount) {
         engine.calibration.playClicks(playLeadSeconds);
       }
     },
     turn: (valueMs) => {
       setHand(true);
       engine.calibration.setOutputLatencyMs(valueMs);
-      if (engine.store.get().clickRound === undefined) {
-        engine.calibration.playClicks(playLeadSeconds);
-      }
     },
     arrive: () => {
       setArriving(false);

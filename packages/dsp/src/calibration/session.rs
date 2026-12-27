@@ -33,9 +33,8 @@ pub enum Notice {
     Failed {
         reason: &'static str,
     },
-    Beat {
-        index: usize,
-    },
+    RoundBegan,
+    RoundOver,
 }
 
 fn done(

@@ -7,7 +7,7 @@ pub const CLICK_COUNT: usize = 5;
 pub const CLICK_FREQUENCY: f64 = 1800.0;
 
 const CLICK_DELAY_SECONDS: f64 = 0.25;
-pub(super) const CLICK_INTERVAL_SECONDS: f64 = 1.0;
+const CLICK_INTERVAL_SECONDS: f64 = 1.0;
 const CLICK_TAIL_SECONDS: f64 = 1.1;
 const CLICK_DURATION_SECONDS: f64 = 0.08;
 

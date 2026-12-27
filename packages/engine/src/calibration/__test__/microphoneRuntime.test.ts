@@ -62,7 +62,8 @@ const measure = async (
     done: (message) => {
       result.done = message;
     },
-    beat: () => undefined,
+    roundBegan: () => undefined,
+    roundOver: () => undefined,
     failed: (message) => {
       result.failed = message.message;
     },

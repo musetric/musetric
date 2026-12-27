@@ -104,19 +104,12 @@ const goOn = (next: LoopNext | undefined) => {
     openLoopAt(next.range, next.walk);
   } else {
     engine.player.discardTries();
-    if (next.kind !== 'stay') {
-      next.go();
-    }
+    next.go();
   }
 };
 
-const getNext = (): LoopNext | undefined => {
-  const { loopLeaving } = useProjectStore.getState();
-  if (loopLeaving) {
-    return loopLeaving.next;
-  }
-  return engine.store.get().placeWalk ? { kind: 'stay' } : undefined;
-};
+const getNext = (): LoopNext | undefined =>
+  useProjectStore.getState().loopLeaving?.next;
 
 export const dropTries = () => {
   const next = getNext();

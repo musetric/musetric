@@ -19,14 +19,7 @@ export const SoundsPicture: FC<SoundsPictureProps> = (props) => {
   const { sounds, children } = props;
 
   return (
-    <Stack
-      sx={{
-        height: '100%',
-        borderRadius: 2,
-        overflow: 'hidden',
-        bgcolor: 'common.black',
-      }}
-    >
+    <Stack sx={{ height: '100%' }}>
       {sounds && (
         <Stack
           direction='row'

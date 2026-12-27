@@ -107,9 +107,8 @@ fn push_notice(words: &mut Vec<f64>, notice: &Notice) {
             guess,
         } => push_done(words, verdicts, outcome, *guess),
         Notice::Failed { .. } => words.push(event_kind(CalibrationEventKind::Failed)),
-        Notice::Beat { index } => {
-            words.extend_from_slice(&[event_kind(CalibrationEventKind::Beat), to_f64(*index)]);
-        }
+        Notice::RoundBegan => words.push(event_kind(CalibrationEventKind::RoundBegan)),
+        Notice::RoundOver => words.push(event_kind(CalibrationEventKind::RoundOver)),
     }
 }
 
@@ -175,15 +174,6 @@ pub fn start_calibration_round(handle: usize, gap: f64, lead: f64, sounds_heard:
     });
 }
 
-#[wasm_bindgen(js_name = layCalibrationRound)]
-pub fn lay_calibration_round(handle: usize, gap: f64) {
-    with_calibration(handle, |calibration| {
-        if let Some(Sounds::Round(round)) = &mut calibration.sounds {
-            round.lay(gap);
-        }
-    });
-}
-
 #[wasm_bindgen(js_name = calibrationInput)]
 #[must_use]
 pub fn calibration_input(handle: usize, frames: usize) -> usize {
@@ -224,8 +214,12 @@ pub fn process_calibration(handle: usize, frame: f64, has_input: bool) {
             Some(Sounds::Round(round)) => {
                 output.fill(0.0);
                 round.add(frame, output);
-                if let Some(index) = round.beat(frame, output.len()) {
-                    push_notice(words, &Notice::Beat { index });
+                let span = round.span();
+                if span.begins_in(frame, output.len()) {
+                    push_notice(words, &Notice::RoundBegan);
+                }
+                if span.is_over(frame) {
+                    push_notice(words, &Notice::RoundOver);
                 }
             }
             None => {}

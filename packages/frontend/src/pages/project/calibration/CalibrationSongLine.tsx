@@ -1,11 +1,10 @@
-import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
-import StopRoundedIcon from '@mui/icons-material/StopRounded';
-import { Box, IconButton, Stack } from '@mui/material';
+import { Box, Stack } from '@mui/material';
 import { createPointerDrag } from '@musetric/interaction';
 import { type FC, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { followSeconds } from '../count/followSeconds.js';
+import { PlayStopButton } from './PlayStopButton.js';
 
 const leastWidth = 8;
 
@@ -53,18 +52,6 @@ export const CalibrationSongLine: FC<CalibrationSongLineProps> = (props) => {
 
   return (
     <Stack direction='row' sx={{ height: 44, alignItems: 'center', gap: 3 }}>
-      <IconButton
-        size='small'
-        aria-label={
-          playing
-            ? t('pages.project.player.controls.stop')
-            : t('pages.project.player.controls.play')
-        }
-        onClick={onPlay}
-        sx={{ bgcolor: 'action.selected' }}
-      >
-        {playing ? <StopRoundedIcon /> : <PlayArrowRoundedIcon />}
-      </IconButton>
       <Box
         ref={ref}
         role='group'
@@ -111,6 +98,7 @@ export const CalibrationSongLine: FC<CalibrationSongLineProps> = (props) => {
           }}
         />
       </Box>
+      <PlayStopButton playing={playing} onPress={onPlay} />
     </Stack>
   );
 };
