@@ -21,9 +21,7 @@ import { type MonitorReverb } from './monitoring/reverb.js';
 import { type MonitoringState } from './monitoring/voiceState.js';
 import { type PitchGlide } from './pitchAxis/axis.cross.js';
 import { type PitchOpening } from './pitchAxis/opening.cross.js';
-import { type JudgedVoice } from './places/judgeVoice.cross.js';
-import { type Place } from './places/place.js';
-import { type PlaceWalk } from './places/placeWalk.js';
+import { type PlacesState } from './places/placeWalk.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
 import { type SpectrogramStatus } from './spectrogram/protocol.cross.js';
@@ -158,7 +156,7 @@ export type SongAside = {
   frameIndex: number;
 };
 
-export type EngineState = {
+export type EngineState = PlacesState & {
   statuses: EngineStatuses;
   realtimeDown: boolean;
   realtimeNotice?: RealtimeNotice;
@@ -192,11 +190,6 @@ export type EngineState = {
   sungTake?: SungTake;
   takeShift?: TakeShift;
   recordings: api.recording.Item[];
-  places?: Place[];
-  placesSought: boolean;
-  placesJudgedSeconds: number;
-  placeWalk?: PlaceWalk;
-  judgedVoice?: JudgedVoice;
   transposeSemitones: number;
   voiceOctave: VoiceOctave;
   octaveHint?: OctaveHint;

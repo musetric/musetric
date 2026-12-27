@@ -1,6 +1,7 @@
 import { defaultSampleRate } from '@musetric/utils';
 import { type EngineRange } from '../protocol.cross.js';
 import { getCommonSeconds, type SongSpan } from './coverage.es.js';
+import { type JudgedVoice } from './judgeVoice.cross.js';
 import { type Place } from './place.js';
 
 const leastJudgedSeconds = 8;
@@ -16,8 +17,10 @@ export type PlaceWalk = {
 
 export type PlacesState = {
   places?: Place[];
+  placesSought: boolean;
   placesJudgedSeconds: number;
   placeWalk?: PlaceWalk;
+  judgedVoice?: JudgedVoice;
 };
 
 export const isNothingToSingAgain = (
@@ -54,7 +57,7 @@ const goOn = (
 };
 
 export const stepPlaces = (
-  state: PlacesState,
+  state: Pick<PlacesState, 'places' | 'placeWalk'>,
   step: 1 | -1,
 ): PlaceWalk | undefined => {
   const { places = [], placeWalk } = state;
