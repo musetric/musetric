@@ -22,7 +22,7 @@ export const getSungStretch = (
   ),
 });
 
-const takePagesWithin = (
+export const takePagesWithin = (
   sources: readonly TakeSource[],
   within: SongStretch,
 ) => {

@@ -1,3 +1,4 @@
+import { type WaveformSpan } from '@musetric/audio/es';
 import { type WaveformPart } from '@musetric/audio/waveform';
 import { type WaveformTryPatch } from './protocol.cross.js';
 
@@ -6,12 +7,17 @@ type SungWave = Omit<WaveformTryPatch, 'firstPoint'> & {
   inserted: boolean;
 };
 
+export type WaveformTryPart = WaveformPart & {
+  tryId: string;
+  place: WaveformSpan;
+};
+
 export type WaveformTry = {
   draw: (patch: WaveformTryPatch) => void;
   hide: (tryId: string) => void;
   markInserted: (tryId: string) => void;
   forgetInserted: () => void;
-  read: () => WaveformPart | undefined;
+  read: () => WaveformTryPart | undefined;
 };
 
 export const createTryWave = (): WaveformTry => {
@@ -55,6 +61,7 @@ export const createTryWave = (): WaveformTry => {
     },
     read: () =>
       sung && {
+        tryId: sung.tryId,
         wavePeaks: sung.peaks.subarray(0, sung.pointCount * 2),
         place: {
           from: sung.start,

@@ -21,7 +21,7 @@ import {
   type waveformChannel,
   type WaveformOutboundMethods,
 } from './protocol.cross.js';
-import { createTryWave } from './tryWave.worker.js';
+import { createTryWave } from './tryWave.cross.js';
 
 export type CreateWaveformRuntimeOptions = {
   port: ReturnType<typeof waveformChannel.inbound<MessagePortLike>>;

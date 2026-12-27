@@ -5,10 +5,9 @@ export type SpectrogramTakeReadOptions = {
   key: string;
   indices: number[];
   requestId?: number;
-  source: Pick<TakeSource, 'read'>;
   signal: AbortSignal;
   isCurrentProject: () => boolean;
-  isCurrentSource: () => boolean;
+  findSource: () => Pick<TakeSource, 'read'> | undefined;
   put: (page: SpectrogramPage) => void;
   failed: (page: { key: string; index: number; requestId: number }) => void;
 };
@@ -16,7 +15,8 @@ export type SpectrogramTakeReadOptions = {
 export const readSpectrogramTakePages = (
   options: SpectrogramTakeReadOptions,
 ): void => {
-  const { key, indices, requestId, source, signal } = options;
+  const { key, indices, requestId, signal, findSource } = options;
+  const source = findSource();
   const fail = (index: number) => {
     if (
       !signal.aborted &&
@@ -26,12 +26,16 @@ export const readSpectrogramTakePages = (
       options.failed({ key, index, requestId });
     }
   };
+  if (!source) {
+    indices.forEach(fail);
+    return;
+  }
   for (const index of indices) {
     source
       .read(index, signal)
       .then((page) => {
         if (signal.aborted || !options.isCurrentProject()) return;
-        if (!options.isCurrentSource()) {
+        if (findSource() !== source) {
           fail(index);
           return;
         }

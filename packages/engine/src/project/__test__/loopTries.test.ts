@@ -180,19 +180,19 @@ describe('a try of a loop that the host sings into its own memory', () => {
       0,
       Array.from({ length: 512 }, () => 0.25),
     );
-    sing('first', 512, [-0.5]);
+    sing('first', 512, [...Array.from({ length: 112 }, () => 0.25), -0.5]);
     expect(waves).toMatchObject([
       {
         tryId: 'first',
-        startFrame: 200,
+        startFrame: 0,
         firstPoint: 0,
         peaks: Float32Array.of(0.5, 0.5),
       },
       {
         tryId: 'first',
-        startFrame: 200,
-        firstPoint: 1,
-        peaks: Float32Array.of(-1, -1),
+        startFrame: 0,
+        firstPoint: 0,
+        peaks: Float32Array.of(0.5, 0.5, -1, -1),
       },
     ]);
 
@@ -205,5 +205,7 @@ describe('a try of a loop that the host sings into its own memory', () => {
       firstPoint: 0,
       peaks: Float32Array.of(0.5, 0.5, -1, -1),
     });
+    tries.change('first', { movedFrames: 312 });
+    expect(waves.at(-1)).toMatchObject({ startFrame: 512 });
   });
 });

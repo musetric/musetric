@@ -147,6 +147,13 @@ its worker or worklet.
   choose the output, open a duplex stream or record; of the native
   engines only the one on Windows chooses the output. The frontend asks
   these, never the platform, and reads no object of the browser.
+- **The wave of the voice**: `engine.project.voiceWave` gives by `read` the
+  loudest sample of the voice one hears in every 512 frames of the song, with
+  the gain it is heard at: the recording with the chosen try in it, and while a
+  try is sung that try alone. `subscribe` tells when it changes, up to a hundred
+  times a second while one sings; the array is filled anew and not replaced. The
+  recording is read once somebody has subscribed, so `read` gives nothing until
+  then. It needs no canvas.
 - **The voice in the headphones**: `engine.monitoring` plays the user's own voice at
   its volume in the mix, `setPercent`, with the kind and percent of its reverb,
   `setReverb`, which `musetric.monitoring.reverb` keeps. `toggleReverb` mutes the
