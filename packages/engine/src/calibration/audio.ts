@@ -7,12 +7,12 @@ import {
 
 export type CalibrationHandlers = Omit<
   RecordingLatencyCalibrationInboundMethods,
-  'ready' | 'beat'
+  'ready' | 'roundBegan' | 'roundOver'
 >;
 
 export type ClickRoundHandlers = Pick<
   RecordingLatencyCalibrationInboundMethods,
-  'beat' | 'failed'
+  'roundBegan' | 'roundOver' | 'failed'
 >;
 
 export type CalibrationStart = {
@@ -27,7 +27,6 @@ export type RunningCalibration = {
 };
 
 export type RunningClickRound = {
-  lay: (gapFrameCount: number) => void;
   release: () => void;
 };
 

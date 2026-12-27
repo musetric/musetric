@@ -9,14 +9,12 @@ import {
   calibrationSeconds,
   closeCalibration,
   type InitOutput,
-  layCalibrationRound,
   openCalibration,
   processCalibration,
   startCalibration,
   startCalibrationRound,
 } from '@musetric/dsp/capture';
 import {
-  type ClickRoundGap,
   type ClickRoundStart,
   type microphoneCalibrationChannel,
   type RecordingLatencyCalibrationClickVerdict,
@@ -82,7 +80,6 @@ type ReadOutcome = {
 export type MicrophoneCalibrationRuntime = {
   handleStart: (message: RecordingLatencyCalibrationStart, now: number) => void;
   startRound: (message: ClickRoundStart) => void;
-  layRound: (message: ClickRoundGap) => void;
   process: (
     inputs: (Float32Array[] | undefined)[],
     outputs: Float32Array[][],
@@ -187,10 +184,16 @@ export const createMicrophoneCalibrationRuntime = (
     release();
     return at + 1;
   };
-  readers[CalibrationEventKind.Beat] = (words, at) => {
-    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once a second, when a click of the round begins
-    port.methods.beat({ index: words[at + 1] });
-    return at + 2;
+  readers[CalibrationEventKind.RoundBegan] = (_words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the two clicks begin
+    port.methods.roundBegan();
+    return at + 1;
+  };
+  readers[CalibrationEventKind.RoundOver] = (_words, at) => {
+    // eslint-disable-next-line musetric/no-audio-thread-allocations -- once, when the two clicks have sounded
+    port.methods.roundOver();
+    release();
+    return at + 1;
   };
 
   const post = () => {
@@ -225,11 +228,6 @@ export const createMicrophoneCalibrationRuntime = (
       const { gapFrameCount, leadFrameCount, heard } = message;
       started = true;
       startCalibrationRound(handle, gapFrameCount, leadFrameCount, heard);
-    },
-    layRound: (message) => {
-      if (!released) {
-        layCalibrationRound(handle, message.gapFrameCount);
-      }
     },
     process: (inputs, outputs, currentFrame) => {
       for (let channel = 0; channel < outputs[0].length; channel += 1) {

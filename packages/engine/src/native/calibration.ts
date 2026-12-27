@@ -60,8 +60,10 @@ export const createNativeCalibration = (
         return;
       }
       const { notice } = event;
-      if (notice.kind === 'beat') {
-        handlers.beat(notice);
+      if (notice.kind === 'roundBegan') {
+        handlers.roundBegan();
+      } else if (notice.kind === 'roundOver') {
+        handlers.roundOver();
       } else if (notice.kind === 'failed') {
         handlers.failed({ message: notice.reason });
       }
@@ -80,11 +82,6 @@ export const createNativeCalibration = (
       release();
       throw error;
     }
-    return {
-      lay: (gap) => {
-        bridge.layClickRound(gap).catch(report('lay the heard click'));
-      },
-      release,
-    };
+    return { release };
   },
 });

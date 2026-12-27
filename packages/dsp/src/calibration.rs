@@ -11,7 +11,7 @@ pub use analysis::{Outcome, Peak, Verdict, median, outcome, verdict, verdicts};
 pub use clicks::Clicks;
 pub use detector::{Detector, Event};
 pub use heard::HeardClick;
-pub use round::{Beats, Round, RoundStart};
+pub use round::{Round, RoundSpan, RoundStart};
 pub use schedule::{
     CLICK_COUNT, CLICK_FREQUENCY, Schedule, click, longest_window, schedule, seconds, short_click,
 };

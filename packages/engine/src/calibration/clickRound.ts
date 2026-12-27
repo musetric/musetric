@@ -37,8 +37,10 @@ export const createClickRound = (
   const readGap = (state: EngineStoreState) =>
     state.heardClick?.gapFrameCount ?? 0;
 
-  store.subscribe(readGap, (gapFrameCount) => {
-    own?.running?.lay(gapFrameCount);
+  store.subscribe(readGap, () => {
+    if (own) {
+      stop();
+    }
   });
   store.subscribe(isPlaying, (playing) => {
     if (playing && own) {
@@ -52,7 +54,7 @@ export const createClickRound = (
       const round: OwnRound = {};
       const isOwn = () => own === round;
       const fail = (error: unknown) => {
-        console.error('The clicks do not go round', error);
+        console.error('The two clicks do not sound', error);
         if (isOwn()) {
           stop();
         }
@@ -68,21 +70,23 @@ export const createClickRound = (
           return;
         }
         const state = store.get();
-        const gapFrameCount = readGap(state);
         const running = await audio.startRound(
           {
-            gapFrameCount,
+            gapFrameCount: readGap(state),
             leadFrameCount: Math.round(leadSeconds * sampleRate),
             heard: state.heardClick?.recorded ?? false,
           },
           {
-            beat: (beat) => {
+            roundBegan: () => {
               if (isOwn()) {
                 store.update((draft) => {
-                  draft.clickRound = {
-                    beat: { index: beat.index, atMs: performance.now() },
-                  };
+                  draft.clickRound = { beganAtMs: performance.now() };
                 });
+              }
+            },
+            roundOver: () => {
+              if (isOwn()) {
+                stop();
               }
             },
             failed: fail,
@@ -93,9 +97,6 @@ export const createClickRound = (
           return;
         }
         round.running = running;
-        if (readGap(store.get()) !== gapFrameCount) {
-          running.lay(readGap(store.get()));
-        }
       } catch (error) {
         fail(error);
       }

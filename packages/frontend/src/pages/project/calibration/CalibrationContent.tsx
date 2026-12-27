@@ -1,5 +1,5 @@
 import { Box } from '@mui/material';
-import { type FC, useState } from 'react';
+import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type CalibrationPrompt } from '../store.js';
@@ -30,6 +30,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const { t } = useTranslation();
   const flow = useTimingFlow(prompt, onClose);
   const { scene, delay, arriving, playing, sound, wayOn } = flow;
+  const { held, hold } = flow;
   const setup = useCalibrationSetup();
   const { place, spot } = setup;
   const replaced = useReplacedDevice(scene, setup.outputLabel);
@@ -37,7 +38,6 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const heard = useEngineStore((state) =>
     state.calibrationHeard.some((frames) => frames !== undefined),
   );
-  const [held, setHeld] = useState(false);
   const { aroundRef, numberRef, flyingRef, flies, fly } = useNumberFlight(
     flow.arrive,
   );
@@ -59,7 +59,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
             good={handle.met}
             glideMs={arriving ? numberGlideMs : 0}
             onTurn={onTurn}
-            onHold={setHeld}
+            onHold={hold}
           />
         }
         picture={
@@ -72,7 +72,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
             pull={
               onTurn && { scale: handle.scale, value: delay.valueMs, onTurn }
             }
-            onHold={setHeld}
+            onHold={hold}
             onFlight={fly}
             waits={scene === 'ask' || (scene === 'run' && !heard)}
             figure={

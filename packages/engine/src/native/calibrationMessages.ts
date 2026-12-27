@@ -46,7 +46,8 @@ export const calibrationSchema = z.object({
       guessFrameCount: z.number().optional(),
       roundTripFrameCount: z.number().optional(),
     }),
-    z.object({ kind: z.literal('beat'), index: z.number() }),
+    z.object({ kind: z.literal('roundBegan') }),
+    z.object({ kind: z.literal('roundOver') }),
     z.object({ kind: z.literal('failed'), reason: z.string() }),
   ]),
 });
