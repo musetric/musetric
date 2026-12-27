@@ -374,6 +374,14 @@ impl Native {
         Ok(Plan::KNOWN)
     }
 
+    pub fn start_round(&self, gap: f64, lead: f64, heard: bool) -> Result<(), String> {
+        self.order_listening(ListenOrder::Round { gap, lead, heard })
+    }
+
+    pub fn lay_round(&self, gap: f64) -> Result<(), String> {
+        self.order_listening(ListenOrder::LayRound { gap })
+    }
+
     pub fn stop_calibration(&self) -> Result<(), String> {
         self.order_listening(ListenOrder::Stop)
     }

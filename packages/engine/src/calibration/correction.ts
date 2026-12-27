@@ -11,6 +11,7 @@ import {
   getInputLatencyFrameCount,
   getOutputLatencyFrameCount,
   getRecordingLatencyFrameCount,
+  type HeardClick,
 } from '../state.js';
 import { createDelayDoubt } from './delayDoubt.js';
 import { recheckDelay } from './delayWatch.js';
@@ -24,6 +25,17 @@ import {
 import { settleUnheardDelay } from './unheardDelay.js';
 
 const routeToleranceSeconds = 0.03;
+
+const readHeardClick = (
+  stored: StoredLatency | undefined,
+): HeardClick | undefined => {
+  const gapFrameCount =
+    stored?.heardGapFrameCount ??
+    (stored?.source === 'calibrated' ? 0 : undefined);
+  return gapFrameCount === undefined
+    ? undefined
+    : { gapFrameCount, sure: true, recorded: false };
+};
 
 const clearCorrection = (state: EngineStoreState) => {
   state.latencyCorrectionFrameCount = 0;
@@ -93,6 +105,7 @@ const restoreLatencyState = (
   const stored = findStored(latencyStore, devicePairKey, store.get(), basis);
   const kept = latencyStore.findLatest(devicePairKey) !== undefined;
   store.update((state) => {
+    const samePair = state.latencyDevicePairKey === devicePairKey;
     state.latencyDevicePairKey = devicePairKey;
     state.latencyUnheard =
       !stored && kept && (shownNow || state.latencyUnheard);
@@ -105,6 +118,9 @@ const restoreLatencyState = (
       state.latencyConfirmed = stored.confirmed ?? false;
     } else {
       clearCorrection(state);
+    }
+    if (!samePair || state.heardClick?.sure !== false) {
+      state.heardClick = readHeardClick(stored);
     }
   });
 };
@@ -121,6 +137,7 @@ export type LatencyCorrection = {
     roundTripFrameCount?: number,
   ) => void;
   saveOutputLatency: (outputLatencyFrameCount: number) => void;
+  hearUnsurely: (latencyFrameCount: number) => void;
   forget: () => void;
   recheck: () => Promise<void>;
 };
@@ -192,6 +209,7 @@ export const createLatencyCorrection = (
       | 'outputCorrectionFrameCount'
       | 'source'
       | 'confirmed'
+      | 'heardGapFrameCount'
     >,
   ) => {
     doubt.end();
@@ -213,6 +231,12 @@ export const createLatencyCorrection = (
         ...(state.outputProcessed ? { processed: true } : {}),
       });
     }
+  };
+
+  const hear = (heardClick: HeardClick | undefined) => {
+    store.update((state) => {
+      state.heardClick = heardClick;
+    });
   };
 
   store.subscribe(
@@ -273,8 +297,18 @@ export const createLatencyCorrection = (
         state.sungTake = undefined;
         state.takeShift = undefined;
         state.heardTake = undefined;
+        state.heardClick = undefined;
       });
       letGo();
+    },
+    hearUnsurely: (latencyFrameCount) => {
+      hear({
+        gapFrameCount:
+          Math.round(latencyFrameCount) -
+          getRecordingLatencyFrameCount(store.get()),
+        sure: false,
+        recorded: true,
+      });
     },
     recheck: async () => {
       const { latencySource, latencyDevicePairKey } = store.get();
@@ -313,19 +347,27 @@ export const createLatencyCorrection = (
               confirmed,
             },
       );
+      hear({ gapFrameCount: 0, sure: true, recorded: true });
     },
     saveOutputLatency: (outputLatencyFrameCount) => {
       const state = store.get();
-      const unsplitFrameCount = state.latencyCorrectionFrameCount;
-      const movedFrameCount =
-        outputLatencyFrameCount - getOutputLatencyFrameCount(state);
+      const { heardClick } = state;
+      const laid = heardClick && {
+        ...heardClick,
+        gapFrameCount:
+          heardClick.gapFrameCount -
+          outputLatencyFrameCount +
+          getOutputLatencyFrameCount(state),
+      };
+      const heardGapFrameCount = laid?.sure ? laid.gapFrameCount : undefined;
       save({
-        latencyCorrectionFrameCount:
-          unsplitFrameCount === 0 ? 0 : unsplitFrameCount - movedFrameCount,
+        latencyCorrectionFrameCount: state.latencyCorrectionFrameCount,
         outputCorrectionFrameCount:
           outputLatencyFrameCount - state.outputLatencyFrameCount,
-        source: 'manual',
+        source: heardGapFrameCount === 0 ? 'calibrated' : 'manual',
+        heardGapFrameCount,
       });
+      hear(laid);
     },
   };
 };

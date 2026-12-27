@@ -29,13 +29,11 @@ import {
 } from './protocol.cross.js';
 import { createRealtimeLoss } from './realtimeLoss.js';
 import { createRecordingWaves, type RecordingWaves } from './recordingWaves.js';
-import { createTakeByEar, type TakeByEar } from './takeByEar.js';
 import { type ChangeTake, createAskedTakeChanges } from './takeChanges.js';
 
 type Unmount = () => void;
 
-export type EngineProject = TakeByEar &
-  LeadLevel &
+export type EngineProject = LeadLevel &
   LoopTries & {
     port: ReturnType<typeof engineProjectChannel.outbound<Worker>>;
     subscribeRecordingWave: RecordingWaves['subscribe'];
@@ -109,7 +107,6 @@ export const createEngineProject = (
   const takeFinishes = new Map<string, ControlledPromise<void>>();
   let streamingTakeId: string | undefined = undefined;
   const takeChanges = createAskedTakeChanges(port);
-  const takeByEar = createTakeByEar(port);
   const leadLevel = createLeadLevel(port);
   const runtimeSampleRate = options.sampleRate;
   const realtimeLoss = createRealtimeLoss({
@@ -227,12 +224,10 @@ export const createEngineProject = (
     takeSung: heardTakes.hearSinging,
     takeHeard: heardTakes.hear,
     takeChanged: takeChanges.answer,
-    takePieceRead: takeByEar.receive,
     leadLevelRead: leadLevel.receive,
   });
 
   return {
-    ...takeByEar.methods,
     ...leadLevel.methods,
     ...loopTries.methods,
     port,

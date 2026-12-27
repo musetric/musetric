@@ -2,8 +2,10 @@ import MicIcon from '@mui/icons-material/Mic';
 import StopRoundedIcon from '@mui/icons-material/StopRounded';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { type CalibrationAction } from '../calibration/CalibrationFrame.js';
-import { type FrameAction } from '../calibration/HandleFrame.js';
+import {
+  type CalibrationAction,
+  type FrameAction,
+} from '../calibration/HandleFrame.js';
 
 export type SingingWindow = {
   running: boolean;

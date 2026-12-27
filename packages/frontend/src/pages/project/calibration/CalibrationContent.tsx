@@ -1,29 +1,24 @@
-import BluetoothIcon from '@mui/icons-material/Bluetooth';
-import HeadphonesIcon from '@mui/icons-material/Headphones';
-import SpeakerIcon from '@mui/icons-material/Speaker';
-import VolumeUpIcon from '@mui/icons-material/VolumeUp';
-import { type AudioOutputSourceKind } from '@musetric/audio/recording';
-import { type FC, type ReactNode } from 'react';
+import { Box } from '@mui/material';
+import { type FC, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type CalibrationPrompt } from '../store.js';
 import { CalibrationFigure } from './CalibrationFigure.js';
-import {
-  type CalibrationAction,
-  CalibrationFrame,
-} from './CalibrationFrame.js';
-import { TimingMiddle } from './TimingMiddle.js';
-import { useCalibrationFlow } from './useCalibrationFlow.js';
-import { useCalibrationMessage } from './useCalibrationMessage.js';
+import { describeFigure } from './calibrationPlace.js';
+import { HandleFrame } from './HandleFrame.js';
+import { HandleNumber } from './HandleNumber.js';
+import { HandleSentence } from './HandleSentence.js';
+import { TimingPicture } from './picture/TimingPicture.js';
+import { numberGlideMs } from './picture/timingPlayer.js';
+import { ScaleHandle } from './ScaleHandle.js';
+import { getTimingHandle } from './timingHandle.js';
+import { TimingSound } from './TimingSound.js';
+import { describeTiming } from './timingWords.js';
 import { useCalibrationSetup } from './useCalibrationSetup.js';
-import { useLastTake } from './useLastTake.js';
-import { useNumberByHand } from './useNumberByHand.js';
-import { useSungTakeMessages } from './useSungTakeMessages.js';
-
-const outputIcons: Record<AudioOutputSourceKind, ReactNode> = {
-  bluetooth: <BluetoothIcon fontSize='small' />,
-  wiredHeadset: <HeadphonesIcon fontSize='small' />,
-  builtIn: <SpeakerIcon fontSize='small' />,
-  unknown: <VolumeUpIcon fontSize='small' />,
-};
+import { useNumberFlight } from './useNumberFlight.js';
+import { useOutputVolume } from './useOutputVolume.js';
+import { useReplacedDevice } from './useReplacedDevice.js';
+import { useTimingFlow } from './useTimingFlow.js';
 
 export type CalibrationContentProps = {
   prompt: CalibrationPrompt;
@@ -32,57 +27,93 @@ export type CalibrationContentProps = {
 
 export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const { prompt, onClose } = props;
-  const { phase, sungTake, primary, secondary, again } = useCalibrationFlow(
-    prompt,
-    onClose,
+  const { t } = useTranslation();
+  const flow = useTimingFlow(prompt, onClose);
+  const { scene, delay, arriving, playing, sound, wayOn } = flow;
+  const setup = useCalibrationSetup();
+  const { place, spot } = setup;
+  const replaced = useReplacedDevice(scene, setup.outputLabel);
+  const volume = useOutputVolume();
+  const heard = useEngineStore((state) =>
+    state.calibrationHeard.some((frames) => frames !== undefined),
   );
-  const { kind, place, spot, texts, outputLabel } = useCalibrationSetup();
-  const headphones = place === 'headphones';
-  const number = useNumberByHand();
-  const lastTake = useLastTake(phase === 'byHand');
-  const usual = useCalibrationMessage({
-    phase,
-    texts,
-    headphones,
-    valueMs: number.value,
-    lastTake,
-  });
-  const takeMessages = useSungTakeMessages(headphones);
-  const afterListening = (action: CalibrationAction): CalibrationAction => {
-    const { label, onClick } = action;
-    return {
-      label,
-      onClick:
-        onClick && lastTake
-          ? () => {
-              void lastTake.stop().then(onClick);
-            }
-          : onClick,
-    };
-  };
+  const [held, setHeld] = useState(false);
+  const { aroundRef, numberRef, flyingRef, flies, fly } = useNumberFlight(
+    flow.arrive,
+  );
+  const handle = getTimingHandle(t, flow, flies);
+  const unit = t('pages.project.calibration.unit');
+  const onTurn = scene === 'laid' ? flow.turn : undefined;
 
   return (
-    <CalibrationFrame
-      device={{ icon: outputIcons[kind], name: outputLabel }}
-      middle={
-        <TimingMiddle
-          phase={phase}
-          figure={
-            <CalibrationFigure
-              spot={spot}
-              place={place}
-              animated
-              label={texts.figure}
+    <Box ref={aroundRef} sx={{ position: 'relative' }}>
+      <HandleFrame
+        fits
+        handle={
+          <ScaleHandle
+            label={t('pages.project.calibration.delay')}
+            scale={handle.scale}
+            value={handle.value}
+            shown={{ text: handle.text, unit, hidden: flies }}
+            numberRef={numberRef}
+            good={handle.met}
+            glideMs={arriving ? numberGlideMs : 0}
+            onTurn={onTurn}
+            onHold={setHeld}
+          />
+        }
+        picture={
+          <TimingPicture
+            scene={scene}
+            {...handle.laid}
+            met={handle.met}
+            held={held}
+            label={handle.label}
+            pull={
+              onTurn && { scale: handle.scale, value: delay.valueMs, onTurn }
+            }
+            onHold={setHeld}
+            onFlight={fly}
+            waits={scene === 'ask' || (scene === 'run' && !heard)}
+            figure={
+              <CalibrationFigure
+                spot={spot}
+                place={place}
+                label={describeFigure(t, place, spot)}
+              />
+            }
+          />
+        }
+        songLine={
+          <>
+            <HandleSentence
+              words={describeTiming(t, {
+                flow,
+                setup,
+                heard,
+                outputVolume: volume.outputVolume?.volume,
+                replaced,
+              })}
             />
-          }
-          number={number}
-          lastTake={lastTake}
-          onAgain={again}
-        />
-      }
-      message={sungTake ? takeMessages[sungTake] : usual}
-      primary={primary && afterListening(primary)}
-      secondary={afterListening(secondary)}
-    />
+            <TimingSound playing={playing} onPlay={flow.play} volume={volume} />
+          </>
+        }
+        sound={sound}
+        wayOn={wayOn}
+      />
+      <HandleNumber
+        ref={flyingRef}
+        text={String(delay.valueMs)}
+        unit={unit}
+        color='textPrimary'
+        sx={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          pointerEvents: 'none',
+          visibility: flies ? undefined : 'hidden',
+        }}
+      />
+    </Box>
   );
 };

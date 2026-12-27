@@ -7,6 +7,7 @@ import microphoneCalibrationWorkletUrl from './microphone.worklet.ts?worker&url'
 import {
   microphoneCalibrationChannel,
   microphoneCalibrationProcessorName,
+  type RecordingLatencyCalibrationInboundMethods,
   type RecordingLatencyCalibrationReady,
 } from './protocol.cross.js';
 
@@ -49,6 +50,47 @@ export type WorkletCalibrationOptions = {
   audioOutput: EngineAudioOutput;
 };
 
+const bootNode = async (
+  options: WorkletCalibrationOptions,
+  handlers: Omit<RecordingLatencyCalibrationInboundMethods, 'ready'>,
+) => {
+  const context = options.getContext();
+  await options.audioOutput.play();
+  const captureModule = await loadCalibration(context);
+  const node = new AudioWorkletNode(
+    context,
+    microphoneCalibrationProcessorName,
+    { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] },
+  );
+  node.connect(options.audioOutput.getOutputNode());
+  const port = microphoneCalibrationChannel.outbound(node.port);
+  const release = () => {
+    port.methods.release();
+    node.disconnect();
+    node.port.close();
+  };
+  const booted = Promise.withResolvers<RecordingLatencyCalibrationReady>();
+  const fail: typeof handlers.failed = (failure) => {
+    booted.reject(new Error(failure.message));
+    handlers.failed(failure);
+  };
+  port.bindHandlers({ ...handlers, ready: booted.resolve, failed: fail });
+  node.onprocessorerror = fail;
+  try {
+    port.methods.boot({ captureModule });
+    const plan = await waitWithTimeout(booted.promise, bootTimeoutMs);
+    if (!plan) {
+      throw new Error('The calibration did not boot on the audio thread');
+    }
+    return { node, port, plan, release };
+  } catch (error) {
+    release();
+    throw error;
+  }
+};
+
+const ignore = () => undefined;
+
 export const createWorkletCalibration = (
   options: WorkletCalibrationOptions,
 ): CalibrationAudio => ({
@@ -71,59 +113,49 @@ export const createWorkletCalibration = (
   },
   start: async (calibration) => {
     const { microphone, searchOffsetFrameCount, handlers } = calibration;
-    const context = options.getContext();
-    await options.audioOutput.play();
-    const captureModule = await loadCalibration(context);
-    const node = new AudioWorkletNode(
-      context,
-      microphoneCalibrationProcessorName,
-      { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] },
-    );
-    const clock =
-      microphone.exactRoundTripLatency === undefined
-        ? watchClockLoss(() => context.currentTime)
-        : undefined;
-    const source = microphone.createSource();
-    source.connect(node);
-    node.connect(options.audioOutput.getOutputNode());
-
-    const port = microphoneCalibrationChannel.outbound(node.port);
-    const release = () => {
-      clock?.stop();
-      port.methods.release();
-      source.disconnect();
-      node.disconnect();
-      node.port.close();
-    };
-    const booted = Promise.withResolvers<RecordingLatencyCalibrationReady>();
-    const fail: typeof handlers.failed = (failure) => {
-      booted.reject(new Error(failure.message));
-      handlers.failed(failure);
-    };
+    let isClockLost = (): boolean => false;
     const done: typeof handlers.done = (message) => {
-      const lost = message.outcome.kind === 'measured' && clock?.isLost();
+      const lost = message.outcome.kind === 'measured' && isClockLost();
       handlers.done(
         lost ? { ...message, outcome: { kind: 'unsteady' } } : message,
       );
     };
-    port.bindHandlers({
+    const { node, port, plan, release } = await bootNode(options, {
       ...handlers,
-      ready: booted.resolve,
       done,
-      failed: fail,
+      beat: ignore,
     });
-    node.onprocessorerror = fail;
-    try {
-      port.methods.boot({ captureModule });
-      const plan = await waitWithTimeout(booted.promise, bootTimeoutMs);
-      if (!plan) {
-        throw new Error('The calibration did not boot on the audio thread');
-      }
-      port.methods.start({ searchOffsetFrameCount });
-      return { plan, release };
-    } catch (error) {
-      release();
-      throw error;
-    }
+    const source = microphone.createSource();
+    source.connect(node);
+    const clock =
+      microphone.exactRoundTripLatency === undefined
+        ? watchClockLoss(() => options.getContext().currentTime)
+        : undefined;
+    isClockLost = () => clock?.isLost() ?? false;
+    port.methods.start({ searchOffsetFrameCount });
+    return {
+      plan,
+      release: () => {
+        clock?.stop();
+        source.disconnect();
+        release();
+      },
+    };
+  },
+  startRound: async (start, handlers) => {
+    const { port, release } = await bootNode(options, {
+      ...handlers,
+      level: ignore,
+      heard: ignore,
+      closed: ignore,
+      done: ignore,
+    });
+    port.methods.startRound(start);
+    return {
+      lay: (gapFrameCount) => {
+        port.methods.layRound({ gapFrameCount });
+      },
+      release,
+    };
   },
 });

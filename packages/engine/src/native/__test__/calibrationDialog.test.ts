@@ -325,7 +325,7 @@ describe('a calibration of the native engine in the dialog', () => {
     close();
   });
 
-  it('ends a calibration whose microphone the engine lost as a microphone that could not be used', async () => {
+  it('tells that the microphone was lost when the engine lost it in a calibration', async () => {
     const { calibration, store, post, asked } = openDialog();
     const close = calibration.openPreview();
     await vi.waitFor(() => {
@@ -339,7 +339,7 @@ describe('a calibration of the native engine in the dialog', () => {
     post({ type: 'microphoneLost', microphone: 1, reason: 'it was unplugged' });
 
     await expect(calibrating).resolves.toBe(false);
-    expect(store.get().calibrationError).toBe('calibration');
+    expect(store.get().calibrationError).toBe('microphoneLost');
     close();
   });
 });

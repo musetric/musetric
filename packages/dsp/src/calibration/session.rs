@@ -2,6 +2,7 @@ use super::{
     analysis::{Outcome, Peak, Verdict, outcome, verdict, verdicts},
     clicks::Clicks,
     detector::{Detector, Event},
+    heard::{HeardClick, Windows},
 };
 
 const NOTICES_RESERVE: usize = 64;
@@ -27,14 +28,49 @@ pub enum Notice {
     Done {
         verdicts: Vec<Verdict>,
         outcome: Outcome,
+        guess: Option<f64>,
     },
     Failed {
         reason: &'static str,
     },
+    Beat {
+        index: usize,
+    },
 }
 
-fn notice(event: &Event, peaks: &[Peak], search_offset: f64, sample_rate: f64) -> Notice {
-    match *event {
+fn done(
+    peaks: &[Peak],
+    windows: &Windows,
+    search_offset: f64,
+    sample_rate: f64,
+) -> (Notice, Option<HeardClick>) {
+    let played: Vec<Peak> = peaks
+        .iter()
+        .map(|peak| Peak {
+            click_frame: peak.click_frame - search_offset,
+            ..*peak
+        })
+        .collect();
+    let outcome = outcome(&played, sample_rate);
+    let heard = match &outcome {
+        Outcome::Measured { latency, .. } => Some(windows.cut(latency - search_offset)),
+        Outcome::Unsteady | Outcome::Noisy => Some(windows.whole()),
+        Outcome::Quiet | Outcome::Silent => None,
+    };
+    let guess = match &outcome {
+        Outcome::Measured { .. } => None,
+        _ => heard.as_ref().map(|click| click.onset + search_offset),
+    };
+    let notice = Notice::Done {
+        verdicts: verdicts(&played, sample_rate),
+        outcome,
+        guess,
+    };
+    (notice, heard)
+}
+
+fn notice(event: &Event) -> Option<Notice> {
+    Some(match *event {
         Event::Level {
             click_index,
             level,
@@ -54,27 +90,17 @@ fn notice(event: &Event, peaks: &[Peak], search_offset: f64, sample_rate: f64) -
             peak,
             verdict: verdict(&peak),
         },
-        Event::Done => {
-            let played: Vec<Peak> = peaks
-                .iter()
-                .map(|peak| Peak {
-                    click_frame: peak.click_frame - search_offset,
-                    ..*peak
-                })
-                .collect();
-            Notice::Done {
-                verdicts: verdicts(&played, sample_rate),
-                outcome: outcome(&played, sample_rate),
-            }
-        }
+        Event::Done => return None,
         Event::Failed => Notice::Failed { reason: NOT_FINITE },
-    }
+    })
 }
 
 pub struct Session {
     sample_rate: f64,
     detector: Detector,
     clicks: Clicks,
+    windows: Windows,
+    heard: Option<HeardClick>,
     search_offset: f64,
     notices: Vec<Notice>,
 }
@@ -86,6 +112,8 @@ impl Session {
             sample_rate,
             detector: Detector::new(sample_rate),
             clicks: Clicks::new(sample_rate),
+            windows: Windows::new(sample_rate),
+            heard: None,
             search_offset: 0.0,
             notices: Vec::with_capacity(NOTICES_RESERVE),
         }
@@ -93,27 +121,42 @@ impl Session {
 
     pub fn start(&mut self, now: f64, search_offset: f64) {
         let planned = self.clicks.start(now);
-        self.detector.start(
-            planned.click_frames.map(|frame| frame + search_offset),
-            planned.end_frame + search_offset,
-        );
+        let searched = planned.click_frames.map(|frame| frame + search_offset);
+        self.detector
+            .start(searched, planned.end_frame + search_offset);
+        self.windows.start(searched);
+        self.heard = None;
         self.search_offset = search_offset;
     }
 
     pub fn process(&mut self, frame: f64, input: Option<&[f32]>, output: &mut [f32]) {
         output.fill(0.0);
         self.clicks.add(frame, output);
+        if let Some(samples) = input {
+            self.windows.add(frame, samples);
+        }
         self.detector.process(frame, input);
         let Self {
             detector,
             notices,
+            windows,
+            heard,
             search_offset,
             sample_rate,
             ..
         } = self;
         detector.drain_events(|event, peaks| {
-            notices.push(notice(event, peaks, *search_offset, *sample_rate));
+            let told = notice(event).unwrap_or_else(|| {
+                let (told, click) = done(peaks, windows, *search_offset, *sample_rate);
+                *heard = click;
+                told
+            });
+            notices.push(told);
         });
+    }
+
+    pub const fn take_heard(&mut self) -> Option<HeardClick> {
+        self.heard.take()
     }
 
     pub fn drain(&mut self, post: impl FnMut(&Notice)) {

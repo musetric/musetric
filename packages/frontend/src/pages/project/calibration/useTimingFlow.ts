@@ -1,0 +1,270 @@
+import {
+  type CalibrationErrorCode,
+  getHeardLatencyFrameCount,
+  getOutputLatencyFrameCount,
+} from '@musetric/engine';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { routes } from '../../../app/router/routes.js';
+import { engine } from '../../../engine/engine.js';
+import { useEngineStore } from '../../../engine/useEngineStore.js';
+import { type CalibrationPrompt, getAskedTake } from '../store.js';
+import { useTakeSong } from '../takeSong.js';
+import { type FrameAction } from './HandleFrame.js';
+import { arrivalSeconds } from './picture/timingPlayer.js';
+import { type TimingScene } from './picture/timingStory.js';
+import { useCalibrationLeaving } from './useCalibrationOrder.js';
+import { type SungTakeState, useSungTake } from './useSungTake.js';
+
+export const mostDelayMs = 600;
+const playLeadSeconds = 0.12;
+
+const toMs = (frameCount: number) =>
+  Math.round((frameCount / engine.opened.sampleRate) * 1000);
+
+export type TimingDelay = {
+  valueMs: number;
+  heard?: {
+    delayMs: number;
+    gapSeconds: number;
+    delaySeconds: number;
+    sure: boolean;
+    met: boolean;
+  };
+};
+
+const useTimingDelay = (): TimingDelay => {
+  const frameCount = useEngineStore(getOutputLatencyFrameCount);
+  const heardFrameCount = useEngineStore(getHeardLatencyFrameCount);
+  const sure = useEngineStore((state) => state.heardClick?.sure ?? false);
+  const { sampleRate } = engine.opened;
+  return {
+    valueMs: toMs(frameCount),
+    heard:
+      heardFrameCount === undefined
+        ? undefined
+        : {
+            delayMs: toMs(heardFrameCount),
+            gapSeconds: (heardFrameCount - frameCount) / sampleRate,
+            delaySeconds: heardFrameCount / sampleRate,
+            sure,
+            met: sure && heardFrameCount === frameCount,
+          },
+  };
+};
+
+type Turns = {
+  open: () => void;
+  close: () => void;
+  isOpen: () => boolean;
+  begin: () => () => boolean;
+  leave: () => void;
+};
+
+const createTurns = (): Turns => {
+  let isOpen = false;
+  let last = 0;
+  return {
+    open: () => {
+      isOpen = true;
+    },
+    close: () => {
+      isOpen = false;
+    },
+    isOpen: () => isOpen,
+    begin: () => {
+      last += 1;
+      const own = last;
+      return () => !isOpen || last !== own;
+    },
+    leave: () => {
+      last += 1;
+    },
+  };
+};
+
+const getScene = (running: boolean, laid: boolean): TimingScene => {
+  if (running) {
+    return 'run';
+  }
+  return laid ? 'laid' : 'ask';
+};
+
+export type TimingFlow = {
+  scene: TimingScene;
+  delay: TimingDelay;
+  error?: CalibrationErrorCode;
+  hand: boolean;
+  arriving: boolean;
+  sungTake?: SungTakeState;
+  playing: boolean;
+  sound: FrameAction;
+  wayOn: FrameAction;
+  play: () => void;
+  turn: (valueMs: number) => void;
+  arrive: () => void;
+};
+
+export const useTimingFlow = (
+  prompt: CalibrationPrompt,
+  onClose: () => void,
+): TimingFlow => {
+  const { t } = useTranslation();
+  const { projectId } = routes.project.useAssertMatch();
+  const song = useTakeSong(projectId);
+  const leaving = useCalibrationLeaving('timing', prompt);
+  const calibrating = useEngineStore((state) => state.calibrating);
+  const calibrationError = useEngineStore((state) => state.calibrationError);
+  const sounding = useEngineStore((state) => state.clickRound !== undefined);
+  const delay = useTimingDelay();
+  const [asked, setAsked] = useState(false);
+  const [measured, setMeasured] = useState(false);
+  const [arriving, setArriving] = useState(false);
+  const [hand, setHand] = useState(false);
+  const [turns] = useState(createTurns);
+  const running = calibrating || asked;
+  const laid = !running && delay.heard !== undefined;
+
+  useEffect(() => {
+    turns.open();
+    const { calibration } = engine;
+    const hush = () => {
+      if (document.hidden) {
+        calibration.stopClicks();
+      }
+    };
+    document.addEventListener('visibilitychange', hush);
+    return () => {
+      turns.close();
+      document.removeEventListener('visibilitychange', hush);
+      calibration.stop();
+      calibration.stopClicks();
+    };
+  }, [turns]);
+
+  const waiting =
+    getAskedTake(prompt) !== undefined && !running && delay.heard === undefined;
+  useEffect(
+    () => (waiting ? engine.calibration.watchDelay() : undefined),
+    [waiting],
+  );
+
+  const finish = () => {
+    if (engine.store.get().latencySource === 'estimated') {
+      engine.calibration.skip();
+    }
+    onClose();
+    leaving.leave(song);
+  };
+  const sung = useSungTake(projectId, () => {
+    if (turns.isOpen()) {
+      finish();
+    }
+  });
+  const shownTake = prompt === 'take' && measured && laid ? sung : undefined;
+
+  const measure = () => {
+    const isLeft = turns.begin();
+    setAsked(true);
+    setHand(false);
+    setMeasured(false);
+    setArriving(false);
+    void engine.microphoneAccess.use().then(async (allowed) => {
+      if (isLeft()) {
+        return;
+      }
+      if (!allowed) {
+        onClose();
+        return;
+      }
+      const calibrated = await engine.calibration.calibrate();
+      if (isLeft()) {
+        return;
+      }
+      const { heardClick } = engine.store.get();
+      const arrives = heardClick?.recorded === true;
+      setAsked(false);
+      setMeasured(calibrated);
+      setArriving(arrives);
+      if (arrives) {
+        engine.calibration.playClicks(arrivalSeconds);
+      }
+    });
+  };
+  const stop = () => {
+    turns.leave();
+    engine.calibration.stop();
+    setAsked(false);
+  };
+
+  const getActions = (): Pick<TimingFlow, 'sound' | 'wayOn'> => {
+    if (running) {
+      return {
+        sound: {
+          label: t('pages.project.calibration.stop'),
+          next: false,
+          onClick: stop,
+        },
+        wayOn: { label: leaving.label, next: false },
+      };
+    }
+    if (shownTake && shownTake.state !== 'same') {
+      const { moving, move } = shownTake;
+      return {
+        sound: {
+          label: t('pages.project.calibration.take.leave'),
+          next: false,
+          onClick: moving ? undefined : finish,
+        },
+        wayOn: {
+          label: t('pages.project.calibration.take.move'),
+          next: true,
+          onClick: moving ? undefined : move,
+        },
+      };
+    }
+    const told = laid && (hand || delay.heard?.sure === true);
+    const ready = told && (hand || calibrationError === undefined);
+    return {
+      sound: {
+        label:
+          laid || calibrationError !== undefined
+            ? t('pages.project.calibration.again')
+            : t('pages.project.calibration.calibrate'),
+        next: !ready,
+        onClick: measure,
+      },
+      wayOn: { label: leaving.label, next: ready, onClick: finish },
+    };
+  };
+
+  return {
+    scene: getScene(running, laid),
+    delay,
+    error: running || hand ? undefined : calibrationError,
+    hand,
+    arriving: arriving && laid && delay.heard?.sure === true,
+    sungTake: shownTake?.state,
+    playing: running || sounding,
+    ...getActions(),
+    play: () => {
+      if (running) {
+        stop();
+      } else if (sounding) {
+        engine.calibration.stopClicks();
+      } else {
+        engine.calibration.playClicks(playLeadSeconds);
+      }
+    },
+    turn: (valueMs) => {
+      setHand(true);
+      engine.calibration.setOutputLatencyMs(valueMs);
+      if (engine.store.get().clickRound === undefined) {
+        engine.calibration.playClicks(playLeadSeconds);
+      }
+    },
+    arrive: () => {
+      setArriving(false);
+    },
+  };
+};
