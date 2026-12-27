@@ -4,6 +4,7 @@ mod hint;
 mod motion;
 mod path;
 mod spectrum;
+mod swing;
 mod voice;
 mod window;
 
@@ -298,6 +299,7 @@ impl Spectra {
                 motion.modulate(&mut modulation);
             }
         }
+        swing::follow(&self.heard, &mut echo, self.length, band);
         echo
     }
 }
