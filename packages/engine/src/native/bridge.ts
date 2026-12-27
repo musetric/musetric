@@ -239,7 +239,6 @@ export type NativeBridge = MonitoringBridge & {
   ) => Promise<z.infer<typeof calibrationPlanSchema>>;
   stopCalibration: () => Promise<void>;
   startClickRound: (round: NativeClickRound) => Promise<void>;
-  layClickRound: (gapFrames: number) => Promise<void>;
 };
 
 export const createNativeBridge = (): NativeBridge => {
@@ -363,9 +362,6 @@ export const createNativeBridge = (): NativeBridge => {
     },
     startClickRound: async (round) => {
       await requestInput('start_click_round', round);
-    },
-    layClickRound: async (gapFrames) => {
-      await requestInput('lay_click_round', { gapFrames });
     },
   };
 };

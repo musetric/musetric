@@ -55,11 +55,6 @@ export class MicrophoneCalibrationProcessor
             runtime.startRound(started);
           });
         },
-        layRound: (gap) => {
-          run((runtime) => {
-            runtime.layRound(gap);
-          });
-        },
         release: () => {
           guard(() => {
             this.runtime?.release();

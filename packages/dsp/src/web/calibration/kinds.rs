@@ -13,5 +13,6 @@ pub enum CalibrationEventKind {
     Closed = 3,
     Done = 4,
     Failed = 5,
-    Beat = 6,
+    RoundBegan = 6,
+    RoundOver = 7,
 }

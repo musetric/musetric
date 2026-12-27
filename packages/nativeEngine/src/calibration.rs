@@ -1,14 +1,12 @@
 use std::{
     mem,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-        mpsc::Receiver,
-    },
+    sync::{Arc, Mutex, mpsc::Receiver},
 };
 
 use musetric_dsp::{
-    calibration::{Beats, CLICK_COUNT, Clicks, HeardClick, Round, RoundStart, Session, seconds},
+    calibration::{
+        CLICK_COUNT, Clicks, HeardClick, Round, RoundSpan, RoundStart, Session, seconds,
+    },
     microphone::MicrophoneCurve,
     render::{CHANNELS, QUANTUM},
 };
@@ -70,7 +68,7 @@ pub(crate) struct Heard {
 
 pub(crate) enum Sounds {
     Clicks(Clicks),
-    Round { round: Round, gap: Arc<AtomicU64> },
+    Round(Round),
 }
 
 pub(crate) struct Listening {
@@ -140,10 +138,7 @@ impl Listening {
         self.sound.fill(0.0);
         match sounds {
             Sounds::Clicks(clicks) => clicks.add(at, &mut self.sound),
-            Sounds::Round { round, gap } => {
-                round.lay(f64::from_bits(gap.load(Ordering::Relaxed)));
-                round.add(at, &mut self.sound);
-            }
+            Sounds::Round(round) => round.add(at, &mut self.sound),
         }
         let (frames, _) = quantum.as_chunks_mut::<CHANNELS>();
         for (frame, sound) in frames.iter_mut().zip(&self.sound) {
@@ -158,7 +153,6 @@ pub(crate) enum ListenOrder {
     Level(bool),
     Calibrate { search_offset: f64 },
     Round { gap: f64, lead: f64, heard: bool },
-    LayRound { gap: f64 },
     Stop,
     TapInput(bool),
     Microphone { phone: Option<String> },
@@ -232,35 +226,37 @@ impl Calibrating {
 }
 
 struct Rounding {
-    gap: Arc<AtomicU64>,
+    gap: f64,
     lead: f64,
     heard: Option<HeardClick>,
-    beats: Option<Beats>,
+    span: Option<RoundSpan>,
 }
 
 impl Rounding {
-    fn hear(&mut self, at: f64, page: &dyn Page) {
-        let Some(beats) = &mut self.beats else {
-            return;
+    fn hear(&mut self, at: f64, page: &dyn Page) -> bool {
+        let Some(span) = &mut self.span else {
+            return false;
         };
-        beats.start(at);
-        if let Some(index) = beats.begun(at, QUANTUM) {
-            page.calibrated(&Notice::Beat { index }, None);
+        span.start(at);
+        if span.begins_in(at, QUANTUM) {
+            page.calibrated(&Notice::RoundBegan, None);
         }
+        let over = span.is_over(at);
+        if over {
+            page.calibrated(&Notice::RoundOver, None);
+        }
+        over
     }
 
     fn sound(&mut self) -> Sounds {
         let start = RoundStart {
             heard: self.heard.as_ref(),
-            gap: f64::from_bits(self.gap.load(Ordering::Relaxed)),
+            gap: self.gap,
             lead: self.lead,
         };
         let round = Round::new(RATE, &start);
-        self.beats = Some(round.beats());
-        Sounds::Round {
-            round,
-            gap: Arc::clone(&self.gap),
-        }
+        self.span = Some(round.span());
+        Sounds::Round(round)
     }
 }
 
@@ -343,17 +339,12 @@ impl Listener {
             ListenOrder::Round { gap, lead, heard } => {
                 self.calibrating = None;
                 self.rounding = Some(Rounding {
-                    gap: Arc::new(AtomicU64::new(gap.to_bits())),
+                    gap,
                     lead,
                     heard: self.kept.clone().filter(|_| heard),
-                    beats: None,
+                    span: None,
                 });
                 self.listen();
-            }
-            ListenOrder::LayRound { gap } => {
-                if let Some(rounding) = &self.rounding {
-                    rounding.gap.store(gap.to_bits(), Ordering::Relaxed);
-                }
             }
             ListenOrder::Calibrate { search_offset } => {
                 self.rounding = None;
@@ -427,8 +418,10 @@ impl Listener {
         if let Some(voice) = &mut self.voice {
             voice.hear(heard.at, heard.samples.as_ref(), heard.played.as_ref());
         }
-        if let Some(rounding) = &mut self.rounding {
-            rounding.hear(heard.at, &*self.page);
+        if let Some(rounding) = &mut self.rounding
+            && rounding.hear(heard.at, &*self.page)
+        {
+            self.stop();
         }
         if let Some(calibrating) = &mut self.calibrating
             && calibrating.hear(heard, &*self.page)

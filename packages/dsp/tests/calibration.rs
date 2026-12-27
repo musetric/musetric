@@ -93,7 +93,7 @@ mod tests {
                 } => {
                     done = Some((verdicts.clone(), outcome.clone()));
                 }
-                Notice::Failed { .. } | Notice::Beat { .. } => {}
+                Notice::Failed { .. } | Notice::RoundBegan | Notice::RoundOver => {}
             });
         }
         let (verdicts, outcome) = done.expect("the calibration ends");
