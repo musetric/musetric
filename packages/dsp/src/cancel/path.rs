@@ -6,12 +6,9 @@ use crate::CHANNELS;
 pub(super) const TAPS: usize = 16;
 pub(super) const UNKNOWNS: usize = TAPS * CHANNELS;
 pub(super) const EQUATIONS: usize = UNKNOWNS * UNKNOWNS + UNKNOWNS;
-const NEAR_FRAMES: usize = 2;
-const LEAST_LEFT: f32 = 0.001;
 const DRIFT: f64 = 0.01;
 pub(super) const RIDGE: f64 = 1e-6;
 const FLOOR: f64 = 1e-24;
-const LEFT_FLOOR: f32 = 1e-14;
 
 #[derive(Clone, Copy)]
 pub(super) enum Hint<'hint> {
@@ -24,7 +21,6 @@ pub(super) struct Bin<'spectra> {
     pub(super) heard: &'spectra [Complex32],
     pub(super) played: [&'spectra [Complex32]; CHANNELS],
     pub(super) modulation: &'spectra [Complex32],
-    pub(super) lost: &'spectra [bool],
     pub(super) hint: Hint<'spectra>,
 }
 
@@ -36,7 +32,7 @@ pub(super) struct Apart {
 
 pub(super) struct Found<'found> {
     pub(super) echo: &'found mut [Complex32],
-    pub(super) weights: &'found mut [f32],
+    pub(super) weights: &'found [f32],
     pub(super) apart: &'found mut Apart,
     pub(super) equations: &'found mut [Complex64],
 }
@@ -44,7 +40,6 @@ pub(super) struct Found<'found> {
 pub(super) struct Path {
     window: Window,
     weights: Vec<f32>,
-    lefts: Vec<f32>,
     target: Parts,
     filtered: Parts,
     gram: Vec<Complex64>,
@@ -76,7 +71,6 @@ impl Path {
         Self {
             window: Window::new(),
             weights: Vec::new(),
-            lefts: Vec::new(),
             target: Parts::default(),
             filtered: Parts::default(),
             gram: vec![Complex64::default(); UNKNOWNS * UNKNOWNS],
@@ -86,10 +80,7 @@ impl Path {
 
     pub(super) fn echo(&mut self, bin: &Bin<'_>, found: &mut Found<'_>, reweigh: bool) {
         if self.fit(bin, found, reweigh) {
-            self.subtracted(bin, found);
-            if reweigh {
-                self.weigh(bin.lost, found);
-            }
+            self.subtracted(bin, found.echo);
         } else {
             found.echo.fill(Complex32::default());
         }
@@ -98,31 +89,11 @@ impl Path {
         }
     }
 
-    fn subtracted(&mut self, bin: &Bin<'_>, found: &mut Found<'_>) {
+    fn subtracted(&mut self, bin: &Bin<'_>, echo: &mut [Complex32]) {
         self.window.filter(&self.taps, &mut self.filtered);
-        self.lefts.clear();
         let filtered = self.filtered.re.iter().zip(&self.filtered.im);
-        let frames = bin
-            .heard
-            .iter()
-            .zip(bin.modulation)
-            .zip(found.echo.iter_mut());
-        for (((heard, scale), value), (re, im)) in frames.zip(filtered) {
-            let echo = widen(*scale) * widen(Complex32::new(*re, *im));
-            *value = narrow(echo);
-            self.lefts.push((heard - *value).norm_sqr());
-        }
-    }
-
-    fn weigh(&self, lost: &[bool], found: &mut Found<'_>) {
-        let least = LEAST_LEFT * mean(found.echo.iter().map(Complex32::norm_sqr)) + LEFT_FLOOR;
-        for (frame, (weight, gone)) in found.weights.iter_mut().zip(lost).enumerate() {
-            let near = frame.saturating_sub(NEAR_FRAMES)..(frame + NEAR_FRAMES + 1).min(lost.len());
-            *weight = if *gone {
-                0.0
-            } else {
-                1.0 / (mean(self.lefts[near].iter().copied()) + least)
-            };
+        for ((value, scale), (re, im)) in echo.iter_mut().zip(bin.modulation).zip(filtered) {
+            *value = narrow(widen(*scale) * widen(Complex32::new(*re, *im)));
         }
     }
 
@@ -210,15 +181,6 @@ impl Path {
             self.gram[index * UNKNOWNS + index] += ridge;
         }
     }
-}
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "the frames of a block are far below the f32 mantissa"
-)]
-fn mean(powers: impl ExactSizeIterator<Item = f32>) -> f32 {
-    let count = powers.len();
-    powers.sum::<f32>() / count as f32
 }
 
 fn add(sums: &mut [Complex64], values: &[Complex64]) {

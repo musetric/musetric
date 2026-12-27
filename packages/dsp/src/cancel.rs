@@ -105,7 +105,7 @@ struct Pass<'pass> {
 
 struct Lines<'found> {
     echo: &'found mut [Complex32],
-    weights: &'found mut [f32],
+    weights: &'found [f32],
     apart: &'found mut [Apart],
     equations: &'found mut [Complex64],
 }
@@ -204,7 +204,6 @@ impl Spectra {
                 &self.played[channel][bin * history..(bin + 1) * history]
             }),
             modulation: &pass.modulation[bin * self.length..(bin + 1) * self.length],
-            lost: &self.lost,
             hint: match pass.hint {
                 Hint::Unused => Hint::Unused,
                 Hint::Weighed(taps) => Hint::Weighed(&taps[bin * UNKNOWNS..(bin + 1) * UNKNOWNS]),
@@ -217,7 +216,7 @@ impl Spectra {
         let found = lines
             .echo
             .chunks_mut(self.length)
-            .zip(lines.weights.chunks_mut(self.length))
+            .zip(lines.weights.chunks(self.length))
             .zip(lines.apart.iter_mut())
             .zip(lines.equations.chunks_mut(EQUATIONS))
             .map(|(((echo, weights), apart), equations)| Found {
@@ -280,7 +279,7 @@ impl Spectra {
             };
             let mut lines = Lines {
                 echo: &mut echo,
-                weights: &mut weights,
+                weights: &weights,
                 apart: &mut apart,
                 equations: &mut *run.equations,
             };
@@ -289,6 +288,7 @@ impl Spectra {
                 followed = near_enough(&apart);
             }
             if reweigh {
+                weights = voice::weights(self, &echo, band);
                 let fit = Fit {
                     heard: &self.heard,
                     echo: &echo,
