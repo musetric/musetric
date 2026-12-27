@@ -1,7 +1,10 @@
 const backEventName = 'musetric:back';
 
-export const findTopOverlay = (): Element | undefined =>
-  [...document.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)')].at(-1);
+export const findOverlays = (): Element[] => [
+  ...document.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)'),
+];
+
+export const findTopOverlay = (): Element | undefined => findOverlays().at(-1);
 
 export const subscribeSystemBack = (
   listener: (event: Event) => void,

@@ -26,11 +26,6 @@ export const SungWordNotice: FC<SungWordNoticeProps> = (props) => {
   return (
     <Alert
       severity={word.kind === 'broken' ? 'error' : 'warning'}
-      sx={{
-        px: 1.5,
-        '& .MuiAlert-icon': { mr: 1.5 },
-        '& .MuiAlert-action': { pl: 0.5, mr: 0 },
-      }}
       action={
         <>
           {onCalibrate && (

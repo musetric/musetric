@@ -8,7 +8,6 @@ import { routes } from '../../../app/router/routes.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { PieceArrow, pieceArrowWidth } from '../piece/PieceArrow.js';
 import { type PieceEdge } from '../piece/pieceModel.js';
-import { loopBarAnchor } from '../useNoticePlace.js';
 import { LoopEdgeBubble } from './LoopEdgeBubble.js';
 import { LoopLane } from './LoopLane.js';
 import { LoopSecondsLeft } from './LoopSecondsLeft.js';
@@ -62,7 +61,6 @@ export const LoopBar: FC = () => {
         alignItems: 'flex-end',
         flexGrow: 1,
         minWidth: 0,
-        anchorName: loopBarAnchor,
       }}
     >
       <PieceArrow edge='from' step={steps.from} />
