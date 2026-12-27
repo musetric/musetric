@@ -5,6 +5,7 @@ export * from './common/stackedLanes.es.js';
 export * from './config.cross.js';
 export * from './defaultConfig.cross.js';
 export * from './fundamentalFrequency/range.es.js';
+export * from './lineDistance.cross.js';
 export * from './pitchCourse/index.js';
 export * from './pitchLine.js';
 export * from './voiceRange.js';

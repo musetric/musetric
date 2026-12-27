@@ -28,6 +28,26 @@ the `kinds` of its spec by `computeBufferEntries`.
   leaves little sound in its pauses, so the rule would mostly take quiet singing
   from it.
 
+## Sung beside the lead
+
+A moment of the sung line is coloured by its distance to the lead's line, which
+counts pitch and time together: `matchThresholdCents` weighs as much as
+`matchThresholdSeconds`. So a steep rise that comes a little late is close,
+though at one moment the two lines stand far apart in pitch.
+
+- It is taken from each line to the other and the larger counts: a held note is
+  not close because the lead passes its pitch, and the other way round.
+- All of a moment is late or all of it is early, so a glide the wrong way is not
+  close.
+- The pitch still apart at another moment counts double, so a wide vibrato does
+  not bring a wrong note closer.
+- It is never more than the difference in pitch at that moment, and it is that
+  difference where either line holds a note.
+- `lineDistance.cross.ts` states the rule for the bar of a loop, and
+  `comparison/color.wgsl.ts` for the picture; `color.test.ts` holds the two
+  together, off Linux only. Both look at the other moments every 10 ms, the step
+  of `toPitchLine`.
+
 ## Measuring the pitch line
 
 ```sh
