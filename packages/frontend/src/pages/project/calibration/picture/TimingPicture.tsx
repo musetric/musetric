@@ -1,63 +1,118 @@
-import { Box, Fade, useMediaQuery, useTheme } from '@mui/material';
+import {
+  Box,
+  Fade,
+  Stack,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
 import {
   type CalibrationClick,
-  getOutputLatencyFrameCount,
   recordingLatencyCalibrationClickCount,
 } from '@musetric/engine';
+import { createPointerDrag } from '@musetric/interaction';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
-import { type FC, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type FC,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { engine } from '../../../../engine/engine.js';
 import { useEngineStore } from '../../../../engine/useEngineStore.js';
-import { toTimingSeconds } from './drawTiming.js';
-import { createTimingPlayer, type TimingPlayer } from './timingPlayer.js';
+import { type HandleScale, holdHandle } from '../handleScale.js';
+import { getSecondsPerPixel, namesWidth, timingBox } from './drawTiming.js';
+import {
+  createTimingPlayer,
+  type NumberFlight,
+  type TimingPlayer,
+} from './timingPlayer.js';
 import { type TimingScene } from './timingStory.js';
-import { type VoiceLevels } from './voiceLevels.js';
 
-const figurePlaces = ['middle', 'aside'] as const;
+const namesPlace = `${(timingBox.axis / timingBox.height) * 100}%`;
+const pictureHeight = `calc((100cqw - ${namesWidth}px) * ${timingBox.height / timingBox.width})`;
 
 const countJudged = (clicks: readonly CalibrationClick[]) =>
   clicks.filter((click) => click !== 'pending').length;
 
 export type TimingPull = {
+  scale: HandleScale;
   value: number;
-  perSecond: number;
-  onChange: (value: number) => void;
+  onTurn: (value: number) => void;
 };
 
 export type TimingPictureProps = {
   scene: TimingScene;
-  aside: boolean;
+  delaySeconds: number;
+  gapSeconds: number;
+  sure: boolean;
+  met: boolean;
+  held: boolean;
   label?: string;
-  voices?: VoiceLevels & { laterSeconds: number; listening: boolean };
   pull?: TimingPull;
+  onHold: (held: boolean) => void;
+  onFlight: (flight: NumberFlight, canvas: HTMLCanvasElement) => void;
+  waits: boolean;
   figure: ReactNode;
 };
 
 export const TimingPicture: FC<TimingPictureProps> = (props) => {
-  const { scene, aside, label, voices, pull, figure } = props;
+  const { scene, delaySeconds, gapSeconds, sure, met, held } = props;
+  const { label, pull, onHold, onFlight, waits, figure } = props;
   const { t } = useTranslation();
   const theme = useTheme();
   const still = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const frameCount = useEngineStore(getOutputLatencyFrameCount);
   const clicks = useEngineStore((state) => state.calibrationClicks);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pictureRef = useRef<HTMLDivElement>(null);
   const [player, setPlayer] = useState<TimingPlayer>();
-  const pulledRef = useRef<{ x: number; value: number }>(undefined);
-  const counted = scene === 'run' || scene === 'failed';
+
+  const fly = useEffectEvent(onFlight);
+  const readHandled = useEffectEvent(
+    () => pull && { value: pull.value, mark: pull.scale.mark?.value },
+  );
+  const turn = useEffectEvent((next: number) => {
+    pull?.onTurn(next);
+  });
+  const press = useEffectEvent(
+    (event: PointerEvent, wave: HTMLCanvasElement) => {
+      if (!pull) {
+        return undefined;
+      }
+      onHold(true);
+      const session = holdHandle(event, pull.scale, {
+        unitsPerPixel: -1000 * getSecondsPerPixel(wave),
+        readHandled,
+        onTurn: turn,
+      });
+      const letGo = () => {
+        onHold(false);
+      };
+      return { move: session.move, end: letGo, cancel: letGo };
+    },
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
       return undefined;
     }
-    const { store, position, opened } = engine;
-    const created = createTimingPlayer(canvas, position.read);
+    const { store, opened } = engine;
+    const created = createTimingPlayer({
+      canvas,
+      onFlight: (flight) => {
+        fly(flight, canvas);
+      },
+    });
     setPlayer(created);
     canvas.addEventListener('contextrestored', created.redraw);
     const unsubscribes = [
       subscribeResizeObserver(canvas, created.redraw),
       store.subscribe((state) => state.calibrationClickIndex, created.play),
+      store.subscribe((state) => state.clickRound?.beat, created.beat),
       store.subscribe(
         (state) => state.calibrationHeard,
         (heard) => {
@@ -79,36 +134,35 @@ export const TimingPicture: FC<TimingPictureProps> = (props) => {
   }, []);
 
   useEffect(() => {
+    const picture = pictureRef.current;
+    const canvas = canvasRef.current;
+    if (!picture || !canvas) {
+      return undefined;
+    }
+    return createPointerDrag(picture, (event) => press(event, canvas)).dispose;
+  }, []);
+
+  useEffect(() => {
     const { fontFamily = 'sans-serif' } = theme.typography;
-    const sung = scene === 'take';
     player?.show({
       scene,
-      aside,
       still,
-      voices,
-      delaySeconds: Math.max(0, frameCount / engine.opened.sampleRate),
+      delaySeconds,
+      gapSeconds,
+      sure,
+      held,
       toNumber: (seconds) =>
         t('pages.project.calibration.milliseconds', {
           value: Math.round(seconds * 1000),
         }),
-      texts: {
-        fontFamily,
-        above: sung
-          ? t('pages.project.calibration.lastTake.singer')
-          : t('pages.project.calibration.waves.app'),
-        below: sung
-          ? t('pages.project.calibration.lastTake.you')
-          : t('pages.project.calibration.waves.microphone'),
-        aboveColor: theme.palette.text.secondary,
-        belowColor: theme.palette.primary.main,
-        lineColor: theme.palette.divider,
-      },
+      texts: { fontFamily, lineColor: theme.palette.divider },
     });
-  }, [player, scene, aside, still, voices, frameCount, theme, t]);
+  }, [player, scene, still, delaySeconds, gapSeconds, sure, held, theme, t]);
 
   return (
     <Box
-      {...(counted
+      ref={pictureRef}
+      {...(scene === 'run'
         ? {
             role: 'progressbar',
             'aria-label': t('pages.project.calibration.listening.label'),
@@ -117,60 +171,62 @@ export const TimingPicture: FC<TimingPictureProps> = (props) => {
             'aria-valuenow': countJudged(clicks),
           }
         : label !== undefined && { role: 'img', 'aria-label': label })}
-      onPointerDown={(event) => {
-        if (pull) {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          pulledRef.current = { x: event.clientX, value: pull.value };
-        }
-      }}
-      onPointerMove={(event) => {
-        const pulled = pulledRef.current;
-        const canvas = canvasRef.current;
-        if (pulled && pull && canvas) {
-          const seconds = toTimingSeconds(canvas, event.clientX - pulled.x);
-          pull.onChange(pulled.value + seconds * pull.perSecond);
-        }
-      }}
-      onLostPointerCapture={() => {
-        pulledRef.current = undefined;
-      }}
       sx={{
-        position: 'relative',
-        width: '100%',
-        maxHeight: '100%',
-        aspectRatio: '8 / 5',
-        ...(pull && { cursor: 'ew-resize', touchAction: 'none' }),
+        containerType: 'inline-size',
+        cursor: pull ? 'ew-resize' : undefined,
       }}
     >
-      <Box
-        ref={canvasRef}
-        component='canvas'
-        aria-hidden
-        sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
-      />
-      {figurePlaces.map((place) => (
-        <Fade
-          key={place}
-          in={place === 'aside' ? aside : scene === 'ask'}
-          timeout={still ? 0 : 260}
-          unmountOnExit
-        >
+      <Box sx={{ position: 'relative', height: pictureHeight }}>
+        <Box
+          ref={canvasRef}
+          component='canvas'
+          aria-hidden
+          sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+        />
+        <Fade in={waits} timeout={still ? 0 : 260} unmountOnExit>
           <Box
             sx={{
               position: 'absolute',
-              top: '11%',
-              height: '78%',
-              aspectRatio: '1',
+              left: `calc((100% - ${namesWidth}px) / 2)`,
+              top: '61%',
+              height: '39%',
+              transform: 'translateX(-50%)',
               pointerEvents: 'none',
-              ...(place === 'aside'
-                ? { right: 0 }
-                : { left: '50%', transform: 'translateX(-50%)' }),
             }}
           >
             {figure}
           </Box>
         </Fade>
-      ))}
+        <Stack
+          aria-hidden
+          sx={{
+            position: 'absolute',
+            right: 0,
+            top: namesPlace,
+            transform: 'translateY(-50%)',
+            gap: 2,
+            alignItems: 'flex-end',
+            pointerEvents: 'none',
+            opacity: met ? 0 : 1,
+            transition: theme.transitions.create('opacity', {
+              duration: still ? 0 : 350,
+            }),
+          }}
+        >
+          <Typography
+            noWrap
+            sx={{ fontSize: 12, lineHeight: '16px', color: 'text.secondary' }}
+          >
+            {t('pages.project.calibration.waves.app')}
+          </Typography>
+          <Typography
+            noWrap
+            sx={{ fontSize: 12, lineHeight: '16px', color: 'primary.main' }}
+          >
+            {t('pages.project.calibration.waves.microphone')}
+          </Typography>
+        </Stack>
+      </Box>
     </Box>
   );
 };

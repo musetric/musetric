@@ -43,8 +43,10 @@ export const calibrationSchema = z.object({
       kind: z.literal('done'),
       verdicts: z.array(verdictSchema),
       outcome: outcomeSchema,
+      guessFrameCount: z.number().optional(),
       roundTripFrameCount: z.number().optional(),
     }),
+    z.object({ kind: z.literal('beat'), index: z.number() }),
     z.object({ kind: z.literal('failed'), reason: z.string() }),
   ]),
 });

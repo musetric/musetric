@@ -1,17 +1,14 @@
 import { clickWave } from './clickWave.js';
-import { clampShare, easeInOut, mix, smoothStep } from './motion.js';
+import { clampShare, mix, smoothStep } from './motion.js';
 
 const unheard = 0.4;
 const faintShare = 0.45;
 const perBarSeconds = 0.018;
 const riseSeconds = 0.13;
-const gatherSeconds = 0.3;
-const meetsAtSeconds = 0.45;
-const meetingSeconds = 0.9;
-const metAtSeconds = meetsAtSeconds + meetingSeconds;
 const landSeconds = 0.1;
-
-export const meetingRestsAtSeconds = metAtSeconds + 1;
+const greenLeadSeconds = 0.1;
+const greenSeconds = 0.35;
+const partSeconds = 0.16;
 
 export type TimingBar = {
   light: number;
@@ -27,13 +24,14 @@ const stillBars: readonly TimingBar[] = clickWave.map(() => ({
   light: unheard,
   grown: 0,
 }));
+const roughBars: readonly TimingBar[] = clickWave.map((_, index) => ({
+  light: 1,
+  grown: 0.8 + 0.3 * Math.sin(index * 2.4) + 0.25 * Math.cos(index * 5.3),
+}));
 
 export type TimingPicture = {
-  clicks: number;
-  voices: number;
   number: number;
   ruler: number;
-  centered: number;
   fitting: number;
   landed: number;
   gapSeconds: number;
@@ -42,11 +40,8 @@ export type TimingPicture = {
 };
 
 const nothing: TimingPicture = {
-  clicks: 0,
-  voices: 0,
   number: 0,
   ruler: 0,
-  centered: 0,
   fitting: 0,
   landed: 0,
   gapSeconds: 0,
@@ -54,7 +49,7 @@ const nothing: TimingPicture = {
   bars: stillBars,
 };
 
-export type TimingScene = 'ask' | 'run' | 'met' | 'failed' | 'hand' | 'take';
+export type TimingScene = 'ask' | 'run' | 'laid';
 
 export type TimingClick = {
   playedAt?: number;
@@ -63,12 +58,19 @@ export type TimingClick = {
   faint?: boolean;
 };
 
+export type TimingMeeting = {
+  met: boolean;
+  seconds: number;
+};
+
 export type TimingMoment = {
   scene: TimingScene;
-  sceneSeconds: number;
   now: number;
   delaySeconds: number;
   gapSeconds: number;
+  sure: boolean;
+  numberLeft: boolean;
+  meeting: TimingMeeting;
   clicks: readonly TimingClick[];
 };
 
@@ -114,7 +116,6 @@ const getRunPicture = (moment: TimingMoment): TimingPicture => {
   const gapSeconds = getHeardSeconds(moment) ?? moment.delaySeconds;
   return {
     ...nothing,
-    clicks: 1,
     number: told,
     ruler: told,
     gapSeconds,
@@ -123,50 +124,30 @@ const getRunPicture = (moment: TimingMoment): TimingPicture => {
   };
 };
 
-const getMetPicture = (moment: TimingMoment): TimingPicture => {
-  const { delaySeconds, clicks } = moment;
-  const measured = clicks.some((click) => click.heardAt !== undefined);
-  const sceneSeconds = measured ? moment.sceneSeconds : meetingRestsAtSeconds;
-  const together = easeInOut((sceneSeconds - meetsAtSeconds) / meetingSeconds);
-  const gathered = easeInOut(sceneSeconds / gatherSeconds);
-  const since = Math.max(0, sceneSeconds - metAtSeconds) / landSeconds;
-  const bars = measured ? getRunBars(moment) : wholeBars;
+const getGreen = (meeting: TimingMeeting): number =>
+  meeting.met
+    ? clampShare((meeting.seconds + greenLeadSeconds) / greenSeconds)
+    : 1 - clampShare(meeting.seconds / partSeconds);
+
+const getLaidPicture = (moment: TimingMoment): TimingPicture => {
+  const { meeting, sure, gapSeconds, delaySeconds, numberLeft } = moment;
+  const since = meeting.met ? Math.max(0, meeting.seconds) / landSeconds : 0;
   return {
-    ...nothing,
-    clicks: 1,
-    number: 1,
+    number: numberLeft ? 0 : 1,
     ruler: 1,
-    centered: together,
-    fitting: clampShare((sceneSeconds - metAtSeconds + 0.1) / 0.35),
+    fitting: sure ? getGreen(meeting) : 0,
     landed: since * Math.exp(1 - since),
-    gapSeconds: delaySeconds * (1 - together),
+    gapSeconds,
     toldSeconds: delaySeconds,
-    bars: bars.map((bar) => ({
-      light: mix(bar.light, 1, gathered),
-      grown: mix(bar.grown, 1, gathered),
-      lateSeconds:
-        mix(bar.lateSeconds ?? delaySeconds, delaySeconds, gathered) *
-        (1 - together),
-    })),
+    bars: sure ? wholeBars : roughBars,
   };
 };
 
 export const getTimingPicture = (moment: TimingMoment): TimingPicture => {
-  const { gapSeconds } = moment;
-  const still = { ...nothing, gapSeconds, toldSeconds: moment.delaySeconds };
   const pictures: Record<TimingScene, () => TimingPicture> = {
-    ask: () => still,
+    ask: () => ({ ...nothing, gapSeconds: moment.delaySeconds }),
     run: () => getRunPicture(moment),
-    met: () => getMetPicture(moment),
-    failed: () => ({ ...getRunPicture(moment), number: 0, ruler: 0 }),
-    hand: () => ({
-      ...still,
-      clicks: 1,
-      number: 1,
-      ruler: 1,
-      bars: wholeBars,
-    }),
-    take: () => ({ ...still, voices: 1, number: 1, centered: 1 }),
+    laid: () => getLaidPicture(moment),
   };
   return pictures[moment.scene]();
 };
@@ -180,21 +161,14 @@ export const mixTimingPictures = (
     return to;
   }
   const mixed = (
-    key: Exclude<keyof TimingPicture, 'bars' | 'gapSeconds' | 'toldSeconds'>,
+    key: Exclude<keyof TimingPicture, 'bars' | 'toldSeconds'>,
   ): number => mix(from[key], to[key], share);
-  const fromSeen = from.clicks + from.voices > 0;
-  const gapSeconds = fromSeen
-    ? mix(from.gapSeconds, to.gapSeconds, share)
-    : to.gapSeconds;
   return {
-    clicks: mixed('clicks'),
-    voices: mixed('voices'),
     number: mixed('number'),
     ruler: mixed('ruler'),
-    centered: fromSeen ? mixed('centered') : to.centered,
     fitting: mixed('fitting'),
     landed: mixed('landed'),
-    gapSeconds,
+    gapSeconds: mixed('gapSeconds'),
     toldSeconds: to.toldSeconds,
     bars: to.bars.map((bar, index) => {
       const before = from.bars[index];
@@ -203,7 +177,7 @@ export const mixTimingPictures = (
         light: mix(before.light, bar.light, share),
         grown: mix(before.grown, bar.grown, share),
         lateSeconds:
-          bar.lateSeconds === undefined && bar.grown < 1
+          bar.lateSeconds === undefined && bar.grown === 0
             ? beforeLate
             : mix(beforeLate, bar.lateSeconds ?? to.gapSeconds, share),
       };

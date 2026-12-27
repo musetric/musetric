@@ -4,7 +4,7 @@ import { type FC, type ReactNode } from 'react';
 import {
   type CalibrationPlace,
   type CalibrationSpot,
-} from './calibrationTexts.js';
+} from './calibrationPlace.js';
 import {
   earbud,
   type Earphone,
@@ -15,11 +15,12 @@ import {
 const outline = 'rgba(255,255,255,0.55)';
 const screen = 'rgba(255,255,255,0.07)';
 const loopSeconds = 2.6;
-const dropPixels = 16;
+const comePixels = 16;
+const wholeMask = 'linear-gradient(#000 70%, transparent)';
 
-const drop = keyframes`
+const come = keyframes`
   0% {
-    transform: translate(0, -${dropPixels}px) scale(0.7);
+    transform: translateY(var(--from));
     opacity: 0;
   }
   30%, 100% {
@@ -68,9 +69,6 @@ const deviceBody = (frame: DeviceFrame, rim: FigurePoint) => {
   );
 };
 
-const phoneSize: FigurePoint = [114, 114];
-const wideSize: FigurePoint = [172, 138];
-
 type Pose = {
   target: FigurePoint;
   touch: FigurePoint;
@@ -79,40 +77,41 @@ type Pose = {
 };
 
 type Drawing = {
-  size: FigurePoint;
-  centers: { earphone: FigurePoint; speaker: FigurePoint };
+  views: { earphone: string; speaker: string };
+  comesFrom: 'above' | 'below';
+  fades: boolean;
   body: ReactNode;
   microphone: FigurePoint;
   speakers: FigurePoint[];
   earphone: Earphone;
   pose: Pose;
-  mate?: FigurePoint;
 };
 
 const drawings: Record<CalibrationSpot, Drawing> = {
   phoneBottom: {
-    size: phoneSize,
-    centers: { earphone: [80, 54], speaker: [80, 41] },
+    views: { earphone: '28 44 104 76', speaker: '28 26 104 76' },
+    comesFrom: 'below',
+    fades: false,
     body: deviceBody([58, 4, 44, 74], [5, 8]),
     microphone: [72, 73],
     speakers: [[90, 73]],
     earphone: earbud,
     pose: { target: [72, 80], touch: [0, 0], degrees: 90, scale: 0.9 },
-    mate: [114, 46],
   },
   phoneTop: {
-    size: phoneSize,
-    centers: { earphone: [80, 55], speaker: [80, 71] },
+    views: { earphone: '28 -8 104 76', speaker: '20 32 120 88' },
+    comesFrom: 'above',
+    fades: true,
     body: deviceBody([58, 34, 44, 74], [5, 8]),
     microphone: [72, 39],
     speakers: [[90, 103]],
     earphone: earbud,
     pose: { target: [72, 32], touch: [0, 0], degrees: -90, scale: 0.9 },
-    mate: [114, 66],
   },
   tabletTop: {
-    size: wideSize,
-    centers: { earphone: [80, 57], speaker: [80, 70] },
+    views: { earphone: '28 -8 104 76', speaker: '-2 10 164 120' },
+    comesFrom: 'above',
+    fades: true,
     body: deviceBody([10, 34, 140, 72], [7, 7]),
     microphone: [80, 39],
     speakers: [
@@ -121,11 +120,11 @@ const drawings: Record<CalibrationSpot, Drawing> = {
     ],
     earphone: earbud,
     pose: { target: [80, 32], touch: [0, 0], degrees: -90, scale: 0.9 },
-    mate: [128, 10],
   },
   tabletBottom: {
-    size: wideSize,
-    centers: { earphone: [80, 53], speaker: [80, 40] },
+    views: { earphone: '28 42 104 76', speaker: '-2 -20 164 120' },
+    comesFrom: 'below',
+    fades: false,
     body: deviceBody([10, 4, 140, 72], [7, 7]),
     microphone: [80, 71],
     speakers: [
@@ -134,11 +133,11 @@ const drawings: Record<CalibrationSpot, Drawing> = {
     ],
     earphone: earbud,
     pose: { target: [80, 78], touch: [0, 0], degrees: 90, scale: 0.9 },
-    mate: [128, 100],
   },
   computer: {
-    size: wideSize,
-    centers: { earphone: [80, 54], speaker: [80, 75] },
+    views: { earphone: '22 -9 124 90.6', speaker: '2 16 156 114' },
+    comesFrom: 'below',
+    fades: true,
     body: (
       <>
         <rect
@@ -189,22 +188,14 @@ const getRippleSources = (drawing: Drawing, place: CalibrationPlace) => {
   return [[x + (mx - x) * 0.3, y + (my - y) * 0.3] satisfies FigurePoint];
 };
 
-const getView = (drawing: Drawing, place: CalibrationPlace) => {
-  const [width, height] = drawing.size;
-  const [x, y] =
-    place === 'speaker' ? drawing.centers.speaker : drawing.centers.earphone;
-  return `${x - width / 2} ${y - height / 2} ${width} ${height}`;
-};
-
 export type CalibrationFigureProps = {
   spot: CalibrationSpot;
   place: CalibrationPlace;
-  animated: boolean;
   label: string;
 };
 
 export const CalibrationFigure: FC<CalibrationFigureProps> = (props) => {
-  const { spot, place, animated, label } = props;
+  const { spot, place, label } = props;
   const color = useTheme().palette.primary.main;
   const drawing = drawings[spot];
   const placement = toPlacement(drawing.pose);
@@ -212,26 +203,20 @@ export const CalibrationFigure: FC<CalibrationFigureProps> = (props) => {
   const [microphoneX, microphoneY] = drawing.microphone;
   const sources = getRippleSources(drawing, place);
   const earphonePlace = place !== 'speaker';
-  const mate =
-    earphonePlace && drawing.mate
-      ? toPlacement({
-          ...drawing.pose,
-          target: drawing.mate,
-          degrees: drawing.pose.degrees + 35,
-        })
-      : undefined;
+  const { views, comesFrom, fades } = drawing;
+  const from = comesFrom === 'above' ? -comePixels : comePixels;
+  const mask = earphonePlace && fades ? wholeMask : undefined;
 
   return (
     <Box
       component='svg'
-      viewBox={getView(drawing, place)}
+      viewBox={earphonePlace ? views.earphone : views.speaker}
       role='img'
       aria-label={label}
       sx={{
-        width: '100%',
+        display: 'block',
         height: '100%',
-        flex: 'none',
-        overflow: 'visible',
+        mask,
         '& .outline': {
           fill: 'none',
           stroke: outline,
@@ -239,23 +224,17 @@ export const CalibrationFigure: FC<CalibrationFigureProps> = (props) => {
           strokeLinejoin: 'round',
         },
         '& .screen': { fill: screen },
+        '& .earphone': {
+          '--from': `${from}px`,
+          animation: `${come} ${loopSeconds}s cubic-bezier(0.3, 1.4, 0.5, 1) infinite`,
+        },
         '& .ripple': {
           transformBox: 'fill-box',
           transformOrigin: 'center',
           opacity: 0,
+          animation: `${ripple} ${loopSeconds}s ease-out infinite`,
         },
-        ...(animated && {
-          '& .earphone': {
-            animation: `${drop} ${loopSeconds}s cubic-bezier(0.3, 1.4, 0.5, 1) infinite`,
-          },
-          '& .ripple': {
-            transformBox: 'fill-box',
-            transformOrigin: 'center',
-            opacity: 0,
-            animation: `${ripple} ${loopSeconds}s ease-out infinite`,
-          },
-          '& .ripple.late': { animationDelay: '0.3s' },
-        }),
+        '& .ripple.late': { animationDelay: '0.3s' },
         '@media (prefers-reduced-motion: reduce)': {
           '& .earphone, & .ripple': { animation: 'none' },
         },
@@ -281,7 +260,6 @@ export const CalibrationFigure: FC<CalibrationFigureProps> = (props) => {
         stroke={color}
         strokeOpacity='0.6'
       />
-      {mate && <g transform={mate.transform}>{drawing.earphone.drawing}</g>}
       {sources.map((source) => (
         <g key={source.join(' ')} fill='none' stroke={color} strokeWidth='1.6'>
           <circle className='ripple' cx={source[0]} cy={source[1]} r='6' />

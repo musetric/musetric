@@ -6,6 +6,7 @@ import { useProjectStore } from '../store.js';
 import { CalibrationContent } from './CalibrationContent.js';
 import { calibrationWidth } from './frameSizes.js';
 import { useCalibrationStep } from './useCalibrationOrder.js';
+import { useCalibrationSetup } from './useCalibrationSetup.js';
 
 export const CalibrationDialog: FC = () => {
   const { t } = useTranslation();
@@ -16,6 +17,7 @@ export const CalibrationDialog: FC = () => {
     (state) => state.setAudioSettingsOpen,
   );
   const step = useCalibrationStep('timing');
+  const { outputLabel } = useCalibrationSetup();
   const open = prompt !== undefined;
 
   useEffect(() => {
@@ -41,7 +43,7 @@ export const CalibrationDialog: FC = () => {
       open
       width={calibrationWidth}
       title={t('pages.project.audioSettings.timing.title')}
-      caption={step}
+      caption={step ? `${step} \u00b7 ${outputLabel}` : outputLabel}
       onClose={close}
     >
       <CalibrationContent prompt={prompt} onClose={close} />

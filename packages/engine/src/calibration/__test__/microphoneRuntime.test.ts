@@ -62,6 +62,7 @@ const measure = async (
     done: (message) => {
       result.done = message;
     },
+    beat: () => undefined,
     failed: (message) => {
       result.failed = message.message;
     },

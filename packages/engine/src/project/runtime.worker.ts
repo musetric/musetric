@@ -9,6 +9,7 @@ import { type spectrogramDataChannel } from '../spectrogram/protocol.cross.js';
 import { createLiveLoudness } from '../takeLoudness/liveLoudness.worker.js';
 import { createProjectAudio } from './audio.worker.js';
 import { createHostedTakes } from './hostedTakes.worker.js';
+import { createLeadLevelRead } from './leadLevel.worker.js';
 import {
   createLivePreview,
   createPreviewConverter,
@@ -25,7 +26,6 @@ import {
   type RecordingStream,
 } from './recordingStream.worker.js';
 import { createProjectRooms, type ProjectRoom } from './rooms.worker.js';
-import { createSoundReads } from './soundReads.worker.js';
 import { type TakeChangeOutcome } from './takeChange.cross.js';
 import { createStoredTakes } from './takeChange.worker.js';
 import { createTakeHearing } from './takeHearing.worker.js';
@@ -381,15 +381,11 @@ export const createProjectWorkerRuntime = (
         .change({ projectId, recordingId, takeId }, change)
         .then(answer);
     },
-    layTake: audio.layTake,
-    putTakeBack: () => {
-      audio.layTake(undefined);
-    },
-    ...createSoundReads({
+    readLeadLevel: createLeadLevelRead({
       sampleRate,
       audio,
       getSignal: () => lifetime.signal,
-      answer: port.methods,
+      answer: port.methods.leadLevelRead,
     }),
   });
 };

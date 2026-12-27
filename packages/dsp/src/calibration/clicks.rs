@@ -3,6 +3,16 @@ use super::{
     schedule::{Schedule, click, schedule},
 };
 
+pub(super) fn mix(sound: &[f32], first: f64, output: &mut [f32]) {
+    let length = to_f64(sound.len());
+    for (index, sample) in output.iter_mut().enumerate() {
+        let at = first + to_f64(index);
+        if at >= 0.0 && at < length {
+            *sample += sound[to_index(at)];
+        }
+    }
+}
+
 pub struct Clicks {
     sample_rate: f64,
     sound: Vec<f32>,
@@ -26,17 +36,7 @@ impl Clicks {
     pub fn add(&self, frame: f64, output: &mut [f32]) {
         if let Some(planned) = &self.schedule {
             for click_frame in planned.click_frames {
-                self.add_click(frame - click_frame, output);
-            }
-        }
-    }
-
-    fn add_click(&self, first: f64, output: &mut [f32]) {
-        let length = to_f64(self.sound.len());
-        for (index, sample) in output.iter_mut().enumerate() {
-            let at = first + to_f64(index);
-            if at >= 0.0 && at < length {
-                *sample += self.sound[to_index(at)];
+                mix(&self.sound, frame - click_frame, output);
             }
         }
     }

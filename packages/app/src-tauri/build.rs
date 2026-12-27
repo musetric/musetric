@@ -45,6 +45,8 @@ const ENGINE_COMMANDS: &[&str] = &[
     "finish_voice_level",
     "calibrate",
     "stop_calibration",
+    "start_click_round",
+    "lay_click_round",
     "start_loop_try",
     "clean_loop_try",
     "read_loop_try",

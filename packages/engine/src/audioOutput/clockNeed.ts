@@ -6,6 +6,7 @@ export const isClockNeeded = (state: EngineStoreState) =>
   state.session !== 'idle' ||
   state.take !== 'none' ||
   state.calibrating ||
+  state.clickRound !== undefined ||
   state.delayWatchCount > 0;
 
 export const followClockNeed = (

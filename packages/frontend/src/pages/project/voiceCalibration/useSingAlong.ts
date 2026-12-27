@@ -1,6 +1,8 @@
 import { type api } from '@musetric/api';
 import { type Engine, floorSeconds, singingSeconds } from '@musetric/engine';
 import { useEffect, useRef, useState } from 'react';
+import { useStore } from 'zustand';
+import { createStore } from 'zustand/vanilla';
 import { engine } from '../../../engine/engine.js';
 import { keepHand, type TurnedHandle, turnHandle } from './voiceHandle.js';
 
@@ -79,8 +81,8 @@ export const useSingAlong = (
   lead: api.leadLoudness.get.Response | undefined,
 ): SingAlong => {
   const [step, setStep] = useState<SingAlongStep>({ kind: 'ready' });
-  const [turned, setTurned] = useState<TurnedHandle>({});
-  const handRef = useRef<number>(undefined);
+  const [store] = useState(() => createStore<TurnedHandle>()(() => ({})));
+  const turned = useStore(store);
   const runRef = useRef({
     abort: new AbortController(),
     ended: Promise.resolve(),
@@ -95,17 +97,14 @@ export const useSingAlong = (
 
   const hold = () => {
     const { gainDb, singerGainDb } = engine.store.get().voiceLevel;
-    setTurned({
-      hand: handRef.current,
-      finding: { gainDb, markDb: singerGainDb },
-    });
+    store.setState({ finding: { gainDb, markDb: singerGainDb } });
   };
 
   const letGo = () => {
     if (engine.store.get().voiceLevel.singerGainDb !== undefined) {
-      keepHand(handRef.current);
+      keepHand(store.getState().hand);
     }
-    setTurned({ hand: handRef.current });
+    store.setState({ finding: undefined });
   };
 
   const run = async (before: Promise<void>, signal: AbortSignal) => {
@@ -150,11 +149,11 @@ export const useSingAlong = (
       setStep({ kind: 'ready' });
     },
     turn: (gainDb) => {
-      handRef.current = turnHandle(gainDb, turned.finding);
-      setTurned({ ...turned, hand: handRef.current });
+      const { finding } = store.getState();
+      store.setState({ hand: turnHandle(gainDb, finding) });
     },
     keep: () => {
-      keepHand(handRef.current);
+      keepHand(store.getState().hand);
     },
   };
 };
