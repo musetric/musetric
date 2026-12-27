@@ -1,3 +1,4 @@
+import { toEpochMs } from '../common/epochTime.cross.js';
 import { median, pushWithin } from './clockReadings.es.js';
 import { createClockStall } from './clockStall.cross.js';
 import { createFirstReading } from './firstReading.js';
@@ -143,7 +144,7 @@ export const createEngineOutputClock = (
   const observeStand = (nowMs: number) => {
     const last = stand.read() === undefined ? published.read() : undefined;
     const { currentTime } = context;
-    const wallSeconds = (performance.timeOrigin + nowMs) / 1000;
+    const wallSeconds = toEpochMs(nowMs) / 1000;
     if (last && offsets.fallsBehind(currentTime - wallSeconds)) {
       const slack = Math.max(0, offsets.jitter() - last.renderAhead);
       stand.observe(currentTime, wallSeconds + last.clockOffset - slack);
@@ -168,10 +169,7 @@ export const createEngineOutputClock = (
       stand.forbid();
       return;
     }
-    contextOffset.push(
-      context.currentTime,
-      (performance.timeOrigin + nowMs) / 1000,
-    );
+    contextOffset.push(context.currentTime, toEpochMs(nowMs) / 1000);
     observeStand(nowMs);
     const heard = readHeard(context, nowMs);
     const trusted = heard.reported || !reported;

@@ -1,4 +1,5 @@
 import { createMessageChannel } from '@musetric/utils/cross/messageChannel';
+import { type PageTimeAnswer } from '../common/pageTime.cross.js';
 import { type HeardClock } from './protocol.cross.js';
 import { type CapturedChunk } from './timedChunkPusher.cross.js';
 
@@ -6,11 +7,6 @@ export type MicrophoneReaderOpen = {
   readable: ReadableStream<AudioData>;
   chunks: MessagePort;
   contextSampleRate: number;
-};
-
-export type PageTimeAnswer = {
-  askedAt: number;
-  pageMs: number;
 };
 
 export type MicrophoneReaderInboundMethods = {

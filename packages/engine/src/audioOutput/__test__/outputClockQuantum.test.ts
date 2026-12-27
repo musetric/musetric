@@ -150,15 +150,9 @@ describe('engine output clock by the render quantum', () => {
     },
   );
 
-  it.each([
-    { name: 'whole milliseconds', originStepMs: 0 },
-    { name: 'a time origin that moves by 1 ms', originStepMs: 1 },
-  ])('tells no stand of an even output by a clock of $name', (clockCase) => {
-    const { timeOrigin } = performance;
-    const readOrigin = vi.spyOn(performance, 'timeOrigin', 'get');
+  it('tells no stand of an even output by a clock of whole milliseconds', () => {
     const stands: string[] = [];
     for (const [startMs, timerUntoldMs] of clockPhases) {
-      readOrigin.mockReturnValue(timeOrigin);
       const fakeContext = createFakeContext(quantum);
       vi.advanceTimersByTime(startMs);
       const clock = createEngineOutputClock(fakeContext.context, 'quantum');
@@ -169,9 +163,6 @@ describe('engine output clock by the render quantum', () => {
         vi.advanceTimersByTime(Math.floor(frameMs) - playedMs);
         playedMs = Math.floor(frameMs);
         fakeContext.setUntold(frameMs - playedMs);
-        if (frame === 200) {
-          readOrigin.mockReturnValue(timeOrigin + clockCase.originStepMs);
-        }
         if (clock.readStand() !== undefined) {
           stands.push(`${startMs} + ${timerUntoldMs} ms, frame ${frame}`);
         }

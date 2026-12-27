@@ -6,6 +6,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type EngineAudioOutput } from '../../audioOutput/index.js';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
+import { toEpochMs } from '../../common/epochTime.cross.js';
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
 import { createEnginePlayer } from '../../player/index.js';
@@ -38,10 +39,7 @@ const toClock = (place: OutputPlace): NativeEvent => ({
 });
 
 const toOffset = (place: OutputPlace): unknown =>
-  expect.closeTo(
-    place.frame / rate - (performance.timeOrigin / 1000 + place.seconds),
-    4,
-  );
+  expect.closeTo(place.frame / rate - (toEpochMs(0) / 1000 + place.seconds), 4);
 
 type Stream = { clocks: number[]; plays: number };
 

@@ -1,4 +1,6 @@
+import { readEpochMs } from '../common/epochTime.cross.js';
 import { startFaultLog } from '../common/faultLog.cross.js';
+import { createPageTime } from '../common/pageTime.worker.js';
 import { createPlayhead } from '../player/playhead.cross.js';
 import { createPageFrames } from './pageFrames.worker.js';
 import {
@@ -29,11 +31,16 @@ self.addEventListener('error', reportError);
 self.addEventListener('unhandledrejection', reportError);
 self.addEventListener('messageerror', reportError);
 
+const pageTime = createPageTime(readEpochMs, (askedAt) => {
+  port.methods.askPageTime({ askedAt });
+});
+
 port.bindBoot(async (message) => {
   await createSpectrogramRuntime({
     port,
     dataPort: spectrogramDataChannel.inbound(message.dataPort),
-    playhead: createPlayhead(message.sampleRate),
+    playhead: createPlayhead(message.sampleRate, { now: pageTime.now }),
+    pageTime,
     sampleRate: message.sampleRate,
     profiling,
     keepAwake: message.keepAwake,
@@ -41,4 +48,5 @@ port.bindBoot(async (message) => {
     onRendered: renderHook?.notify,
   });
   port.methods.booted();
+  void pageTime.whenKnown();
 });

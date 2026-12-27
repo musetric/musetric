@@ -3,9 +3,9 @@ import {
   type PitchSpan,
   readPitchCourse,
 } from '@musetric/spectrogram';
+import { readEpochMs } from '../common/epochTime.cross.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
-import { readEpochMs } from '../player/playhead.cross.js';
 import { isPlaying, type VoiceBeyond } from '../state.js';
 import { type SungPitch } from './axis.cross.js';
 import {
