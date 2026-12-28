@@ -2,10 +2,8 @@ import MicIcon from '@mui/icons-material/Mic';
 import StopRoundedIcon from '@mui/icons-material/StopRounded';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import {
-  type CalibrationAction,
-  type FrameAction,
-} from '../calibration/HandleFrame.js';
+import { type FrameActions } from '../calibration/FrameButtons.js';
+import { type CalibrationLeavingWords } from '../calibration/useCalibrationOrder.js';
 
 export type SingingWindow = {
   running: boolean;
@@ -17,51 +15,49 @@ export type SingingWindow = {
   keep: () => void;
 };
 
-export type VoiceActions = {
-  sound: FrameAction;
-  wayOn: FrameAction;
+export type VoiceFinish = CalibrationLeavingWords & {
+  leave: () => void;
 };
 
 export const useVoiceActions = (
   singing: SingingWindow,
-  finish: Required<CalibrationAction>,
-): VoiceActions => {
+  finish: VoiceFinish,
+): FrameActions => {
   const { running, missed, again, turned, sing, stop, keep } = singing;
   const { t } = useTranslation();
-  const { set, singerGainDb, refused } = useEngineStore(
-    (state) => state.voiceLevel,
-  );
+  const { set, refused } = useEngineStore((state) => state.voiceLevel);
   if (running) {
     return {
-      sound: {
+      step: {
         label: t('pages.project.voiceCalibration.stop'),
         icon: <StopRoundedIcon color='error' />,
-        next: false,
+        stops: true,
         onClick: stop,
       },
-      wayOn: { label: finish.label, next: false },
     };
   }
-  const ready = refused || (singerGainDb !== undefined && !missed);
-  return {
-    sound: {
-      label: again
+  const goOn = () => {
+    keep();
+    finish.leave();
+  };
+  const next = { label: finish.label, onClick: goOn };
+  if (refused) {
+    return { step: next };
+  }
+  const ready = turned || (set && !missed);
+  const singAction = {
+    label:
+      again || ready
         ? t('pages.project.voiceCalibration.again')
         : t('pages.project.voiceCalibration.sing'),
-      icon: <MicIcon />,
-      next: !ready,
-      onClick: refused ? undefined : sing,
-    },
-    wayOn: {
-      label: finish.label,
-      next: ready,
-      onClick:
-        ready || set || turned
-          ? () => {
-              keep();
-              finish.onClick();
-            }
-          : undefined,
-    },
+    icon: <MicIcon />,
+    onClick: sing,
+  };
+  if (ready) {
+    return { step: next, aside: singAction };
+  }
+  return {
+    step: singAction,
+    aside: set ? { label: finish.skipLabel, onClick: goOn } : undefined,
   };
 };

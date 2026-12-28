@@ -39,8 +39,8 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
       <SingAlongContent
         lead={song.lead}
         finish={{
-          label: leaving.label,
-          onClick: () => {
+          ...leaving,
+          leave: () => {
             close();
             leaving.leave(song);
           },
