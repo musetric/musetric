@@ -1,10 +1,9 @@
 import { Box, Typography } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
 import { type FC, useEffect, useRef } from 'react';
-import { engine } from '../../../engine/engine.js';
-import { useEngineClock } from '../../../engine/enginePosition.js';
 import { followSeconds } from './followSeconds.js';
-import { getRunUpFigure, getRunUpShare, type RunUp } from './runUp.js';
+import { getRunUpShare, type RunUp } from './runUp.js';
+import { useRunUpFigure } from './useRunUpFigure.js';
 
 const viewSize = 120;
 const radius = 52;
@@ -17,15 +16,12 @@ const land = keyframes`
 export type CountPlateProps = {
   runUp: RunUp;
   words?: string;
-  bare?: boolean;
 };
 
 export const CountPlate: FC<CountPlateProps> = (props) => {
-  const { runUp, words, bare } = props;
+  const { runUp, words } = props;
   const ringRef = useRef<SVGCircleElement>(null);
-  const figure = useEngineClock((clock) =>
-    getRunUpFigure(runUp, clock / engine.opened.sampleRate),
-  );
+  const figure = useRunUpFigure(runUp);
 
   useEffect(
     () =>
@@ -71,7 +67,7 @@ export const CountPlate: FC<CountPlateProps> = (props) => {
             cy={viewSize / 2}
             r={radius}
             sx={{
-              fill: bare ? 'none' : 'rgba(18, 18, 18, 0.94)',
+              fill: 'rgba(18, 18, 18, 0.94)',
               stroke: 'rgba(255, 255, 255, 0.16)',
               strokeWidth: 8,
             }}

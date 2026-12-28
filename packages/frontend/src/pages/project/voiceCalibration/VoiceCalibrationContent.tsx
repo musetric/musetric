@@ -1,6 +1,6 @@
 import { type api } from '@musetric/api';
 import { heardBlockSeconds, isPlaying } from '@musetric/engine';
-import { type FC } from 'react';
+import { type FC, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
@@ -76,6 +76,19 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
     },
     finish,
   );
+  const lit = getLitWords(phase, playing || heard !== undefined, writing);
+  const onChoose = open ? calibration.choose : undefined;
+  const songWords = useMemo(
+    () => (
+      <PieceWords
+        subtitle={subtitle}
+        piece={piece}
+        lit={lit}
+        onChoose={onChoose}
+      />
+    ),
+    [subtitle, piece, lit, onChoose],
+  );
 
   return (
     <HandleFrame
@@ -97,18 +110,10 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
           songGainDb={songGainDb}
           handle={handle}
           counting={phase === 'counting'}
-          writing={writing}
           live={live}
         />
       }
-      words={
-        <PieceWords
-          subtitle={subtitle}
-          piece={piece}
-          lit={getLitWords(phase, playing || heard !== undefined, writing)}
-          onChoose={open ? calibration.choose : undefined}
-        />
-      }
+      words={songWords}
       songLine={
         <>
           <HandleSentence words={words} />
