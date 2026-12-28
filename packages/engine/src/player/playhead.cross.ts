@@ -17,7 +17,7 @@ export type SoundGap = {
 const isToldAfter = (line: PlayheadValue, gap: SoundGap) =>
   line.outputOffset !== undefined &&
   gap.offsetAfter !== undefined &&
-  Math.abs(line.outputOffset - gap.offsetAfter) <
+  Math.abs(line.outputOffset - gap.offsetAfter) <=
     Math.abs(line.outputOffset - gap.offsetBefore);
 
 export type SentStop = {
