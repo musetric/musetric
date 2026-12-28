@@ -4,10 +4,12 @@ import { type RecordingPiece } from '../phrases.es.js';
 import { findPlaces } from '../places.es.js';
 import {
   createChance,
+  type Glide,
   notes,
   phrases,
   sing,
   type Singing,
+  singInstead,
   songSeconds,
   stepSeconds,
 } from './singing.js';
@@ -43,6 +45,27 @@ const findOfLooseSinger = (seed: number) => {
     lateAt: (phrase) => late[phrase],
   });
 };
+
+const singInAnotherKey = (seed: number) => {
+  const chance = createChance(seed);
+  const cents = phrases.map(() => 200 * (chance() - 0.5) - 600);
+  return findSung({ centsAt: (phrase) => cents[phrase] });
+};
+
+const findInstead = (toSing: readonly Glide[], sung: readonly Glide[]) =>
+  findPlaces({
+    stepSeconds,
+    lead: singInstead(3, toSing),
+    recording: singInstead(3, sung),
+    phrases,
+    pieces: wholeTake,
+  }).places;
+
+const lower = (glide: Glide, cents: number): Glide => ({
+  ...glide,
+  from: glide.from - cents,
+  to: glide.to - cents,
+});
 
 const listKindsOfThreeLate = (first: (typeof notes)[number]) => {
   const [, , last = first] = notes.filter(
@@ -179,6 +202,50 @@ describe('findPlaces', () => {
     expect(
       findSung({ lateAt: (phrase) => (phrase >= 5 ? 0.25 : 0) }, pieces),
     ).toEqual([]);
+  });
+
+  it('keeps in time a take that is sung in another key', () => {
+    const seeds = Array.from({ length: 10 }, (_, index) => index + 11);
+
+    for (const found of seeds.map(singInAnotherKey)) {
+      expect(found).toHaveLength(phrases.length);
+      for (const place of found) {
+        expect(place.kind).toBe('pitch');
+        expect(place.cents).toBeLessThan(-450);
+        expect(place.lateSeconds).toBeCloseTo(0, 1);
+      }
+    }
+  });
+
+  it('does not take a low note for the same note beside it', () => {
+    const [, , , { start }] = phrases;
+    const short = { start, end: start + 0.35, from: 5600, to: 5600 };
+    const long = { ...short, start: start + 0.4, end: start + 2.5 };
+
+    const [place, ...others] = findInstead(
+      [short, long],
+      [lower(short, 180), long],
+    );
+
+    expect(others).toEqual([]);
+    expect(place.kind).toBe('pitch');
+    expect(place.cents).toBeCloseTo(-180, -1);
+  });
+
+  it('does not take a low falling line for an early one', () => {
+    const [, , , { start }] = phrases;
+    const held = { start, end: start + 0.4, from: 5600, to: 5600 };
+    const falling = { ...held, start: start + 0.5, end: start + 1.5, to: 5000 };
+
+    const [place, ...others] = findInstead(
+      [held, falling],
+      [held, lower(falling, 180)],
+    );
+
+    expect(others).toEqual([]);
+    expect(place.start).toBeGreaterThanOrEqual(held.end);
+    expect(place.kind).toBe('pitch');
+    expect(place.cents).toBeCloseTo(-160, -2);
   });
 
   it('does not call one late phrase of its own take steady', () => {

@@ -56,6 +56,9 @@ const createNotes = (): SungNote[] => {
 
 export const notes = createNotes();
 
+const getVibrato = (seconds: number): number =>
+  vibratoCents * Math.sin(2 * Math.PI * vibratoHertz * seconds);
+
 export type Singing = {
   centsAt?: (phrase: number, seconds: number) => number;
   lateAt?: (phrase: number, seconds: number) => number;
@@ -71,9 +74,29 @@ export const sing = (singing: Singing = {}): Float32Array => {
     const to = Math.round(note.end / stepSeconds);
     for (let step = from; step < to; step += 1) {
       const seconds = step * stepSeconds;
-      const wave = Math.sin(2 * Math.PI * vibratoHertz * seconds);
       line[step + late] =
-        note.cents + vibratoCents * wave + centsAt(note.phrase, seconds);
+        note.cents + getVibrato(seconds) + centsAt(note.phrase, seconds);
+    }
+  }
+  return line;
+};
+
+export type Glide = SongSpan & {
+  from: number;
+  to: number;
+};
+
+export const singInstead = (
+  phrase: number,
+  glides: readonly Glide[],
+): Float32Array => {
+  const line = sing({ isSung: (index) => index !== phrase });
+  for (const { start, end, from, to } of glides) {
+    const last = Math.round(end / stepSeconds);
+    for (let step = Math.round(start / stepSeconds); step < last; step += 1) {
+      const seconds = step * stepSeconds;
+      const passed = (seconds - start) / (end - start);
+      line[step] = from + (to - from) * passed + getVibrato(seconds);
     }
   }
   return line;

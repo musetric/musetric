@@ -69,6 +69,17 @@ describe('judgeVoice', () => {
     expect(head.seconds).toBeLessThan(note.end);
   });
 
+  it('points to the note of the octave that the line is sung in', () => {
+    const turn = (singing: Singing) =>
+      judgeSung(singing).arrows.map((arrow) => arrow.turn);
+    const lowKey = (phrase: number) => (phrase % 2 ? -560 : -640);
+
+    expect(new Set(turn({ centsAt: lowKey }))).toEqual(new Set(['up']));
+    expect(
+      turn({ centsAt: (phrase) => (phrase === 3 ? 300 : 0) - 1200 }),
+    ).toEqual(['down']);
+  });
+
   it('points from when a phrase was sung to when it is due', () => {
     const [arrow] = judgeSung({ lateAt: inPhrase(3, 0.3) }).arrows;
     const { tail, head } = arrow;

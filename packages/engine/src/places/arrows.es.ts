@@ -1,7 +1,7 @@
 import { getCommonSeconds, type SongSpan } from './coverage.es.js';
 import { getHeldSpan, isLongEnough } from './notes.es.js';
 import {
-  foldOctave,
+  foldBeside,
   median,
   type PitchPair,
   type StepSpan,
@@ -13,16 +13,22 @@ const asideCentsInStep = 0.5;
 const nearestSungSeconds = 0.12;
 const tailSeconds = 0.15;
 
+type Miss = Pick<MissRun, 'from' | 'to' | 'kind' | 'cents' | 'lateSeconds'>;
+
 type HeldStep = { step: number; sung: number; off: number };
 
-const listHeldSteps = (note: StepSpan, pair: PitchPair): HeldStep[] => {
+const listHeldSteps = (
+  note: StepSpan,
+  miss: Miss,
+  pair: PitchPair,
+): HeldStep[] => {
   const held = getHeldSpan(note, pair.stepSeconds);
   const steps: HeldStep[] = [];
   for (let { from: step } = held; step < held.to; step += 1) {
     const sung = pair.recording[step];
     const lead = pair.lead[step];
     if (sung && lead) {
-      steps.push({ step, sung, off: foldOctave(sung - lead) });
+      steps.push({ step, sung, off: foldBeside(sung - lead, miss.cents) });
     }
   }
   return steps;
@@ -33,8 +39,6 @@ const getOff = (steps: readonly HeldStep[]): number =>
 
 const getSung = (steps: readonly HeldStep[]): number =>
   median(steps.map((held) => held.sung));
-
-type Miss = Pick<MissRun, 'from' | 'to' | 'kind' | 'cents' | 'lateSeconds'>;
 
 const findCalmSteps = (
   steps: readonly HeldStep[],
@@ -80,7 +84,7 @@ const drawPitchArrow = (
   pair: PitchPair,
 ): DrawnArrow | undefined => {
   const worst = notes
-    .map((note) => ({ note, steps: listHeldSteps(note, pair) }))
+    .map((note) => ({ note, steps: listHeldSteps(note, miss, pair) }))
     .filter((held) => held.steps.length > 0)
     .map((held) => ({ ...held, off: getOff(held.steps) }))
     .filter((held) => Math.sign(held.off) === Math.sign(miss.cents))

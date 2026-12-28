@@ -1,7 +1,7 @@
-import { farthestDistance, measureDistance, unitCents } from './distance.es.js';
+import { measureDistance } from './distance.es.js';
+import { isNearMove, measureFit, weighMoment } from './fit.es.js';
 import {
   leastSungShare,
-  median,
   type PitchPair,
   readDifference,
   type StepSpan,
@@ -9,11 +9,9 @@ import {
 
 const gridSeconds = 0.02;
 const steadyReachSeconds = 0.4;
-const steadyFarCents = 200;
 const steadyGain = 0.99;
 export const noteReachSeconds = 0.5;
 const aroundSeconds = 0.8;
-const silenceDistance = 1;
 const movePrice = 0.2;
 
 export const listMoves = (
@@ -38,38 +36,36 @@ const listSungSteps = (span: StepSpan, pair: PitchPair): number[] => {
   return steps;
 };
 
-const measureMoved = (
+const listMoved = (
   steps: readonly number[],
-  move: number,
+  lateSteps: number,
   pair: PitchPair,
-): number => {
-  const sum = steps.reduce((total, step) => {
-    const cents = readDifference(pair, step, move);
-    return (
-      total +
-      (cents === undefined
-        ? unitCents
-        : Math.min(steadyFarCents, Math.abs(cents)))
-    );
-  }, 0);
-  return sum / steps.length;
+): number[] =>
+  steps
+    .map((step) => readDifference(pair, step, lateSteps))
+    .filter((cents) => cents !== undefined);
+
+export type LinePart = StepSpan & {
+  share: number;
 };
 
 export const findLateness = (
-  phrases: readonly StepSpan[],
+  parts: readonly LinePart[],
   moves: readonly number[],
   pair: PitchPair,
 ): number => {
-  const sung = phrases
-    .map((phrase) => listSungSteps(phrase, pair))
-    .filter((steps) => steps.length > 0);
+  const sung = parts
+    .map((part) => ({ share: part.share, steps: listSungSteps(part, pair) }))
+    .filter((part) => part.steps.length > 0);
   let least = Infinity;
   let [found] = moves;
   for (const move of moves) {
-    const sum = sung.reduce(
-      (total, steps) => total + measureMoved(steps, move, pair),
-      0,
-    );
+    const sum = sung.reduce((total, part) => {
+      const { share, steps } = part;
+      const moved = listMoved(steps, move, pair);
+      const { misfit } = measureFit(moved, steps.length - moved.length);
+      return total + share * misfit;
+    }, 0);
     if (sum < least * steadyGain) {
       least = sum;
       found = move;
@@ -79,10 +75,10 @@ export const findLateness = (
 };
 
 export const findSteadyLateness = (
-  phrases: readonly StepSpan[],
+  parts: readonly LinePart[],
   pair: PitchPair,
 ): number =>
-  findLateness(phrases, listMoves(steadyReachSeconds, pair.stepSeconds), pair);
+  findLateness(parts, listMoves(steadyReachSeconds, pair.stepSeconds), pair);
 
 export type LaidPhrase = StepSpan & {
   steadySteps: number;
@@ -93,6 +89,7 @@ export const findNoteLateness = (
   phrase: LaidPhrase,
   pair: PitchPair,
 ): number => {
+  const { steadySteps } = phrase;
   const around = Math.round(aroundSeconds / pair.stepSeconds);
   const steps = listSungSteps(
     {
@@ -103,29 +100,25 @@ export const findNoteLateness = (
   );
   let least = Infinity;
   let found = 0;
+  let near = 0;
   for (const move of listMoves(noteReachSeconds, pair.stepSeconds)) {
     const lateSeconds = Math.abs(move) * pair.stepSeconds;
     if (movePrice * measureDistance({ cents: 0, lateSeconds }) >= least) {
       break;
     }
-    const differences = steps
-      .map((step) => readDifference(pair, step, phrase.steadySteps + move))
-      .filter((cents) => cents !== undefined);
-    if (differences.length < steps.length * leastSungShare) {
+    const moved = listMoved(steps, steadySteps + move, pair);
+    if (moved.length < steps.length * leastSungShare) {
       continue;
     }
-    const cents = median(differences);
-    const left = differences.reduce(
-      (sum, value) =>
-        sum + Math.min(farthestDistance, Math.abs(value - cents) / unitCents),
-      (steps.length - differences.length) * silenceDistance,
-    );
-    const cost =
-      left / steps.length + movePrice * measureDistance({ cents, lateSeconds });
+    const { cents, misfit } = measureFit(moved, steps.length - moved.length);
+    const cost = misfit + movePrice * measureDistance({ cents, lateSeconds });
     if (cost < least) {
       least = cost;
       found = move;
+      near = isNearMove(move, pair) ? move : near;
     }
   }
-  return found;
+  return found === near || weighMoment(note, found, steadySteps, pair).proven
+    ? found
+    : near;
 };
