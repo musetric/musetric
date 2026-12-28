@@ -109,7 +109,7 @@ mod tests {
                 steady.climbs(position.written_nanos, 960.0)
             }
         });
-        let first = climbs.iter().position(|climbs| !climbs);
+        let first = climbs.iter().position(|still| !still);
         assert_eq!(first, Some(9));
     }
 }
