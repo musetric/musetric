@@ -164,12 +164,12 @@ describe('the level of the voice', () => {
     });
   });
 
-  it('keeps nothing after less than 3 s of singing', async () => {
+  it('keeps nothing after less than 1 s of singing', async () => {
     const stand = openStand();
-    const measure = await stand.singTake(sung(-40, 2.9));
+    const measure = await stand.singTake(sung(-40, 0.9));
     expect(measure).toEqual({
       kind: 'short',
-      sungSeconds: 2.9,
+      sungSeconds: 0.9,
       singingSeconds: 8,
     });
     expect(stand.storage.has(voiceLevelStorageKey)).toBe(false);

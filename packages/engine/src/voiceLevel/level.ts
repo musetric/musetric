@@ -1,7 +1,7 @@
 export const voiceWithoutLeadDb = -16.5;
 export const floorSeconds = 1.5;
 export const singingSeconds = 8;
-export const leastSungSeconds = 3;
+export const leastSungSeconds = 1;
 export const quietRoomDb = 20;
 export const leastGainDb = -20;
 export const mostGainDb = 45;

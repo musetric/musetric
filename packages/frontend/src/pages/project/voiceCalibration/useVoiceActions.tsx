@@ -25,7 +25,9 @@ export const useVoiceActions = (
 ): FrameActions => {
   const { running, missed, again, turned, sing, stop, keep } = singing;
   const { t } = useTranslation();
-  const { set, refused } = useEngineStore((state) => state.voiceLevel);
+  const { set, refused, singerGainDb } = useEngineStore(
+    (state) => state.voiceLevel,
+  );
   if (running) {
     return {
       step: {
@@ -45,11 +47,11 @@ export const useVoiceActions = (
     return { step: next };
   }
   const ready = turned || (set && !missed);
+  const sungBefore = again || singerGainDb !== undefined;
   const singAction = {
-    label:
-      again || ready
-        ? t('pages.project.voiceCalibration.again')
-        : t('pages.project.voiceCalibration.sing'),
+    label: sungBefore
+      ? t('pages.project.voiceCalibration.again')
+      : t('pages.project.voiceCalibration.sing'),
     icon: <MicIcon />,
     onClick: sing,
   };
