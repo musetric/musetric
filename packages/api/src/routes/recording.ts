@@ -125,7 +125,7 @@ export namespace changeTake {
     paramsSchema: recordingParamsSchema.extend({ takeId: z.string() }),
     requestSchema: z.object({
       octave: z.int().min(-1).max(1).optional(),
-      gainDb: z.number().min(-24).max(24).optional(),
+      gainDb: z.number().min(-100).max(100).optional(),
       movedFrames: z.int().min(-96_000).max(96_000).optional(),
     }),
     responseSchema: z.object({

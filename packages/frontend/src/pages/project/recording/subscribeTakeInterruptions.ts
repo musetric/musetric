@@ -3,6 +3,7 @@ import { subscribeSystemBack } from '../../../app/systemBack.js';
 import { engine } from '../../../engine/engine.js';
 import { getCalibrationDevice } from '../calibration/calibrationPlace.js';
 import { useProjectStore } from '../store.js';
+import { passingWords } from './afterTake/takeWord.js';
 
 export const subscribeTakeInterruptions = (): (() => void) => {
   const { setTakeEndedInBackground, setDoneWork, setQuietTakeWords } =
@@ -24,6 +25,8 @@ export const subscribeTakeInterruptions = (): (() => void) => {
       if (started) {
         setTakeEndedInBackground(false);
         setDoneWork(undefined);
+        const { quietTakeWords } = useProjectStore.getState();
+        setQuietTakeWords([...quietTakeWords, ...passingWords]);
       }
     },
   );

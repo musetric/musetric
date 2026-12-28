@@ -126,6 +126,22 @@ describe('the level of the voice', () => {
     expect(stand.store.get().voiceLevel.gainDb).toBe(6);
   });
 
+  it('stands as never set while it is calibrated anew, and as before if nothing was', async () => {
+    const stand = openStand();
+    await stand.keepVoice(-40);
+    const read = () => stand.store.get().voiceLevel;
+    const before = read();
+    const unset = { gainDb: 0, singerGainDb: undefined, set: false };
+    const letGo = stand.voiceLevel.holdUnset();
+    expect(read()).toMatchObject(unset);
+    letGo();
+    expect(read()).toEqual(before);
+    const release = stand.voiceLevel.holdUnset();
+    stand.voiceLevel.keepHeard({ heardDb: -12, asideDb: 0 });
+    release();
+    expect(read()).toMatchObject({ gainDb: 12, set: true });
+  });
+
   it('is missing for each microphone nobody set, and for no other', async () => {
     const stand = openStand();
     const isMissing = () => stand.store.get().voiceLevel.missing;

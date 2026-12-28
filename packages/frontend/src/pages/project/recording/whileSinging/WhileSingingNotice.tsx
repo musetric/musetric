@@ -6,9 +6,17 @@ import { engine } from '../../../../engine/engine.js';
 import { useEngineStore } from '../../../../engine/useEngineStore.js';
 import { useProjectStore } from '../../store.js';
 import { useTakeSong } from '../../takeSong.js';
+import { calibrateAnew } from '../../voiceCalibration/calibrateAnew.js';
 import { openVoiceCalibration } from '../../voiceCalibration/openVoiceCalibration.js';
+import {
+  correctBoth,
+  correctEndingTake,
+  correctTake,
+} from '../afterTake/correctTake.js';
+import { loudnessWords } from '../afterTake/takeWord.js';
+import { LoudnessNotice } from '../LoudnessNotice.js';
+import { OverloadNotice } from './OverloadNotice.js';
 import { hearSinging, type Singing } from './sungWord.js';
-import { SungWordNotice } from './SungWordNotice.js';
 
 export type WhileSingingNoticeProps = {
   project: api.project.Item;
@@ -25,12 +33,12 @@ export const WhileSingingNotice: FC<WhileSingingNoticeProps> = (props) => {
   const setQuietWords = useProjectStore((state) => state.setQuietTakeWords);
   const [singing, setSinging] = useState<Singing>({ farTimes: 0 });
 
+  const { gainDb, asideDb, songReachesMicrophone, refused } = voiceLevel;
+  const singer =
+    lead && !songReachesMicrophone
+      ? { lead, wantedDb: songGainDb + asideDb }
+      : undefined;
   if (singing.run !== run) {
-    const { gainDb, asideDb, songReachesMicrophone } = voiceLevel;
-    const singer =
-      lead && !songReachesMicrophone
-        ? { lead, wantedDb: songGainDb + asideDb }
-        : undefined;
     setSinging(hearSinging(singing, run, { gainDb, singer }));
   }
 
@@ -38,23 +46,46 @@ export const WhileSingingNotice: FC<WhileSingingNoticeProps> = (props) => {
   if (!word || quietWords.includes(word.kind)) {
     return undefined;
   }
-  const close = () => {
-    setQuietWords([...quietWords, word.kind]);
+  const stopAnd = (next: () => void) => {
+    void engine.player.stop().then(next);
+  };
+  if (word.kind === 'broken') {
+    const close = () => {
+      setQuietWords([...quietWords, word.kind]);
+    };
+    const calibrate = () => {
+      close();
+      stopAnd(() => {
+        openVoiceCalibration('take', song);
+      });
+    };
+    return (
+      <OverloadNotice
+        onCalibrate={refused ? undefined : calibrate}
+        onClose={close}
+      />
+    );
+  }
+  if (!singer) {
+    return undefined;
+  }
+  const ending = { projectId: project.id, singer };
+  const calibrate = () => {
+    void correctEndingTake({ ...ending, correct: correctTake });
+    stopAnd(() => {
+      calibrateAnew(song);
+    });
   };
   return (
-    <SungWordNotice
+    <LoudnessNotice
       word={word}
-      onCalibrate={
-        voiceLevel.refused
-          ? undefined
-          : () => {
-              close();
-              void engine.player.stop().then(() => {
-                openVoiceCalibration('take', song);
-              });
-            }
-      }
-      onClose={close}
+      onFix={() => {
+        void correctEndingTake({ ...ending, correct: correctBoth });
+      }}
+      onCalibrate={refused ? undefined : calibrate}
+      onClose={() => {
+        setQuietWords([...quietWords, ...loudnessWords]);
+      }}
     />
   );
 };

@@ -122,7 +122,7 @@ export const createProjectWorkerRuntime = (
   const hearTake = createTakeHearing({
     sampleRate,
     getSinger: audio.getSinger,
-    onHeard: port.methods.takeHeard,
+    answers: port.methods,
   });
 
   const rooms = createProjectRooms({
@@ -321,10 +321,11 @@ export const createProjectWorkerRuntime = (
       const room = rooms.delivering(takeId);
       if (room) {
         const held = await room.takes.finish(takeId, sequence);
-        if (held && room === rooms.shown()) {
-          audio.holdTake(held);
-          void hearTake(held, lifetime.signal);
+        const shown = room === rooms.shown() ? held : undefined;
+        if (shown) {
+          audio.holdTake(shown);
         }
+        void hearTake(takeId, shown, lifetime.signal);
       } else {
         await draft?.waitForFlush(sequence);
         closeDraft();
@@ -344,7 +345,7 @@ export const createProjectWorkerRuntime = (
       if (kept === 'recording' && finishedTakeId !== takeId) {
         showSavedTake(takeId);
       }
-      void hearTake(hostedTakes.held(takeId), lifetime.signal);
+      void hearTake(takeId, hostedTakes.held(takeId), lifetime.signal);
     },
     followHostedLoopTry: (message) => {
       enterRoom(message.projectId);
@@ -354,7 +355,9 @@ export const createProjectWorkerRuntime = (
     settleLoopTry: (message) => {
       const loopTry = loopTries.settle(message.keep);
       port.methods.loopTrySettled({ loopTry });
-      void hearTake(loopTry && loopTries.held(loopTry.id), lifetime.signal);
+      if (loopTry) {
+        void hearTake(loopTry.id, loopTries.held(loopTry.id), lifetime.signal);
+      }
     },
     selectLoopTry: (message) => {
       loopTries.select(message.tryId);

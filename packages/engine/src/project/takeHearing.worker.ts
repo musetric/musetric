@@ -1,6 +1,6 @@
 import { measureTakeLoudness } from '../takeLoudness/measure.worker.js';
-import { type HeardTake } from '../takeLoudness/protocol.cross.js';
 import { measureTakeShift } from '../takeShift/measure.worker.js';
+import { type EngineProjectInboundMethods } from './protocol.cross.js';
 import { type Singer } from './sungPages.worker.js';
 import { type HeldTake } from './takePages.worker.js';
 import { sungSources } from './takeSources.worker.js';
@@ -9,10 +9,11 @@ import { type TakeSource } from './takeTracks.worker.js';
 export type CreateTakeHearingOptions = {
   sampleRate: number;
   getSinger: () => Singer | undefined;
-  onHeard: (heard: HeardTake) => void;
+  answers: Pick<EngineProjectInboundMethods, 'takeHeard' | 'takeUnheard'>;
 };
 
 export type HearTake = (
+  takeId: string,
   take: HeldTake | undefined,
   lifetime: AbortSignal,
 ) => Promise<void>;
@@ -20,7 +21,7 @@ export type HearTake = (
 export const createTakeHearing = (
   options: CreateTakeHearingOptions,
 ): HearTake => {
-  const { sampleRate, getSinger, onHeard } = options;
+  const { sampleRate, getSinger, answers } = options;
   let hearing = new AbortController();
 
   const measureShift = async (
@@ -40,8 +41,9 @@ export const createTakeHearing = (
     }
   };
 
-  return async (take, lifetime) => {
+  return async (takeId, take, lifetime) => {
     if (!take) {
+      answers.takeUnheard({ takeId });
       return;
     }
     hearing.abort();
@@ -53,11 +55,11 @@ export const createTakeHearing = (
       const runs = await measureTakeLoudness(sources, sampleRate, signal);
       const lateSeconds = await measureShift(sources, signal);
       own.signal.throwIfAborted();
-      const { takeId, gainDb } = take;
-      onHeard({ takeId, gainDb, runs, lateSeconds });
+      answers.takeHeard({ takeId, gainDb: take.gainDb, runs, lateSeconds });
     } catch (error) {
       if (!signal.aborted) {
         console.error('Failed to measure the loudness of a take', error);
+        answers.takeUnheard({ takeId });
       }
     }
   };

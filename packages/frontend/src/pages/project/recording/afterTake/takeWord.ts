@@ -17,6 +17,20 @@ export type TakeWord =
   | { kind: 'uneven'; offsetDb: number; leastDb: number; mostDb: number }
   | { kind: 'shift'; lateSeconds: number; calibrated: boolean };
 
+export type LoudnessWord = Extract<TakeWord, { kind: 'steady' | 'far' }>;
+
+export const isLoudnessWord = (word: TakeWord): word is LoudnessWord =>
+  word.kind === 'steady' || word.kind === 'far';
+
+export const loudnessWords: TakeWord['kind'][] = ['steady', 'far'];
+
+export const passingWords: TakeWord['kind'][] = [
+  'broken',
+  'none',
+  'uneven',
+  'shift',
+];
+
 export type SungTiming = Pick<
   EngineState,
   'latencySource' | 'latencyConfirmed'
@@ -104,6 +118,9 @@ export const isNews = (heard: HeardWord, before: readonly HeardWord[]) => {
     return false;
   }
   const { kind } = heard.word;
+  if (kind === 'far') {
+    return true;
+  }
   const compared =
     kind === 'uneven' || kind === 'steady' ? before : before.slice(-1);
   return !compared.some((earlier) => isSame(heard, earlier));

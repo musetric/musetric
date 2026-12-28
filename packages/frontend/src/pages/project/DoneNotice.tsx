@@ -32,6 +32,7 @@ export const DoneNotice: FC = () => {
   const texts: Record<DoneWork, string> = {
     takeInTime: t('pages.project.done.takeInTime'),
     takeAsLoud: t('pages.project.done.takeAsLoud'),
+    bothAsLoud: t('pages.project.done.bothAsLoud'),
     calibrationsForgotten: t('pages.project.done.calibrationsForgotten'),
   };
   return <Alert severity='success'>{texts[done]}</Alert>;

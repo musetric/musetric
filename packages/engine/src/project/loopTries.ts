@@ -58,6 +58,9 @@ export const createLoopTries = (
         port.methods.deleteLoopTry({ tryId });
       },
       discardLoopTries: () => {
+        for (const tryId of store.get().droppedTryIds) {
+          heardTakes.drop(tryId);
+        }
         port.methods.discardLoopTries();
       },
       insertLoopTry: async (projectId, tryId) => {

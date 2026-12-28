@@ -71,14 +71,48 @@ it('names a take that heard the song from the speaker, without its shift', () =>
   expect(store.get().takeShift).toBeUndefined();
 });
 
-it('knows how loud the singing is only while a take is written', () => {
+it('keeps what was heard of a take through Play, until the next recording', () => {
   const { store, heardTakes, setRecording } = open();
-  const heard = { songSeconds: 0, tempo: 1, lufs: [-20], topDb: [-9] };
+  heardTakes.expect('take');
+  store.update((state) => {
+    state.transport.playing = true;
+  });
+  heardTakes.hear(heardAs('take'));
+  expect(store.get().heardTake?.takeId).toBe('take');
   setRecording(true);
-  heardTakes.hearSinging({ heard });
+  expect(store.get().heardTake).toBeUndefined();
+});
+
+const heard = { songSeconds: 0, tempo: 1, lufs: [-20], topDb: [-9] };
+
+const sing = () => {
+  const song = open();
+  song.heardTakes.hearSinging({ heard });
+  expect(song.store.get().sungLoudness).toBeUndefined();
+  song.setRecording(true);
+  song.heardTakes.hearSinging({ heard });
+  song.setRecording(false);
+  song.heardTakes.expect('take');
+  expect(song.store.get().sungLoudness).toEqual(heard);
+  return song;
+};
+
+it('knows how loud the singing was until the take itself is heard', () => {
+  const { store, heardTakes } = sing();
+  heardTakes.hear(heardAs('other'));
   expect(store.get().sungLoudness).toEqual(heard);
-  setRecording(false);
+  heardTakes.hear(heardAs('take'));
   expect(store.get().sungLoudness).toBeUndefined();
-  heardTakes.hearSinging({ heard });
+});
+
+it('forgets the singing of a take that is never heard, and at the next one', () => {
+  const { store, heardTakes } = sing();
+  heardTakes.miss({ takeId: 'other' });
+  expect(store.get().sungLoudness).toEqual(heard);
+  heardTakes.miss({ takeId: 'take' });
   expect(store.get().sungLoudness).toBeUndefined();
+
+  const next = sing();
+  next.setRecording(true);
+  expect(next.store.get().sungLoudness).toBeUndefined();
 });

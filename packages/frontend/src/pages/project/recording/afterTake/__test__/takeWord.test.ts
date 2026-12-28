@@ -95,6 +95,15 @@ describe('the word after a take', () => {
     expect(isNews(heard(-2.5, 4), [heard(-2.3), nothing])).toBe(true);
   });
 
+  it('says after each take how far aside it stands', () => {
+    const heard: HeardWord = {
+      takeId: 'take',
+      gainDb: 0,
+      word: { kind: 'far', offsetDb: 11 },
+    };
+    expect(isNews(heard, [heard])).toBe(true);
+  });
+
   it('says the same shift again only when it changed by 0.05 s', () => {
     const heard = (lateSeconds: number, gainDb = 0): HeardWord => ({
       takeId: String(lateSeconds),

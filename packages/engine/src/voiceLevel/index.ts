@@ -87,6 +87,7 @@ export type EngineVoiceLevel = {
   setGain: (gainDb: number) => void;
   forget: () => void;
   holdUnlimited: () => () => void;
+  holdUnset: () => () => void;
   skip: () => () => void;
   listen: (
     lead: api.leadLoudness.get.Response | undefined,
@@ -203,6 +204,14 @@ export const createEngineVoiceLevel = (
       refresh();
       return () => {
         unlimited = false;
+        refresh();
+      };
+    },
+    holdUnset: () => {
+      const show = kept.hide(store.get().voiceLevel.inputKey);
+      refresh();
+      return () => {
+        show();
         refresh();
       };
     },
