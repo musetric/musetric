@@ -1,5 +1,6 @@
 import { type api } from '@musetric/api';
 import { heardBlockSeconds, type HeardRun } from '@musetric/engine';
+import { runUpSeconds } from '../count/runUp.js';
 import {
   drawWaveBars,
   type WaveBar,
@@ -7,15 +8,23 @@ import {
   type WaveCanvas,
   waveColors,
 } from '../waves/waveBars.js';
+import {
+  drawCursor,
+  drawFigure,
+  drawFlash,
+  drawStart,
+  type MarkColors,
+} from './drawMarks.js';
+import { crossingSeconds, type ShownPiece } from './pieceMotion.js';
+import { type Span } from './pieceView.js';
 
 const waveMargin = 5;
-const airSeconds = 0.7;
 const overSingerDb = 5;
 const quietestDb = -90;
 const singerOpacity = 0.6;
 const asideOpacity = 0.22;
 const mutedOpacity = 0.25;
-const countOpacity = 0.35;
+const aheadOpacity = 0.34;
 
 export type Levels = readonly (number | undefined)[];
 
@@ -55,11 +64,6 @@ const levelAt = (blocks: Blocks, seconds: number): number => {
   return before + (after - before) * (place - index);
 };
 
-export type Span = {
-  from: number;
-  to: number;
-};
-
 const findLoudest = (blocks: Blocks, piece: Span): number => {
   const { blockSeconds, levels } = blocks;
   const inside = levels.slice(
@@ -79,27 +83,55 @@ export type DrawnPiece = {
   piece: Span;
   singer: Blocks & { heard: boolean };
   voice?: DrawnVoice;
-  counting: boolean;
+  sung: boolean;
+};
+
+const fadeSinger = (drawn: DrawnPiece, past: number) => {
+  const { piece, singer, sung } = drawn;
+  const crossed = sung ? Math.min(1, Math.max(0, past / crossingSeconds)) : 1;
+  const fade = (from: number, to: number) => from + (to - from) * crossed;
+  return (seconds: number): number => {
+    const after = seconds - piece.from;
+    if (sung && after < 0 && after >= -runUpSeconds) {
+      return fade(after <= past ? singerOpacity : aheadOpacity, asideOpacity);
+    }
+    if (after < 0 || seconds >= piece.to || !singer.heard) {
+      return asideOpacity;
+    }
+    return fade(aheadOpacity, singerOpacity);
+  };
 };
 
 type PieceBars = Record<'singer' | 'voice', WaveBar[]>;
 
 const gatherBars = (
   drawn: DrawnPiece,
-  view: Span,
-  barSeconds: number,
-  toBar: (seconds: number, levelDb: number) => WaveBar,
+  shown: ShownPiece,
+  canvas: WaveCanvas,
 ): PieceBars => {
   const { piece, singer, voice } = drawn;
+  const { startX, perSecond } = shown.view;
+  const { width, height } = canvas;
+  const topDb = findLoudest(singer, piece) + overSingerDb;
+  const opacityAt = fadeSinger(drawn, shown.seconds - piece.from);
+  const toBar = (seconds: number, levelDb: number): WaveBar => {
+    const share = Math.min(1, 10 ** ((levelDb - topDb) / 20));
+    const half = (share * (height - 2 * waveMargin)) / 2;
+    return {
+      x: startX + (seconds - piece.from) * perSecond,
+      top: height / 2 - half,
+      bottom: height / 2 + half,
+    };
+  };
   const bars: PieceBars = { singer: [], voice: [] };
-  const firstBar = Math.floor(view.from / barSeconds);
-  const lastBar = Math.ceil(view.to / barSeconds);
+  const firstBar = Math.floor(-startX / waveBarStep);
+  const lastBar = Math.ceil((width - startX) / waveBarStep);
   for (let bar = firstBar; bar <= lastBar; bar += 1) {
-    const seconds = (bar + 0.5) * barSeconds;
+    const seconds = piece.from + ((bar + 0.5) * waveBarStep) / perSecond;
     const inside = seconds >= piece.from && seconds < piece.to;
     bars.singer.push({
       ...toBar(seconds, seconds < 0 ? quietestDb : levelAt(singer, seconds)),
-      opacity: inside && singer.heard ? singerOpacity : asideOpacity,
+      opacity: opacityAt(seconds),
     });
     if (voice && inside && seconds < voice.levels.length * voice.blockSeconds) {
       bars.voice.push({
@@ -111,37 +143,22 @@ const gatherBars = (
   return bars;
 };
 
-export type PieceCursor = {
-  seconds: number;
-  color: string;
+export type PieceColors = MarkColors & {
+  cursor?: string;
+  still: boolean;
 };
 
 export const drawPiece = (
   canvas: WaveCanvas,
   drawn: DrawnPiece,
-  cursor: PieceCursor | undefined,
+  shown: ShownPiece,
+  colors: PieceColors,
 ): void => {
-  const { context, width, height } = canvas;
-  const { piece, singer, voice, counting } = drawn;
-  const view = { from: piece.from - airSeconds, to: piece.to + airSeconds };
-  const perSecond = width / (view.to - view.from);
-  const toX = (seconds: number) => (seconds - view.from) * perSecond;
-  const topDb = findLoudest(singer, piece) + overSingerDb;
-  const bars = gatherBars(
-    drawn,
-    view,
-    waveBarStep / perSecond,
-    (seconds, levelDb) => {
-      const share = Math.min(1, 10 ** ((levelDb - topDb) / 20));
-      const half = (share * (height - 2 * waveMargin)) / 2;
-      return {
-        x: toX(seconds),
-        top: height / 2 - half,
-        bottom: height / 2 + half,
-      };
-    },
-  );
-  context.globalAlpha = counting ? countOpacity : 1;
+  const { context, width } = canvas;
+  const { piece, voice, sung } = drawn;
+  const { view, seconds } = shown;
+  const past = seconds - piece.from;
+  const bars = gatherBars(drawn, shown, canvas);
   drawWaveBars(context, bars.singer, waveColors.singer);
   if (voice) {
     drawWaveBars(
@@ -150,14 +167,16 @@ export const drawPiece = (
       voice.matched ? waveColors.fitting : waveColors.voice,
     );
   }
-  context.globalAlpha = 1;
-  if (cursor) {
-    context.fillStyle = cursor.color;
-    context.fillRect(
-      Math.round(toX(Math.max(view.from, cursor.seconds))) - 1,
-      0,
-      2,
-      height,
-    );
+  drawFigure(canvas, shown, past, colors);
+  drawStart(canvas, shown, colors);
+  const x = Math.round(view.startX + past * view.perSecond);
+  const cursorX = Math.min(width - 1, Math.max(1, x));
+  if (sung && !colors.still) {
+    drawFlash(canvas, cursorX, past, colors.start);
+  }
+  if (sung) {
+    drawCursor(canvas, cursorX, past < 0 ? colors.figure : colors.start);
+  } else if (colors.cursor) {
+    drawCursor(canvas, cursorX, colors.cursor);
   }
 };

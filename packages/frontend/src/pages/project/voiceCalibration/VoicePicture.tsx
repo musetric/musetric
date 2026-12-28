@@ -4,7 +4,7 @@ import { type FC, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { SoundsPicture } from '../calibration/SoundsPicture.js';
-import { CountPlate } from '../count/CountPlate.js';
+import { SpokenCount } from '../count/SpokenCount.js';
 import { useLoopRunUp } from '../loop/useLoopCount.js';
 import { getSingerLevels, getSungLevels } from './drawPiece.js';
 import { PiecePicture } from './PiecePicture.js';
@@ -37,13 +37,12 @@ export type VoicePictureProps = {
   songGainDb: number;
   handle: VoiceHandle;
   counting: boolean;
-  writing: boolean;
   live: HeardRun | undefined;
 };
 
 export const VoicePicture: FC<VoicePictureProps> = (props) => {
   const { calibration, state, piece, lead, songGainDb } = props;
-  const { handle, counting, writing, live } = props;
+  const { handle, counting, live } = props;
   const { step, heard, listening } = state;
   const { t } = useTranslation();
   const playing = useEngineStore(isPlaying);
@@ -67,11 +66,10 @@ export const VoicePicture: FC<VoicePictureProps> = (props) => {
         matched,
         heard: voiceHeard,
       },
-      counting,
+      sung: step !== 'open',
     }),
-    [piece, singer, singerHeard, sung, gainDb, matched, voiceHeard, counting],
+    [piece, singer, singerHeard, sung, gainDb, matched, voiceHeard, step],
   );
-  const shown = playing || heard ? 'playing' : undefined;
 
   return (
     <SoundsPicture
@@ -98,8 +96,12 @@ export const VoicePicture: FC<VoicePictureProps> = (props) => {
         },
       ]}
     >
-      <PiecePicture drawn={drawn} cursor={writing ? 'writing' : shown} />
-      {runUp && <CountPlate runUp={runUp} bare />}
+      <PiecePicture
+        calibration={calibration}
+        drawn={drawn}
+        withCursor={playing || heard !== undefined}
+      />
+      {runUp && <SpokenCount runUp={runUp} />}
     </SoundsPicture>
   );
 };
