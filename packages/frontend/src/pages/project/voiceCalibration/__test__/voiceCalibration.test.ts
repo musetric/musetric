@@ -216,6 +216,24 @@ describe('the volume of the microphone by a sung piece', () => {
     expect(store.getState().loopTries).toEqual([]);
   });
 
+  it.each(['before', 'during'])(
+    'leaves another microphone at its own number after a hand %s the singing',
+    async (when) => {
+      const { calibration, readGain, readHandle, voiceLevel } = await open();
+      if (when === 'before') {
+        calibration.turn(16);
+      }
+      await calibration.sing();
+      if (when === 'during') {
+        calibration.turn(16);
+      }
+      voiceLevel.plug('other', 30);
+      await settle();
+      expect(readGain()).toBe(30);
+      expect(readHandle()).toEqual({ gainDb: 30, markDb: 30 });
+    },
+  );
+
   it('measures from the end of the piece until its answer', async () => {
     const stage = await open();
     const { calibration, store, read, player, moveTo } = stage;
