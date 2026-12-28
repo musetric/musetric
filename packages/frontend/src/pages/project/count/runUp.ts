@@ -1,4 +1,4 @@
-const runUpSeconds = 3;
+export const runUpSeconds = 3;
 
 export const getRunUpStart = (to: number, tempoRatio: number): number =>
   to - runUpSeconds * tempoRatio;
