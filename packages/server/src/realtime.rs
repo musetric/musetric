@@ -3225,7 +3225,7 @@ mod tests {
             json!({}),
             json!({ "octave": 2 }),
             json!({ "octave": 0.5 }),
-            json!({ "gainDb": 24.5 }),
+            json!({ "gainDb": 100.5 }),
             json!({ "movedFrames": 96_001 }),
             json!({ "gainDb": 3.0, "tempo": 0.5 }),
         ] {

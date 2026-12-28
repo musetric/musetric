@@ -14,7 +14,8 @@ export const getAskedTake = (
 ): TakeKind | undefined =>
   prompt === 'settings' || prompt === 'take' ? undefined : prompt;
 
-export type DoneWork = 'takeInTime' | 'takeAsLoud' | 'calibrationsForgotten';
+export type DoneWork =
+  'takeInTime' | 'takeAsLoud' | 'bothAsLoud' | 'calibrationsForgotten';
 
 export type RecordingFailure = {
   change: 'create' | 'activate' | 'rename' | 'remove';

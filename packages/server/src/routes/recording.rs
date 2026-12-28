@@ -47,7 +47,7 @@ const PLAYED_FIELD: &str = "played";
 const TAKE_ID_FIELD: &str = "takeId";
 const INVALID_CHANGE: &str = "body Invalid change of a take";
 const OCTAVES: std::ops::RangeInclusive<i64> = -1..=1;
-const GAINS_DB: std::ops::RangeInclusive<f64> = -24.0..=24.0;
+const GAINS_DB: std::ops::RangeInclusive<f64> = -100.0..=100.0;
 const MOVES: std::ops::RangeInclusive<i64> = -96_000..=96_000;
 
 pub(crate) fn create_router() -> Router<RouteState> {

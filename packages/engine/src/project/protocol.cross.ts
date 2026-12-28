@@ -168,6 +168,7 @@ export type EngineProjectInboundMethods = {
   loopTrySettled: (message: { loopTry?: SettledLoopTry }) => void;
   loopTryInserted: (message: { inserted: boolean }) => void;
   takeHeard: (message: HeardTake) => void;
+  takeUnheard: (message: { takeId: string }) => void;
   takeChanged: (message: {
     changeId: number;
     outcome: TakeChangeOutcome;
@@ -210,6 +211,7 @@ export const engineProjectChannel = createMessageChannel<
       'loopTrySettled',
       'loopTryInserted',
       'takeHeard',
+      'takeUnheard',
       'takeChanged',
       'leadLevelRead',
     ],

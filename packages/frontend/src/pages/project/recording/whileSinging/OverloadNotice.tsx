@@ -2,30 +2,19 @@ import CloseIcon from '@mui/icons-material/Close';
 import { Alert, Button, IconButton } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type SungWord } from './sungWord.js';
 
-export type SungWordNoticeProps = {
-  word: SungWord;
+export type OverloadNoticeProps = {
   onCalibrate?: () => void;
   onClose: () => void;
 };
 
-export const SungWordNotice: FC<SungWordNoticeProps> = (props) => {
-  const { word, onCalibrate, onClose } = props;
+export const OverloadNotice: FC<OverloadNoticeProps> = (props) => {
+  const { onCalibrate, onClose } = props;
   const { t } = useTranslation();
-  const describe = () => {
-    if (word.kind === 'broken') {
-      return t('pages.project.take.singing.broken');
-    }
-    const value = Math.abs(word.offsetDb).toFixed(0);
-    return word.offsetDb < 0
-      ? t('pages.project.take.singing.quiet', { value })
-      : t('pages.project.take.singing.loud', { value });
-  };
 
   return (
     <Alert
-      severity={word.kind === 'broken' ? 'error' : 'warning'}
+      severity='error'
       action={
         <>
           {onCalibrate && (
@@ -49,7 +38,7 @@ export const SungWordNotice: FC<SungWordNoticeProps> = (props) => {
         </>
       }
     >
-      {describe()}
+      {t('pages.project.take.singing.broken')}
     </Alert>
   );
 };

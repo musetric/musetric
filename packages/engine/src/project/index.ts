@@ -233,6 +233,7 @@ export const createEngineProject = (
     ...loopTries.handlers,
     takeSung: heardTakes.hearSinging,
     takeHeard: heardTakes.hear,
+    takeUnheard: heardTakes.miss,
     takeChanged: takeChanges.answer,
     leadLevelRead: leadLevel.receive,
     voiceWaveRead: voiceWave.setRecording,
@@ -336,6 +337,9 @@ export const createEngineProject = (
         streamingTakeId = undefined;
       }
       heardTakes.expect(takeId);
+      if (kept === 'nothing') {
+        heardTakes.miss({ takeId });
+      }
       port.methods.endHostedTake({ takeId, kept });
       store.update((state) => {
         state.takeLostSeconds = lostSeconds;

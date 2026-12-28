@@ -1,6 +1,6 @@
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
-import { isPlaying, isRecording, type VoiceLevelState } from '../state.js';
+import { isRecording, type VoiceLevelState } from '../state.js';
 import { type HeardRun, type HeardTake } from './protocol.cross.js';
 
 type EndedTake = {
@@ -12,6 +12,7 @@ type EndedTake = {
 export type HeardTakes = {
   expect: (takeId: string) => void;
   hear: (heard: HeardTake) => void;
+  miss: (message: { takeId: string }) => void;
   hearTry: (message: { heard?: HeardRun }) => void;
   hearSinging: (message: { heard?: HeardRun }) => void;
   drop: (takeId: string) => void;
@@ -28,25 +29,15 @@ export const createHeardTakes = (
     endedTake = undefined;
     store.update((state) => {
       state.heardTake = undefined;
+      state.sungLoudness = undefined;
     });
   };
 
-  store.subscribe(
-    (state) => isPlaying(state) || isRecording(state),
-    (started) => {
-      if (started) {
-        forget();
-      }
-    },
-  );
-
   store.subscribe(isRecording, (recording) => {
     if (recording) {
+      forget();
       firstMicrophone = store.get().voiceLevel;
     }
-    store.update((state) => {
-      state.sungLoudness = undefined;
-    });
   });
 
   return {
@@ -62,6 +53,7 @@ export const createHeardTakes = (
         const { microphone, songReached } = endedTake;
         store.update((state) => {
           state.heardTake = { ...heard, microphone, songReached };
+          state.sungLoudness = undefined;
           if (!state.songAside && !songReached) {
             state.takeShift = {
               takeId: heard.takeId,
@@ -71,15 +63,24 @@ export const createHeardTakes = (
         });
       }
     },
+    miss: (message) => {
+      if (message.takeId === endedTake?.takeId) {
+        store.update((state) => {
+          state.sungLoudness = undefined;
+        });
+      }
+    },
     hearTry: (message) => {
       store.update((state) => {
         state.loopTryLoudness = message.heard;
       });
     },
     hearSinging: (message) => {
-      store.update((state) => {
-        state.sungLoudness = isRecording(state) ? message.heard : undefined;
-      });
+      if (isRecording(store.get())) {
+        store.update((state) => {
+          state.sungLoudness = message.heard;
+        });
+      }
     },
     drop: (takeId) => {
       if (takeId === endedTake?.takeId) {

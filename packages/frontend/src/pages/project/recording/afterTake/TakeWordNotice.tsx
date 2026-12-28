@@ -8,7 +8,7 @@ import { TakeNotice } from '../TakeNotice.js';
 import { type TakeWord } from './takeWord.js';
 import { useShiftTexts } from './useShiftTexts.js';
 
-type SaidWord = Exclude<TakeWord, { kind: 'steady' }>;
+type SaidWord = Exclude<TakeWord, { kind: 'steady' | 'far' }>;
 
 type WordTexts = {
   title: string;
@@ -46,28 +46,14 @@ const useWordTexts = () => {
         action,
       };
     }
-    if (word.kind === 'uneven') {
-      return {
-        title: t('pages.project.take.loudness.uneven.title'),
-        text: t('pages.project.take.loudness.uneven.text', {
-          least: describe(word.leastDb),
-          most: describe(word.mostDb),
-        }),
-        action,
-      };
-    }
-    const value = Math.abs(word.offsetDb).toFixed(0);
-    return word.offsetDb < 0
-      ? {
-          title: t('pages.project.take.loudness.quiet.title', { value }),
-          text: t('pages.project.take.loudness.quiet.text'),
-          action,
-        }
-      : {
-          title: t('pages.project.take.loudness.loud.title', { value }),
-          text: t('pages.project.take.loudness.loud.text'),
-          action,
-        };
+    return {
+      title: t('pages.project.take.loudness.uneven.title'),
+      text: t('pages.project.take.loudness.uneven.text', {
+        least: describe(word.leastDb),
+        most: describe(word.mostDb),
+      }),
+      action,
+    };
   };
 };
 

@@ -48,14 +48,22 @@ afterEach(() => {
 
 const listen = (getSinger: () => Singer | undefined) => {
   const heard: HeardTake[] = [];
-  const hear = createTakeHearing({
+  const unheard: string[] = [];
+  const hearTake = createTakeHearing({
     sampleRate,
     getSinger,
-    onHeard: (take) => {
-      heard.push(take);
+    answers: {
+      takeHeard: (take) => {
+        heard.push(take);
+      },
+      takeUnheard: (message) => {
+        unheard.push(message.takeId);
+      },
     },
   });
-  return { hear, heard };
+  const hear = async (take: HeldTake, signal: AbortSignal) =>
+    hearTake(take.takeId, take, signal);
+  return { hear, hearTake, heard, unheard };
 };
 
 it('tells the loudness of a take whose singer cannot be read', async () => {
@@ -95,4 +103,23 @@ it('tells nothing once the song is left while the singer is read', async () => {
   await hear(createTake('one'), lifetime.signal);
   expect(heard).toEqual([]);
   expect(errors).not.toHaveBeenCalled();
+});
+
+it('names a take that is not there or cannot be read as never heard', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { hear, hearTake, heard, unheard } = listen(() => undefined);
+  const { signal } = new AbortController();
+  await hearTake('gone', undefined, signal);
+  await hear(
+    {
+      ...createTake('broken'),
+      read: () => {
+        throw new Error('no samples');
+      },
+    },
+    signal,
+  );
+  expect(unheard).toEqual(['gone', 'broken']);
+  expect(heard).toEqual([]);
+  expect(errors).toHaveBeenCalledOnce();
 });
