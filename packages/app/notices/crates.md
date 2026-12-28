@@ -5743,8 +5743,8 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License
 
-- `zbus` 5.19.0
-- `zbus_macros` 5.19.0
+- `zbus` 5.19.1
+- `zbus_macros` 5.19.1
 - `zbus_names` 4.3.5
 - `zvariant` 5.15.1
 - `zvariant_derive` 5.15.1
