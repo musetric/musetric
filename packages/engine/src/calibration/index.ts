@@ -373,6 +373,9 @@ export const createEngineCalibration = (
         closePreview?.();
         store.update((draft) => {
           draft.delayByHand = false;
+          if (draft.heardClick) {
+            draft.heardClick.recorded = false;
+          }
         });
       };
     },

@@ -1,4 +1,5 @@
 /* eslint-disable musetric/no-classes, musetric/no-this-expression */
+import { forgetHeardClicks } from '@musetric/dsp/capture';
 import { loadCapture } from '../audioSession/sampleRing.cross.js';
 import {
   createMicrophoneCalibrationRuntime,
@@ -54,6 +55,9 @@ export class MicrophoneCalibrationProcessor
           run((runtime) => {
             runtime.startRound(started);
           });
+        },
+        forgetHeard: () => {
+          guard(forgetHeardClicks);
         },
         release: () => {
           guard(() => {

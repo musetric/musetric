@@ -87,6 +87,7 @@ export type RecordingLatencyCalibrationOutboundMethods = {
   boot: (message: { captureModule: WebAssembly.Module }) => void;
   start: (message: RecordingLatencyCalibrationStart) => void;
   startRound: (message: ClickRoundStart) => void;
+  forgetHeard: () => void;
   release: () => void;
 };
 
@@ -107,7 +108,7 @@ export const microphoneCalibrationChannel = createMessageChannel<
     ],
   },
   outbound: {
-    keys: ['boot', 'start', 'startRound', 'release'],
+    keys: ['boot', 'start', 'startRound', 'forgetHeard', 'release'],
   },
 });
 

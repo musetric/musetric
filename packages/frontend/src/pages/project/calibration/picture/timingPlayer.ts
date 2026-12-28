@@ -37,7 +37,8 @@ const settledSeconds = 2e-4;
 const longAgoMs = 99_000;
 const flash = { perBarMs: 12, riseMs: 12, fallMs: 170, light: 0.85 };
 const flashMs = 1000;
-const clickCount = clickWave[clickWave.length - 1].click + 1;
+const betweenClicksMs = 1000;
+const lastClick = clickWave[clickWave.length - 1].click;
 
 export const arrivalSeconds = (gatherMs + numberGlideMs) / 1000;
 
@@ -98,7 +99,7 @@ export const createTimingPlayer = (
   const { canvas, onFlight } = options;
   let view: TimingView | undefined = undefined;
   let clicks: TimingClick[] = [];
-  let sounded = { click: clickCount - 1, at: -longAgoMs };
+  let sounded = { from: -longAgoMs, to: Infinity };
   let shown: TimingPicture | undefined = undefined;
   let change: { from: TimingPicture; at: number } | undefined = undefined;
   let arrival: { fromSeconds: number; at: number } | undefined = undefined;
@@ -181,10 +182,12 @@ export const createTimingPlayer = (
     }
     const flashAt =
       (lateSeconds: number): FlashAt =>
-      (click, place) =>
-        click === sounded.click
-          ? getFlash(now - sounded.at - lateSeconds * 1000, place)
+      (click, place) => {
+        const playedAt = sounded.from + click * betweenClicksMs;
+        return playedAt < sounded.to
+          ? getFlash(now - playedAt - lateSeconds * 1000, place)
           : 0;
+      };
     const { delaySeconds } = current;
     return {
       above: flashAt(delaySeconds),
@@ -200,8 +203,10 @@ export const createTimingPlayer = (
     startMoves ||
     (hand.holds && now - hand.at < handRestsMs) ||
     now - meeting.at < restMs ||
-    now - sounded.at <
-      (current.delaySeconds + Math.max(0, gapSeconds)) * 1000 + flashMs;
+    now - sounded.from <
+      lastClick * betweenClicksMs +
+        (current.delaySeconds + Math.max(0, gapSeconds)) * 1000 +
+        flashMs;
 
   const draw = (now: number) => {
     const opened = openWaveCanvas(canvas);
@@ -282,7 +287,6 @@ export const createTimingPlayer = (
 
   const turn = (next: TimingView, now: number) => {
     land();
-    sounded = { ...sounded, at: -longAgoMs };
     hand = { holds: true, at: now };
     const met = isMet(next);
     if (met !== meeting.met) {
@@ -331,10 +335,11 @@ export const createTimingPlayer = (
       redraw();
     },
     sound: (atMs) => {
-      if (atMs !== undefined) {
-        sounded = { click: (sounded.click + 1) % clickCount, at: atMs };
-        redraw();
-      }
+      sounded =
+        atMs === undefined
+          ? { ...sounded, to: performance.now() }
+          : { from: atMs, to: Infinity };
+      redraw();
     },
     redraw,
     close: () => {
