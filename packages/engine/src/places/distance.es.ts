@@ -1,6 +1,7 @@
 export const unitCents = 50;
 export const unitSeconds = 0.15;
 export const farthestDistance = 4;
+export const nearDistance = 1;
 
 export type Miss = {
   cents: number;

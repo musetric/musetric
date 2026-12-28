@@ -5,7 +5,6 @@ import { type FC, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   fullWidth,
-  gapWidth,
   getGrip,
   getNotchedMask,
   overLeft,
@@ -14,8 +13,10 @@ import {
   volumeBarWidth,
 } from './barParts.js';
 import { BarThumb } from './BarThumb.js';
+import { FullMark } from './FullMark.js';
 import { playVolumeTick } from './trackVolume.js';
 import { useVolumeStop } from './useVolumeStop.js';
+import { overPercent, percentAt, placeOf } from './volumePlace.js';
 import {
   pressVolumeKey,
   volumeFullPercent,
@@ -23,32 +24,6 @@ import {
   volumeTickEvery,
 } from './volumeStop.js';
 
-const overPercent = volumeMostPercent - volumeFullPercent;
-
-const placeOf = (percent: number): number => {
-  if (percent === volumeFullPercent) {
-    return fullWidth + gapWidth / 2;
-  }
-  return percent < volumeFullPercent
-    ? (percent / volumeFullPercent) * fullWidth
-    : overLeft + ((percent - volumeFullPercent) / overPercent) * overWidth;
-};
-
-const percentAt = (place: number): number => {
-  if (place >= fullWidth && place <= overLeft) {
-    return volumeFullPercent;
-  }
-  return Math.round(
-    place < fullWidth
-      ? (Math.max(place, 0) / fullWidth) * volumeFullPercent
-      : volumeFullPercent +
-          (Math.min(place - overLeft, overWidth) / overWidth) * overPercent,
-  );
-};
-
-const strike = keyframes`
-  0%, 60% { background-color: white; }
-`;
 const callOver = keyframes`
   50% { opacity: 1; }
 `;
@@ -202,20 +177,7 @@ export const VolumeBar: FC<VolumeBarProps> = (props) => {
           }}
         />
       </Box>
-      <Box
-        key={strikes}
-        sx={{
-          position: 'absolute',
-          top: 'calc(50% - 12px)',
-          left: toShare(fullWidth + gapWidth / 2),
-          width: 2,
-          height: 24,
-          ml: '-1px',
-          borderRadius: 0.25,
-          bgcolor: 'text.disabled',
-          animation: strikes > 0 ? `${strike} 300ms` : undefined,
-        }}
-      />
+      <FullMark key={strikes} struck={strikes > 0} />
       {hinted && (
         <Typography
           variant='caption'

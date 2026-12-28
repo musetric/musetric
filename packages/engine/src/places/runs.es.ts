@@ -2,6 +2,7 @@ import {
   farthestDistance,
   measureDistance,
   type Miss,
+  nearDistance,
   unitCents,
   unitSeconds,
 } from './distance.es.js';
@@ -11,7 +12,6 @@ import { type StepSpan } from './pitch.es.js';
 const joinSeconds = 0.5;
 const mistakeJoinSeconds = 1;
 const longestMistakeSeconds = 4;
-const nearDistance = 1;
 
 export type MissKind = 'pitch' | 'time';
 

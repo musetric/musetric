@@ -1,12 +1,13 @@
 import { pitchStepSeconds } from '@musetric/spectrogram';
 import { type SungPitch } from '../pitchAxis/axis.cross.js';
+import { nearOctaveCents } from '../places/pitch.es.js';
 import { type VoiceOctave } from '../state.js';
 
 const leastHeardSeconds = 3;
 const changeRatio = 1.5;
 const leastSungShare = 0.4;
 const leastShare = 0.75;
-const nearSemitones = 2.5;
+const nearSemitones = nearOctaveCents / 100;
 const longestRestSeconds = 2;
 const roundingSeconds = 1e-6;
 const octaves: readonly VoiceOctave[] = [-1, 0, 1];

@@ -1,14 +1,15 @@
 import { type Miss } from './distance.es.js';
+import { isNearMove, weighMoment } from './fit.es.js';
 import { listMoves, noteReachSeconds } from './lateness.es.js';
 import {
+  findMiddle,
+  foldOctave,
   leastSungShare,
-  median,
   type PitchPair,
   readDifference,
   type StepSpan,
 } from './pitch.es.js';
 
-const leastMoveSeconds = 0.08;
 const sameCents = 40;
 const leastShare = 0.7;
 
@@ -27,14 +28,15 @@ export const findOtherMoment = (
   if (sung.length < led.length * leastSungShare) {
     return undefined;
   }
-  const least = leastMoveSeconds / pair.stepSeconds;
   const best = listMoves(noteReachSeconds, pair.stepSeconds)
-    .filter((move) => Math.abs(move) >= least)
+    .filter((move) => !isNearMove(move, pair))
     .map((move) => {
       const differences = sung
         .map((step) => readDifference(pair, step - move, steadySteps + move))
         .filter((cents) => cents !== undefined);
-      const same = differences.filter((cents) => Math.abs(cents) <= sameCents);
+      const same = differences.filter(
+        (cents) => Math.abs(foldOctave(cents)) <= sameCents,
+      );
       return { move, differences, share: same.length / differences.length };
     })
     .filter(
@@ -42,12 +44,16 @@ export const findOtherMoment = (
         fit.differences.length >= sung.length * leastShare &&
         fit.share >= leastShare,
     )
-    .toSorted((left, right) => right.share - left.share)
+    .map((fit) => {
+      const note = { from: span.from - fit.move, to: span.to - fit.move };
+      return { ...fit, ...weighMoment(note, fit.move, steadySteps, pair) };
+    })
+    .toSorted((left, right) => left.misfit - right.misfit)
     .at(0);
-  return (
-    best && {
-      cents: median(best.differences),
-      lateSeconds: best.move * pair.stepSeconds,
-    }
-  );
+  return best?.proven
+    ? {
+        cents: findMiddle(best.differences),
+        lateSeconds: best.move * pair.stepSeconds,
+      }
+    : undefined;
 };
