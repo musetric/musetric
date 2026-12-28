@@ -13,6 +13,7 @@ export type SingingEnd = 'whole' | 'stopped' | 'left' | 'closed' | 'cut';
 export type Singing = {
   route: SingingRoute;
   presetDb: number;
+  hand?: number;
   listening: VoiceListening;
   find?: VoiceFinder;
   letGo: () => void;

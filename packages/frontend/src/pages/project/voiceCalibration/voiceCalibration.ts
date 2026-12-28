@@ -133,12 +133,13 @@ export const createVoiceCalibration = (
   };
 
   const goBack = (missed?: UnheardVoice) => {
-    const { piece } = store.getState();
+    const { piece, hand } = store.getState();
     if (piece && singing) {
       const { listening, ending } = singing;
       endSinging(piece, {
         missed: ending === 'stopped' ? undefined : missed,
         listening,
+        hand: hand ?? singing.hand,
       });
     }
   };
@@ -286,15 +287,17 @@ export const createVoiceCalibration = (
       if (!canChange() || !(await waitForTake()) || !canChange()) {
         return;
       }
-      const { piece, listening } = store.getState();
+      const { piece, listening, hand } = store.getState();
       if (!piece) {
         return;
       }
       placePiece(piece);
       const { inputKey: key, songReachesMicrophone, ...level } = readLevel();
+      const presetDb = hand ?? level.gainDb;
       const run: Singing = {
         route: { inputKey: key, songReachesMicrophone },
-        presetDb: level.gainDb,
+        presetDb,
+        hand,
         listening,
         find: songReachesMicrophone ? undefined : createVoiceFinder(song),
         letGo: engine.voiceLevel.holdUnlimited(),
@@ -303,7 +306,8 @@ export const createVoiceCalibration = (
       store.setState({
         step: 'singing',
         missed: undefined,
-        finding: { gainDb: level.gainDb, markDb: level.singerGainDb },
+        hand: undefined,
+        finding: { gainDb: presetDb, markDb: level.singerGainDb },
         listening: 'both',
       });
       mix();
