@@ -93,65 +93,87 @@ const ignore = () => undefined;
 
 export const createWorkletCalibration = (
   options: WorkletCalibrationOptions,
-): CalibrationAudio => ({
-  watchLevel: (microphone, onLevel) => {
-    const analyser = options.getContext().createAnalyser();
-    analyser.fftSize = levelFrames;
-    const source = microphone.createSource();
-    source.connect(analyser);
-    let animationFrame = 0;
-    const update = () => {
-      onLevel(readLevel(analyser));
-      animationFrame = requestAnimationFrame(update);
-    };
-    update();
-    return () => {
-      cancelAnimationFrame(animationFrame);
-      source.disconnect();
-      analyser.disconnect();
-    };
-  },
-  start: async (calibration) => {
-    const { microphone, searchOffsetFrameCount, handlers } = calibration;
-    let isClockLost = (): boolean => false;
-    const done: typeof handlers.done = (message) => {
-      const lost = message.outcome.kind === 'measured' && isClockLost();
-      handlers.done(
-        lost ? { ...message, outcome: { kind: 'unsteady' } } : message,
-      );
-    };
-    const { node, port, plan, release } = await bootNode(options, {
-      ...handlers,
-      done,
-      roundBegan: ignore,
-      roundOver: ignore,
-    });
-    const source = microphone.createSource();
-    source.connect(node);
-    const clock =
-      microphone.exactRoundTripLatency === undefined
-        ? watchClockLoss(() => options.getContext().currentTime)
-        : undefined;
-    isClockLost = () => clock?.isLost() ?? false;
-    port.methods.start({ searchOffsetFrameCount });
-    return {
-      plan,
-      release: () => {
-        clock?.stop();
+): CalibrationAudio => {
+  let heard: { forget: () => void } | undefined = undefined;
+  const forgetHeard = () => {
+    heard?.forget();
+    heard = undefined;
+  };
+
+  return {
+    watchLevel: (microphone, onLevel) => {
+      const analyser = options.getContext().createAnalyser();
+      analyser.fftSize = levelFrames;
+      const source = microphone.createSource();
+      source.connect(analyser);
+      let animationFrame = 0;
+      const update = () => {
+        onLevel(readLevel(analyser));
+        animationFrame = requestAnimationFrame(update);
+      };
+      update();
+      return () => {
+        cancelAnimationFrame(animationFrame);
         source.disconnect();
-        release();
-      },
-    };
-  },
-  startRound: async (start, handlers) => {
-    const { port, release } = await bootNode(options, {
-      ...handlers,
-      level: ignore,
-      heard: ignore,
-      closed: ignore,
-      done: ignore,
-    });
-    port.methods.startRound(start);
-    return { release };
-  },
-});
+        analyser.disconnect();
+        forgetHeard();
+      };
+    },
+    start: async (calibration) => {
+      const { microphone, searchOffsetFrameCount, handlers } = calibration;
+      forgetHeard();
+      let isClockLost = (): boolean => false;
+      let isDone = false;
+      const done: typeof handlers.done = (message) => {
+        isDone = true;
+        const lost = message.outcome.kind === 'measured' && isClockLost();
+        handlers.done(
+          lost ? { ...message, outcome: { kind: 'unsteady' } } : message,
+        );
+      };
+      const { node, port, plan, release } = await bootNode(options, {
+        ...handlers,
+        done,
+        roundBegan: ignore,
+        roundOver: ignore,
+      });
+      const source = microphone.createSource();
+      source.connect(node);
+      const clock =
+        microphone.exactRoundTripLatency === undefined
+          ? watchClockLoss(() => options.getContext().currentTime)
+          : undefined;
+      isClockLost = () => clock?.isLost() ?? false;
+      port.methods.start({ searchOffsetFrameCount });
+      return {
+        plan,
+        release: () => {
+          clock?.stop();
+          source.disconnect();
+          if (!isDone) {
+            release();
+            return;
+          }
+          node.disconnect();
+          heard = {
+            forget: () => {
+              port.methods.forgetHeard();
+              release();
+            },
+          };
+        },
+      };
+    },
+    startRound: async (start, handlers) => {
+      const { port, release } = await bootNode(options, {
+        ...handlers,
+        level: ignore,
+        heard: ignore,
+        closed: ignore,
+        done: ignore,
+      });
+      port.methods.startRound(start);
+      return { release };
+    },
+  };
+};

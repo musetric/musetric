@@ -5,7 +5,7 @@ use std::{
 
 use musetric_dsp::{
     calibration::{
-        CLICK_COUNT, Clicks, HeardClick, Round, RoundSpan, RoundStart, Session, seconds,
+        CLICK_COUNT, Clicks, HeardClicks, Round, RoundSpan, RoundStart, Session, seconds,
     },
     microphone::MicrophoneCurve,
     render::{CHANNELS, QUANTUM},
@@ -228,7 +228,7 @@ impl Calibrating {
 struct Rounding {
     gap: f64,
     lead: f64,
-    heard: Option<HeardClick>,
+    heard: bool,
     span: Option<RoundSpan>,
 }
 
@@ -248,9 +248,9 @@ impl Rounding {
         over
     }
 
-    fn sound(&mut self) -> Sounds {
+    fn sound(&mut self, kept: Option<&HeardClicks>) -> Sounds {
         let start = RoundStart {
-            heard: self.heard.as_ref(),
+            heard: kept.filter(|_| self.heard),
             gap: self.gap,
             lead: self.lead,
         };
@@ -268,7 +268,7 @@ pub(crate) struct Listener {
     level: Option<Level>,
     calibrating: Option<Calibrating>,
     rounding: Option<Rounding>,
-    kept: Option<HeardClick>,
+    kept: Option<HeardClicks>,
     voice: Option<VoiceListening>,
     tapped: bool,
     tap: Option<InputTap>,
@@ -332,6 +332,9 @@ impl Listener {
         match order {
             ListenOrder::Level(watched) => {
                 self.level = watched.then(Level::default);
+                if !watched {
+                    self.kept = None;
+                }
                 if self.calibrating.is_none() {
                     self.listen();
                 }
@@ -341,7 +344,7 @@ impl Listener {
                 self.rounding = Some(Rounding {
                     gap,
                     lead,
-                    heard: self.kept.clone().filter(|_| heard),
+                    heard,
                     span: None,
                 });
                 self.listen();
@@ -442,7 +445,7 @@ impl Listener {
 
     fn listen(&mut self) {
         let sounds = match &mut self.rounding {
-            Some(rounding) => Some(rounding.sound()),
+            Some(rounding) => Some(rounding.sound(self.kept.as_ref())),
             None => self
                 .calibrating
                 .is_some()

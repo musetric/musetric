@@ -116,13 +116,14 @@ export const useTimingFlow = (
   const leaving = useCalibrationLeaving('timing', prompt);
   const calibrating = useEngineStore((state) => state.calibrating);
   const calibrationError = useEngineStore((state) => state.calibrationError);
+  const sounding = useEngineStore((state) => state.clickRound !== undefined);
   const delay = useTimingDelay();
   const [asked, setAsked] = useState(false);
   const [measured, setMeasured] = useState(false);
   const [arriving, setArriving] = useState(false);
   const [hand, setHand] = useState(false);
   const [held, setHeld] = useState(false);
-  const heldFromRef = useRef<number>(undefined);
+  const turnedRef = useRef(false);
   const [turns] = useState(createTurns);
   const running = calibrating || asked;
   const laid = !running && delay.heard !== undefined;
@@ -247,26 +248,27 @@ export const useTimingFlow = (
     hand,
     arriving: arriving && laid && delay.heard?.sure === true,
     sungTake: shownTake?.state,
-    playing: running,
+    playing: running || sounding,
     held,
     actions: getActions(),
     play: () => {
       if (running) {
         stop();
+      } else if (sounding) {
+        engine.calibration.stopClicks();
       } else {
         engine.calibration.playClicks(playLeadSeconds);
       }
     },
     hold: (next) => {
       setHeld(next);
-      const frameCount = getOutputLatencyFrameCount(engine.store.get());
-      if (next) {
-        heldFromRef.current = frameCount;
-      } else if (heldFromRef.current !== frameCount) {
+      if (!next && turnedRef.current) {
         engine.calibration.playClicks(playLeadSeconds);
       }
+      turnedRef.current = false;
     },
     turn: (valueMs) => {
+      turnedRef.current = true;
       setHand(true);
       engine.calibration.setOutputLatencyMs(valueMs);
     },

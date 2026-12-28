@@ -6,7 +6,7 @@ mod kinds;
 
 use self::kinds::CalibrationEventKind;
 use crate::calibration::{
-    CLICK_COUNT, HeardClick, Notice, Outcome, Peak, Round, RoundStart, Session, Verdict,
+    CLICK_COUNT, HeardClicks, Notice, Outcome, Peak, Round, RoundStart, Session, Verdict,
     frames::to_f64, seconds,
 };
 
@@ -26,7 +26,7 @@ struct Calibration {
 
 thread_local! {
     static CALIBRATIONS: RefCell<Vec<Calibration>> = const { RefCell::new(Vec::new()) };
-    static HEARD: RefCell<Option<HeardClick>> = const { RefCell::new(None) };
+    static HEARD: RefCell<Option<HeardClicks>> = const { RefCell::new(None) };
 }
 
 fn with_calibration<Value>(handle: usize, act: impl FnOnce(&mut Calibration) -> Value) -> Value {
@@ -237,6 +237,11 @@ pub fn calibration_event_length(handle: usize) -> usize {
 #[must_use]
 pub fn calibration_events(handle: usize) -> usize {
     with_calibration(handle, |calibration| calibration.words.as_ptr().addr())
+}
+
+#[wasm_bindgen(js_name = forgetHeardClicks)]
+pub fn forget_heard_clicks() {
+    HEARD.set(None);
 }
 
 #[wasm_bindgen(js_name = closeCalibration)]

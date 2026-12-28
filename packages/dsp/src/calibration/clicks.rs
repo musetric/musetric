@@ -3,12 +3,12 @@ use super::{
     schedule::{Schedule, click, schedule},
 };
 
-pub(super) fn mix(sound: &[f32], first: f64, output: &mut [f32]) {
+pub(super) fn mix(sound: &[f32], gain: f32, first: f64, output: &mut [f32]) {
     let length = to_f64(sound.len());
     for (index, sample) in output.iter_mut().enumerate() {
         let at = first + to_f64(index);
         if at >= 0.0 && at < length {
-            *sample += sound[to_index(at)];
+            *sample += sound[to_index(at)] * gain;
         }
     }
 }
@@ -36,7 +36,7 @@ impl Clicks {
     pub fn add(&self, frame: f64, output: &mut [f32]) {
         if let Some(planned) = &self.schedule {
             for click_frame in planned.click_frames {
-                mix(&self.sound, frame - click_frame, output);
+                mix(&self.sound, 1.0, frame - click_frame, output);
             }
         }
     }
