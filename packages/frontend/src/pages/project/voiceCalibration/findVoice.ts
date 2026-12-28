@@ -22,13 +22,21 @@ const leastHeldSeconds = 2;
 const songLeftShare = 0.4;
 const loudRoomDb = 8;
 
+const isOutOfReach = (heard: SungLoudness, gainDb: number): boolean =>
+  heard.offsetDb !== undefined && gainDb - heard.offsetDb > mostGainDb;
+
 export type UnheardVoice = 'silent' | 'noisy';
 
-const nameUnheard = (heard: SungLoudness, gainDb: number): UnheardVoice =>
-  heard.sungSeconds >= heard.leadSeconds * noisyShare ||
-  heard.roomDb - gainDb >= noisyRoomDb
+const nameUnheard = (heard: SungLoudness, gainDb: number): UnheardVoice => {
+  const { leadSeconds, sungSeconds, roomDb } = heard;
+  if (isOutOfReach(heard, gainDb)) {
+    return 'silent';
+  }
+  return sungSeconds >= leadSeconds * noisyShare ||
+    roomDb - gainDb >= noisyRoomDb
     ? 'noisy'
     : 'silent';
+};
 
 export type SungSong = {
   lead: api.leadLoudness.get.Response;
@@ -38,12 +46,10 @@ export type SungSong = {
 const listenTo = (song: SungSong, runs: HeardRun[]): SungLoudness =>
   measureSinging(hearLeadUnder(runs, song.lead, song.songGainDb));
 
-const isLeftOfSong = (heard: SungLoudness, gainDb: number): boolean => {
-  const { leadSeconds, sungSeconds, heldSeconds, offsetDb = 0 } = heard;
+const isLeftOfSong = (heard: SungLoudness): boolean => {
+  const { leadSeconds, sungSeconds, heldSeconds } = heard;
   return (
-    gainDb - offsetDb > mostGainDb ||
-    (heldSeconds < leastHeldSeconds &&
-      sungSeconds < leadSeconds * songLeftShare)
+    heldSeconds < leastHeldSeconds && sungSeconds < leadSeconds * songLeftShare
   );
 };
 
@@ -69,7 +75,8 @@ export const findVoice = (
   if (
     !sure ||
     offsetDb === undefined ||
-    (onSpeaker && isLeftOfSong(heard, gainDb))
+    isOutOfReach(heard, gainDb) ||
+    (onSpeaker && isLeftOfSong(heard))
   ) {
     return { sungSeconds, missed: nameUnheard(heard, gainDb) };
   }
@@ -104,12 +111,13 @@ export const createVoiceFinder = (song: SungSong): VoiceFinder => {
     blocks = run.lufs.length;
     const heard = listenTo(song, [run]);
     const { offsetDb, leadSeconds, sungSeconds } = heard;
-    surely ||= heard.sure;
+    const outOfReach = isOutOfReach(heard, gainDb);
+    surely ||= heard.sure && !outOfReach;
     const doubt =
       !surely && leadSeconds >= nobodySeconds
         ? nameUnheard(heard, gainDb)
         : undefined;
-    if (offsetDb === undefined) {
+    if (offsetDb === undefined || outOfReach) {
       return { finding: shown, doubt };
     }
     const foundDb = gainDb - offsetDb;
