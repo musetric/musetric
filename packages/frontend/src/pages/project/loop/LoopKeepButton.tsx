@@ -74,7 +74,7 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
             >
               {number === undefined
                 ? t('pages.project.loop.keepOriginal')
-                : t('pages.project.loop.keepTry', { number })}
+                : t('pages.project.loop.keepTry')}
             </Box>
           </Button>
         </Box>
