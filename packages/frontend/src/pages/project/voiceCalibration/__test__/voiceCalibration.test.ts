@@ -102,19 +102,39 @@ describe('the volume of the microphone by a sung piece', () => {
     expect(stage.readVolume()).toBeCloseTo(10 ** (6 / 20), 1);
   });
 
-  it('holds a hand over another singing and rides again from the mark', async () => {
-    const { calibration, readGain, endTry } = await open();
-    await calibration.sing();
-    endTry(quiet);
+  it.each([-20, 0, 20, 45])(
+    'sets what is sung next from %i dB too, where a hand had put it',
+    async (from) => {
+      const { calibration, readHandle, readGain, endTry } = await open();
+      await calibration.sing();
+      endTry(asLoud);
+      calibration.turn(from);
+      expect(readGain()).toBe(from);
+      await calibration.sing();
+      expect(readHandle().gainDb).toBe(from);
+      const underQuiet = 10 - readGain();
+      endTry({ level: quiet.level - underQuiet });
+      expect(readGain()).toBeCloseTo(22, 1);
+      expect(readHandle().gainDb).toBeCloseTo(22, 1);
+    },
+  );
+
+  it('goes back to where a hand had put it when another singing gives nothing', async () => {
+    const { calibration, readHandle, readGain, singLive, endTry } =
+      await open();
     calibration.turn(16);
-    expect(readGain()).toBeCloseTo(16);
     await calibration.sing();
-    endTry(asLoud);
-    expect(readGain()).toBeCloseTo(16);
-    calibration.turn(10);
+    endTry(silent);
+    expect(readHandle().gainDb).toBe(16);
     await calibration.sing();
     endTry(quiet);
-    expect(readGain()).toBeCloseTo(22, 1);
+    calibration.turn(45);
+    await calibration.sing();
+    singLive({ ...quiet, seconds: 3 });
+    calibration.stop();
+    await settle();
+    expect(readGain()).toBe(45);
+    expect(readHandle().gainDb).toBe(45);
   });
 
   it('plays at most 12 dB over the singer, however far the handle goes', async () => {
