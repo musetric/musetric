@@ -6,12 +6,17 @@ import { type FC, useEffect, useMemo, useRef } from 'react';
 import { lowFrame } from '../calibration/frameSizes.js';
 import { followSeconds } from '../count/followSeconds.js';
 import { followLines } from './followLines.js';
-import { getSongLines, isLineOfPiece } from './pieceLines.js';
+import {
+  getSongLines,
+  getWordsToLight,
+  isLineOfPiece,
+  type LitWords,
+} from './pieceLines.js';
 
 export type PieceWordsProps = {
   subtitle: api.subtitle.Segment[];
   piece: SongPiece;
-  lit: boolean;
+  lit: LitWords;
   onChoose?: (seconds: number) => void;
 };
 
@@ -26,16 +31,15 @@ export const PieceWords: FC<PieceWordsProps> = (props) => {
   );
 
   useEffect(() => {
-    if (!ref.current || !lit) {
+    if (!ref.current || lit === 'none') {
       return undefined;
     }
+    const mark = lit === 'count' ? 'data-warm' : 'data-sung';
+    const { first, starts } = getWordsToLight(lines, piece, lit);
     const words = [...ref.current.querySelectorAll('button > span')].slice(
-      piece.first,
-      piece.last + 1,
+      first,
+      first + starts.length,
     );
-    const starts = lines
-      .flatMap((line) => line.words.map((word) => word.start))
-      .slice(piece.first, piece.last + 1);
     let shown = -1;
     const stop = followSeconds((seconds) => {
       const sung = starts.findLastIndex((start) => start <= seconds);
@@ -44,13 +48,13 @@ export const PieceWords: FC<PieceWordsProps> = (props) => {
       }
       shown = sung;
       for (const [index, word] of words.entries()) {
-        word.toggleAttribute('data-sung', index <= sung);
+        word.toggleAttribute(mark, index <= sung);
       }
     });
     return () => {
       stop();
       for (const word of words) {
-        word.removeAttribute('data-sung');
+        word.removeAttribute(mark);
       }
     };
   }, [lines, piece, lit]);
@@ -93,6 +97,7 @@ export const PieceWords: FC<PieceWordsProps> = (props) => {
                 ? alpha(theme.palette.primary.main, 0.16)
                 : undefined,
               '& [data-sung]': { color: 'primary.main' },
+              '& [data-warm]': { color: 'text.primary' },
               [lowFrame]: { fontSize: 'clamp(14px, 2.4vw, 17px)' },
             })}
           >
