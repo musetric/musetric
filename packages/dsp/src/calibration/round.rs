@@ -4,7 +4,7 @@ use super::{
     clicks::mix,
     frames::{to_f64, to_index, to_sample},
     heard::HeardClicks,
-    schedule::{CLICK_COUNT, click, click_offset},
+    schedule::{CLICK_COUNT, CLICK_FREQUENCY, click, click_offset},
 };
 use crate::render::js_round;
 
@@ -85,6 +85,10 @@ fn fade_ends(sound: &mut [f32], edge: usize) {
     }
 }
 
+fn whole_waves(gap: f64, sample_rate: f64) -> f64 {
+    js_round(gap * CLICK_FREQUENCY / sample_rate) * sample_rate / CLICK_FREQUENCY
+}
+
 fn peak(sound: &[f32]) -> f64 {
     sound
         .iter()
@@ -102,8 +106,8 @@ impl Round {
             Cow::Borrowed,
         );
         let edge = js_round(EDGE_SECONDS * sample_rate);
-        let gap = js_round(start.gap);
-        let lead = js_round(start.lead).max(edge - gap);
+        let gap = whole_waves(start.gap, sample_rate);
+        let lead = js_round(start.lead).max((edge - gap).ceil());
         let from = kept.onset - gap * kept.pace;
         let skipped = (from - lead * kept.pace).max(0.0).floor();
         let mut sound = kept.sound[to_index(skipped).min(kept.sound.len())..].to_vec();

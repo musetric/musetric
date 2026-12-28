@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn begins_later_when_what_was_heard_comes_before_the_click() {
-        let early = 9_000;
+        let early = 8_800;
         let sounded = sound(None, -at(early));
         let first = as_calibrated(EDGE_FRAMES, sounded.len());
         let second = as_calibrated(EDGE_FRAMES + early, sounded.len());
@@ -216,6 +216,18 @@ mod tests {
                 let after = energy(at_click(&melted, index, APART));
                 assert!(after < alone * 0.05, "{echo}: {after}");
             }
+        }
+    }
+
+    #[test]
+    fn a_pair_a_little_apart_is_not_silenced() {
+        let calibrated = calibrate(0.3, 0.0005, STEADY);
+        let heard = calibrated.heard.expect("something was heard");
+        let alone = energy(&click(at(RATE)));
+        for gap in 0..240 {
+            let sounded = sound(Some(&heard), at(gap));
+            let one = energy(at_click(&sounded, 1, 0));
+            assert!((one / alone - 1.0).abs() < 0.1, "{gap}: {one}");
         }
     }
 
