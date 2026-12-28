@@ -29,7 +29,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const { prompt, onClose } = props;
   const { t } = useTranslation();
   const flow = useTimingFlow(prompt, onClose);
-  const { scene, delay, arriving, playing, sound, wayOn } = flow;
+  const { scene, delay, arriving, playing } = flow;
   const { held, hold } = flow;
   const setup = useCalibrationSetup();
   const { place, spot } = setup;
@@ -98,8 +98,7 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
             <TimingSound playing={playing} onPlay={flow.play} volume={volume} />
           </>
         }
-        sound={sound}
-        wayOn={wayOn}
+        actions={flow.actions}
       />
       <HandleNumber
         ref={flyingRef}

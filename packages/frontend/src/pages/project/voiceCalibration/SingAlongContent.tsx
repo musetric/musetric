@@ -5,10 +5,7 @@ import { type TFunction } from 'i18next';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import {
-  type CalibrationAction,
-  HandleFrame,
-} from '../calibration/HandleFrame.js';
+import { HandleFrame } from '../calibration/HandleFrame.js';
 import {
   HandleSentence,
   type HandleWords,
@@ -16,7 +13,7 @@ import {
 import { GainHandle } from './GainHandle.js';
 import { SingAlongRing } from './SingAlongRing.js';
 import { type SingAlongStep, useSingAlong } from './useSingAlong.js';
-import { useVoiceActions } from './useVoiceActions.js';
+import { useVoiceActions, type VoiceFinish } from './useVoiceActions.js';
 import { getVoiceHandle } from './voiceHandle.js';
 import {
   describeRefusal,
@@ -76,7 +73,7 @@ const missedKinds: ReadonlySet<SingAlongStep['kind']> = new Set([
 
 export type SingAlongContentProps = {
   lead: api.leadLoudness.get.Response | undefined;
-  finish: Required<CalibrationAction>;
+  finish: VoiceFinish;
 };
 
 export const SingAlongContent: FC<SingAlongContentProps> = (props) => {
@@ -105,7 +102,7 @@ export const SingAlongContent: FC<SingAlongContentProps> = (props) => {
 
   return (
     <HandleFrame
-      {...actions}
+      actions={actions}
       handle={
         <GainHandle
           handle={handle}

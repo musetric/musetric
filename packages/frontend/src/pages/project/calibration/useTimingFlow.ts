@@ -10,7 +10,7 @@ import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { type CalibrationPrompt, getAskedTake } from '../store.js';
 import { useTakeSong } from '../takeSong.js';
-import { type FrameAction } from './HandleFrame.js';
+import { type FrameActions } from './FrameButtons.js';
 import { arrivalSeconds } from './picture/timingPlayer.js';
 import { type TimingScene } from './picture/timingStory.js';
 import { useCalibrationLeaving } from './useCalibrationOrder.js';
@@ -98,8 +98,7 @@ export type TimingFlow = {
   arriving: boolean;
   sungTake?: SungTakeState;
   playing: boolean;
-  sound: FrameAction;
-  wayOn: FrameAction;
+  actions: FrameActions;
   play: () => void;
   held: boolean;
   hold: (held: boolean) => void;
@@ -200,45 +199,45 @@ export const useTimingFlow = (
     setAsked(false);
   };
 
-  const getActions = (): Pick<TimingFlow, 'sound' | 'wayOn'> => {
+  const getActions = (): FrameActions => {
     if (running) {
       return {
-        sound: {
+        step: {
           label: t('pages.project.calibration.stop'),
-          next: false,
+          stops: true,
           onClick: stop,
         },
-        wayOn: { label: leaving.label, next: false },
       };
     }
     if (shownTake && shownTake.state !== 'same') {
       const { moving, move } = shownTake;
       return {
-        sound: {
-          label: t('pages.project.calibration.take.leave'),
-          next: false,
-          onClick: moving ? undefined : finish,
-        },
-        wayOn: {
+        step: {
           label: t('pages.project.calibration.take.move'),
-          next: true,
-          onClick: moving ? undefined : move,
+          onClick: move,
         },
+        aside: {
+          label: t('pages.project.calibration.take.leave'),
+          onClick: finish,
+        },
+        busy: moving,
       };
     }
     const told = laid && (hand || delay.heard?.sure === true);
     const ready = told && (hand || calibrationError === undefined);
-    return {
-      sound: {
-        label:
-          laid || calibrationError !== undefined
-            ? t('pages.project.calibration.again')
-            : t('pages.project.calibration.calibrate'),
-        next: !ready,
-        onClick: measure,
-      },
-      wayOn: { label: leaving.label, next: ready, onClick: finish },
+    const calibrate = {
+      label:
+        laid || calibrationError !== undefined
+          ? t('pages.project.calibration.again')
+          : t('pages.project.calibration.calibrate'),
+      onClick: measure,
     };
+    return ready
+      ? { step: { label: leaving.label, onClick: finish }, aside: calibrate }
+      : {
+          step: calibrate,
+          aside: { label: leaving.skipLabel, onClick: finish },
+        };
   };
 
   return {
@@ -250,7 +249,7 @@ export const useTimingFlow = (
     sungTake: shownTake?.state,
     playing: running,
     held,
-    ...getActions(),
+    actions: getActions(),
     play: () => {
       if (running) {
         stop();

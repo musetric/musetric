@@ -5,14 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { CalibrationSongLine } from '../calibration/CalibrationSongLine.js';
-import {
-  type CalibrationAction,
-  HandleFrame,
-} from '../calibration/HandleFrame.js';
+import { HandleFrame } from '../calibration/HandleFrame.js';
 import { HandleSentence } from '../calibration/HandleSentence.js';
 import { GainHandle } from './GainHandle.js';
 import { PieceWords } from './PieceWords.js';
-import { useVoiceActions } from './useVoiceActions.js';
+import { useVoiceActions, type VoiceFinish } from './useVoiceActions.js';
 import { useVoicePhase } from './useVoicePhase.js';
 import { type VoiceCalibration } from './voiceCalibration.js';
 import { type VoiceCalibrationState } from './voiceCalibrationState.js';
@@ -26,7 +23,7 @@ type VoicePieceProps = {
   subtitle: api.subtitle.Segment[];
   lead: api.leadLoudness.get.Response;
   songGainDb: number;
-  finish: Required<CalibrationAction>;
+  finish: VoiceFinish;
 };
 
 const VoicePiece: FC<VoicePieceProps> = (props) => {
@@ -70,7 +67,7 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
 
   return (
     <HandleFrame
-      {...actions}
+      actions={actions}
       handle={
         <GainHandle
           handle={handle}

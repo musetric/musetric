@@ -122,6 +122,8 @@
   "pages.project.calibration.recordHint.voice": "The microphone volume is not set yet. Recording asks for it first.",
   "pages.project.calibration.silent.headphones": "Nothing heard. Hold it closer",
   "pages.project.calibration.silent.output": "Nothing heard. Is the sound on?",
+  "pages.project.calibration.skip": "Skip",
+  "pages.project.calibration.skipAndRecord": "Skip and record",
   "pages.project.calibration.song": "The song: press to sing another place",
   "pages.project.calibration.start": "Start recording",
   "pages.project.calibration.step.first": "1 of 2",

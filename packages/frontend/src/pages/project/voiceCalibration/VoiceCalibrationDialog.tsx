@@ -88,7 +88,7 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
           subtitle={subtitle}
           lead={lead}
           songGainDb={songGainDb}
-          finish={{ label: leaving.label, onClick: finish }}
+          finish={{ ...leaving, leave: finish }}
         />
       )}
     </SheetDialog>

@@ -22,9 +22,13 @@ export const useCalibrationStep = (
   return follows ? t('pages.project.calibration.step.second') : undefined;
 };
 
-export type CalibrationLeaving = {
-  end: CalibrationEnd;
+export type CalibrationLeavingWords = {
   label: string;
+  skipLabel: string;
+};
+
+export type CalibrationLeaving = CalibrationLeavingWords & {
+  end: CalibrationEnd;
   leave: (song: TakeSong) => void;
 };
 
@@ -40,10 +44,15 @@ export const useCalibrationLeaving = (
     start: t('pages.project.calibration.start'),
     done: t('pages.project.calibration.done'),
   };
+  const skipLabel =
+    end === 'start'
+      ? t('pages.project.calibration.skipAndRecord')
+      : t('pages.project.calibration.skip');
 
   return {
     end,
     label: labels[end],
+    skipLabel,
     leave: (song) => {
       if (end === 'next' && prompt) {
         openOther(calibration, prompt, song);
