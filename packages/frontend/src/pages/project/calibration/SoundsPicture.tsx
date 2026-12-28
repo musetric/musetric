@@ -5,7 +5,6 @@ import { type FC, type ReactNode } from 'react';
 
 export type PictureSound = {
   name: string;
-  color: string;
   heard: boolean;
   onPress?: () => void;
 };
@@ -37,7 +36,7 @@ export const SoundsPicture: FC<SoundsPictureProps> = (props) => {
               onClick={sound.onPress}
               sx={{
                 px: 2.5,
-                color: sound.heard ? sound.color : 'text.disabled',
+                color: sound.heard ? 'primary.main' : 'text.disabled',
               }}
             >
               {sound.name}
