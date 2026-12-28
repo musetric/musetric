@@ -3,8 +3,15 @@ import {
   findLateness,
   findSteadyLateness,
   type LaidPhrase,
+  type LinePart,
 } from './lateness.es.js';
-import { leastSungShare, type PitchPair, type StepSpan } from './pitch.es.js';
+import {
+  findSungOctave,
+  leastSungShare,
+  type PitchPair,
+  readDifference,
+  type StepSpan,
+} from './pitch.es.js';
 
 const leastSteadyPhrases = 3;
 
@@ -53,7 +60,15 @@ const listParts = (
   return parts;
 };
 
-type TakenPhrase = StepSpan & {
+const toSteps = (span: SongSpan, pair: PitchPair): StepSpan => ({
+  from: Math.round(span.start / pair.stepSeconds),
+  to: Math.round(span.end / pair.stepSeconds),
+});
+
+const countLed = (span: StepSpan, pair: PitchPair): number =>
+  pair.lead.subarray(span.from, span.to).filter((cents) => cents > 0).length;
+
+type TakenPhrase = LinePart & {
   index: number;
   takeId: string;
 };
@@ -63,18 +78,29 @@ const takePhrases = (
   pieces: readonly RecordingPiece[],
   pair: PitchPair,
 ): TakenPhrase[] =>
-  phrases.flatMap((phrase, index) =>
-    listParts(phrase, pieces)
-      .map((part) => ({
-        index,
-        takeId: part.takeId,
-        from: Math.round(part.start / pair.stepSeconds),
-        to: Math.round(part.end / pair.stepSeconds),
-      }))
-      .filter((part) => isSung(part, pair)),
-  );
+  phrases.flatMap((phrase, index) => {
+    const led = countLed(toSteps(phrase, pair), pair);
+    return listParts(phrase, pieces)
+      .map((part) => ({ takeId: part.takeId, ...toSteps(part, pair) }))
+      .filter((span) => isSung(span, pair))
+      .map((span) => ({ ...span, index, share: countLed(span, pair) / led }));
+  });
 
-export type SungPhrase = TakenPhrase & LaidPhrase;
+const listDifferences = (phrase: LaidPhrase, pair: PitchPair): number[] => {
+  const differences: number[] = [];
+  for (let step = phrase.from; step < phrase.to; step += 1) {
+    const cents = readDifference(pair, step, phrase.steadySteps);
+    if (cents !== undefined) {
+      differences.push(cents);
+    }
+  }
+  return differences;
+};
+
+export type SungPhrase = TakenPhrase &
+  LaidPhrase & {
+    octaveCents: number;
+  };
 
 export const listSungPhrases = (
   phrases: readonly SongSpan[],
@@ -91,6 +117,14 @@ export const listSungPhrases = (
       sungCount >= leastSteadyPhrases
         ? findSteadyLateness(own, pair)
         : findLateness(own, [common, 0], pair);
-    return own.map((phrase) => ({ ...phrase, steadySteps }));
+    const lines = own.map((phrase) =>
+      listDifferences({ ...phrase, steadySteps }, pair),
+    );
+    const takeOctave = findSungOctave(lines.flat()) ?? 0;
+    return own.map((phrase, index) => ({
+      ...phrase,
+      steadySteps,
+      octaveCents: findSungOctave(lines[index]) ?? takeOctave,
+    }));
   });
 };
