@@ -157,6 +157,7 @@ mod tests {
         delay: Mutex<f64>,
         early: Mutex<f64>,
         starts_early: Mutex<f64>,
+        uneven: Mutex<f64>,
         change: Mutex<OutputChange>,
         failure: Mutex<Option<Failure>>,
         audio: Mutex<Option<AudioThread>>,
@@ -173,6 +174,7 @@ mod tests {
                 delay: Mutex::new(DELAY),
                 early: Mutex::new(0.0),
                 starts_early: Mutex::new(0.0),
+                uneven: Mutex::new(0.0),
                 change: Mutex::new(OutputChange::Unknown),
                 failure: Mutex::new(None),
                 audio: Mutex::new(None),
@@ -430,7 +432,13 @@ mod tests {
             } else {
                 0.0
             };
-            let early = first + *locked(&S::stage().early) - heard.delay;
+            let uneven = *locked(&S::stage().uneven);
+            let aside = if heard.stood.is_some() {
+                uneven
+            } else {
+                -uneven
+            };
+            let early = first + aside + *locked(&S::stage().early) - heard.delay;
             let frame = (float(nanos) - opened) / 1_000_000.0 * FRAMES_PER_MS + early;
             let written = i64::try_from(heard.samples.len()).ok()?;
             let placed = matches!(heard.kind, Kind::Placed | Kind::Brief) && frame >= 0.0;
@@ -1283,6 +1291,7 @@ mod tests {
             .judge(lost, beside);
         let told = seen.describe_stand(lost);
         assert_eq!(judged, Ok(()), "the sound stood at 0, its stand {told}");
+        assert!(seen.stand_told(lost).is_some(), "no clock stands");
     }
 
     scene!(Silenced);
@@ -1315,6 +1324,14 @@ mod tests {
     #[test]
     fn stops_where_the_sound_stood_though_the_last_ask_came_40_ms_late() {
         stop_where_the_sound_stood::<LateBy40>(stand_late(40), 0.0);
+    }
+
+    scene!(Uneven);
+
+    #[test]
+    fn stops_where_the_sound_stood_though_the_output_tells_its_place_unevenly() {
+        *locked(&Uneven::stage().uneven) = 40.0;
+        stop_where_the_sound_stood::<Uneven>(stand_late(12), 0.0);
     }
 
     const HELD: Duration = Duration::from_millis(20);

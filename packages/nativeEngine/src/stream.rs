@@ -209,9 +209,8 @@ struct Asked {
 }
 
 impl Asked {
-    fn of(position: &Position) -> Self {
-        let heard = frames_to_f64(position.frame)
-            + nanos_to_frames(position.written_nanos - position.nanos);
+    fn of(position: &Position, at: f64) -> Self {
+        let heard = at + nanos_to_frames(position.written_nanos - position.nanos);
         Self {
             written: position.written,
             nanos: position.written_nanos,
@@ -220,15 +219,15 @@ impl Asked {
         }
     }
 
-    fn follow(before: Option<Self>, position: &Position, path: &str, now: i64) -> Self {
+    fn follow(before: Option<Self>, found: Self, path: &str, now: i64) -> Self {
         match before {
-            Some(last) if last.written == position.written => last,
+            Some(last) if last.written == found.written => last,
             Some(last) if last.stood => {
                 let ms = nanos_to_frames(now - last.nanos) * 1_000.0 / f64::from(SAMPLE_RATE);
                 log::info!("{path} asked for frames again after {ms:.0} ms");
-                Self::of(position)
+                found
             }
-            _ => Self::of(position),
+            _ => found,
         }
     }
 }
@@ -300,10 +299,10 @@ impl<O: Output> Stream<O> {
             .is_some_and(|(silence, time)| silence.lasted(time))
     }
 
-    fn follow_stand(&mut self, position: &Position, plays: bool) -> Option<f64> {
+    fn follow_stand(&mut self, position: &Position, at: f64, plays: bool) -> Option<f64> {
         let now = O::clock_nanos();
         let path = &self.output.granted().path;
-        let asked = Asked::follow(self.asked, position, path, now);
+        let asked = Asked::follow(self.asked, Asked::of(position, at), path, now);
         let waited = nanos_to_frames(now - asked.nanos);
         let stands = plays && waited >= stand_frames(self.output.granted());
         if stands && !asked.stood {
@@ -840,7 +839,9 @@ impl OutputThread {
             return;
         };
         stream.silence = Silence::follow(stream.silence, plays, &position, O::clock_nanos());
-        let stand = stream.follow_stand(&position, plays);
+        let burst = f64::from(stream.output.granted().burst_frames);
+        let at = stream.steady.follow(&position, burst);
+        let stand = stream.follow_stand(&position, at, plays);
         let Some((busy, recovery)) = stream.audio.clock_busy() else {
             return;
         };
@@ -849,8 +850,6 @@ impl OutputThread {
             .follow_busy(|stretch| stream.unheard.follow(stretch));
         stream.unheard.follow(busy);
         stream.audio.accept_busy(recovery);
-        let burst = f64::from(stream.output.granted().burst_frames);
-        let at = stream.steady.follow(&position, burst);
         let heard = stream.unheard.place(at, stand);
         let asked = stream.asked.map_or(at, |last| last.heard);
         stream.unheard.forget_until(at.min(asked));
