@@ -1,7 +1,9 @@
 import { type api } from '@musetric/api';
-import { leastFarSeconds, type SongPiece } from '@musetric/engine';
+import { type SongPiece } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { getLoopTryPlan } from '../loop/loopTryPlan.js';
+
+const leastSungSeconds = 0.5;
 
 export type RecordedSong = {
   projectId: number;
@@ -19,12 +21,12 @@ export const recordPiece = async (
   if (!plan) {
     return;
   }
-  const farSeconds = piece.fromSeconds + leastFarSeconds;
-  const farFrame = Math.round(farSeconds * sampleRate);
+  const sungSeconds = piece.fromSeconds + leastSungSeconds;
+  const sungFrame = Math.round(sungSeconds * sampleRate);
   try {
     await engine.player.recordTry(projectId, {
       ...plan,
-      sungFrame: Math.min(plan.sungFrame, farFrame),
+      sungFrame: Math.min(plan.sungFrame, sungFrame),
       withoutSong,
     });
   } catch (error) {

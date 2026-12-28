@@ -1,9 +1,6 @@
 import { type VoiceLevelState } from '@musetric/engine';
-import {
-  type MissedVoice,
-  type UnheardVoice,
-  type VoiceFinder,
-} from './findVoice.js';
+import { pageLog } from '../../../log/pageLog.js';
+import { type FoundVoice, type VoiceFinder } from './findVoice.js';
 import { type VoiceListening } from './playPiece.js';
 
 export type SingingRoute = Pick<
@@ -11,28 +8,52 @@ export type SingingRoute = Pick<
   'inputKey' | 'songReachesMicrophone'
 >;
 
+export type SingingEnd = 'whole' | 'stopped' | 'left' | 'closed' | 'cut';
+
 export type Singing = {
   route: SingingRoute;
+  presetDb: number;
   listening: VoiceListening;
   find?: VoiceFinder;
   letGo: () => void;
-  ending?: 'stopped' | UnheardVoice;
+  ending?: SingingEnd;
 };
 
 export const isRouteLeft = (singing: Singing, now: SingingRoute): boolean =>
   singing.route.inputKey !== now.inputKey ||
   singing.route.songReachesMicrophone !== now.songReachesMicrophone;
 
-export const isUnheard = (singing: Singing): boolean =>
-  singing.ending === 'silent' || singing.ending === 'noisy';
+const endWords: Record<SingingEnd, string> = {
+  whole: 'the piece was over',
+  stopped: 'Stop was pressed',
+  left: 'the microphone or the output changed',
+  closed: 'the window was closed',
+  cut: 'the recording ended by itself',
+};
 
-export const tellMissed = (
-  singing: Singing,
-  missed: MissedVoice | undefined,
-): MissedVoice | undefined => {
-  const { ending } = singing;
-  if (ending === 'stopped') {
-    return missed === 'broken' ? missed : undefined;
+const describeFound = (
+  found: FoundVoice | undefined,
+  gainDb: number,
+): string => {
+  if (!found) {
+    return 'nothing was measured';
   }
-  return ending ?? missed;
+  const heard = `${found.sungSeconds.toFixed(1)} s of singing heard`;
+  if ('missed' in found) {
+    return `${heard}, no number: ${found.missed}`;
+  }
+  const { offsetDb, advice } = found;
+  const number = `${heard}, found ${(gainDb - offsetDb).toFixed(1)} dB`;
+  return advice ? `${number}, advice: ${advice}` : number;
+};
+
+export const logSinging = (
+  singing: Singing,
+  found: FoundVoice | undefined,
+  gainDb: number,
+): void => {
+  const { ending = 'cut', presetDb } = singing;
+  pageLog.write(
+    `microphone volume: ${endWords[ending]}, it stood at ${presetDb.toFixed(1)} dB, ${describeFound(found, gainDb)}`,
+  );
 };

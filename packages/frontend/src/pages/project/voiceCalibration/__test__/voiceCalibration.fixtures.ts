@@ -10,6 +10,7 @@ import { vi } from 'vitest';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { createVoiceCalibration } from '../voiceCalibration.js';
+import { getVoiceHandle } from '../voiceHandle.js';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 export const fake = <Type>(value: object): Type => value as Type;
@@ -242,5 +243,30 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     singLive,
     finishTry,
     endTry,
+  };
+};
+
+export const asLoud = { level: -20 };
+export const quiet = { level: -32 };
+export const silent = { level: -90 };
+export const underNoise = { level: -38, roomDb: -45 };
+
+export const openStage = async (holder: EngineHolder, state?: object) => {
+  const stage = createStage(holder, state);
+  const close = stage.calibration.open();
+  await settle();
+  await settle();
+  const { calibration, store, player } = stage;
+  return {
+    ...stage,
+    close,
+    read: calibration.store.getState,
+    readGain: () => store.getState().voiceLevel.gainDb,
+    readHandle: () =>
+      getVoiceHandle(calibration.store.getState(), store.getState().voiceLevel),
+    readVolume: () =>
+      player.setTrackVolume.mock.calls.findLast(
+        (call) => call[0] === 'recording',
+      )?.[1],
   };
 };

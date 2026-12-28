@@ -1,7 +1,7 @@
 import { type VoiceLevelState } from '@musetric/engine';
 import { type TFunction } from 'i18next';
 import { type HandleWords } from '../calibration/HandleSentence.js';
-import { type MissedVoice } from './findVoice.js';
+import { type UnheardVoice, type VoiceAdvice } from './findVoice.js';
 import { type VoicePhase } from './useVoicePhase.js';
 import { type VoiceCalibrationState } from './voiceCalibrationState.js';
 import {
@@ -91,6 +91,32 @@ export const describeSilence = (t: TFunction): HandleWords => ({
   tone: 'calm',
 });
 
+const describeUnheard = (t: TFunction): Record<UnheardVoice, string> => ({
+  silent: t('pages.project.voiceCalibration.words.silent'),
+  noisy: t('pages.project.voiceCalibration.words.noisy'),
+});
+
+const describeAdvice = (t: TFunction): Record<VoiceAdvice, string> => ({
+  close: t('pages.project.voiceCalibration.words.close'),
+  room: t('pages.project.voiceCalibration.words.room'),
+  little: t('pages.project.voiceCalibration.words.little'),
+});
+
+const describeNotice = (
+  t: TFunction,
+  state: VoiceCalibrationState,
+  phase: VoicePhase,
+): HandleWords | undefined => {
+  const { missed, doubt, heard, hand } = state;
+  const unheard = missed ?? (phase === 'singing' ? doubt : undefined);
+  if (unheard) {
+    return { text: describeUnheard(t)[unheard], tone: 'wrong' };
+  }
+  const advice =
+    phase === 'open' && hand === undefined ? heard?.advice : undefined;
+  return advice && { text: describeAdvice(t)[advice], tone: 'calm' };
+};
+
 export type ToldVoice = {
   phase: VoicePhase;
   handle: VoiceHandle;
@@ -103,16 +129,11 @@ export const describeVoice = (
   state: VoiceCalibrationState,
   told: ToldVoice,
 ): HandleWords => {
-  const { missed, hand } = state;
+  const { hand } = state;
   const { phase, handle, heardSeconds, onSpeaker } = told;
-  const missedWords: Record<MissedVoice, string> = {
-    silent: t('pages.project.voiceCalibration.words.silent'),
-    noisy: t('pages.project.voiceCalibration.words.noisy'),
-    short: t('pages.project.voiceCalibration.words.short'),
-    broken: t('pages.project.voiceCalibration.words.broken'),
-  };
-  if (missed) {
-    return { text: missedWords[missed], tone: 'wrong' };
+  const notice = describeNotice(t, state, phase);
+  if (notice) {
+    return notice;
   }
   if (phase === 'counting') {
     return {

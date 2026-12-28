@@ -1,16 +1,15 @@
 import { type api } from '@musetric/api';
-import { gatedLevel, levelOf, mean, meanLevel, powerOf } from './levels.es.js';
+import { mean } from './levels.es.js';
 import { heardBlockSeconds, type HeardRun } from './protocol.cross.js';
+import {
+  findSungTogether,
+  type HeardBlocks,
+  leastHeldSeconds,
+  quantile,
+  type TakeSeconds,
+} from './sungTogether.js';
 
 const silentDb = -120;
-const silenceDb = -90;
-const quietestUnderDb = 20;
-const overRoomDb = 6;
-const heldOverRoomDb = 9;
-const leastPauseBlocks = 5;
-const heldBlocks = 5;
-const mostLostBlocks = 3;
-const leastHeldSeconds = 2;
 const leastLeadSeconds = 10;
 const windowBlocks = 30;
 const stretchBlocks = 100;
@@ -21,110 +20,9 @@ const farDb = 8;
 const unevenDb = 4;
 const doubt = 2;
 const sameSide = 0.75;
-const bumpDb = 10;
-const bumpReach = 10;
-const bumpMostBlocks = 4;
 const fullScaleDb = -0.1;
 const leastBrokenBlocks = 3;
 const brokenWithinBlocks = 100;
-
-const quantile = (values: readonly number[], share: number): number => {
-  const sorted = values.toSorted((left, right) => left - right);
-  const at = share * (sorted.length - 1);
-  const low = Math.floor(at);
-  const high = Math.min(sorted.length - 1, low + 1);
-  return sorted[low] + (sorted[high] - sorted[low]) * (at - low);
-};
-
-const findQuietest = (levels: readonly number[]): number | undefined => {
-  const loudness = gatedLevel(levels);
-  return loudness === undefined ? undefined : loudness - quietestUnderDb;
-};
-
-const findSinging = (lead: readonly number[]): boolean[] => {
-  const quietest = findQuietest(lead);
-  return lead.map((level) => quietest !== undefined && level > quietest);
-};
-
-const findRoom = (
-  voice: readonly number[],
-  leadSings: readonly boolean[],
-): number => {
-  const heard = voice.filter((level) => level > silenceDb);
-  if (heard.length === 0) {
-    return silenceDb;
-  }
-  const pauses = voice.filter((_, block) => !leadSings[block]);
-  const pausesAreCut =
-    pauses.length >= leastPauseBlocks && quantile(pauses, 0.5) <= silenceDb;
-  if (pausesAreCut) {
-    return Math.max(silenceDb, (findQuietest(voice) ?? silenceDb) - overRoomDb);
-  }
-  const low = quantile(heard, 0.1);
-  const heardPauses = pauses.filter((level) => level > silenceDb);
-  return heardPauses.length >= leastPauseBlocks
-    ? Math.min(quantile(heardPauses, 0.5), low + 3)
-    : low;
-};
-
-const findBumps = (
-  voice: readonly number[],
-  sung: readonly boolean[],
-): Set<number> => {
-  const standsOut = voice.map((level, block) => {
-    const from = Math.max(0, block - bumpReach);
-    const around = voice
-      .slice(from, block + bumpReach + 1)
-      .filter(
-        (_, index) =>
-          sung[from + index] === true && Math.abs(from + index - block) > 2,
-      );
-    return around.length >= 5 && level > quantile(around, 0.75) + bumpDb;
-  });
-  const bumps = new Set<number>();
-  for (let block = 0; block < voice.length; block += 1) {
-    if (!standsOut[block]) {
-      continue;
-    }
-    const start = block;
-    while (standsOut[block + 1]) {
-      block += 1;
-    }
-    if (block - start < bumpMostBlocks) {
-      for (let touched = start - 1; touched <= block + 1; touched += 1) {
-        bumps.add(touched);
-      }
-    }
-  }
-  return bumps;
-};
-
-const countHeldSeconds = (
-  voice: readonly number[],
-  leadSings: readonly boolean[],
-  room: number,
-): number => {
-  let held = 0;
-  let run = 0;
-  let lost = 0;
-  const endRun = () => {
-    held += run >= heldBlocks ? run : 0;
-    run = 0;
-    lost = 0;
-  };
-  for (const [block, level] of voice.entries()) {
-    if (leadSings[block] && level >= room + heldOverRoomDb) {
-      run += 1;
-      lost = 0;
-    } else if (run > 0 && level <= silenceDb && lost < mostLostBlocks) {
-      lost += 1;
-    } else {
-      endRun();
-    }
-  }
-  endRun();
-  return held * heardBlockSeconds;
-};
 
 const split = (
   blocks: readonly number[],
@@ -165,45 +63,20 @@ export type TakeLoudnessOffset = {
   mostDb: number;
 };
 
-export type TakeLoudness = {
+export type TakeLoudness = TakeSeconds & {
   kind: TakeLoudnessKind;
-  leadSeconds: number;
-  sungSeconds: number;
-  heldSeconds: number;
   offset?: TakeLoudnessOffset;
 };
 
-export type HeardBlocks = {
-  lead: readonly number[];
-  voice: readonly number[];
-};
-
-export const judgeTakeLoudness = (
-  heard: HeardBlocks,
-  leastOffsetSeconds = leastFarSeconds,
-): TakeLoudness => {
-  const { lead, voice } = heard;
-  const leadSings = findSinging(lead);
-  const room = findRoom(voice, leadSings);
-  const sung = voice.map((level) => level >= room + overRoomDb);
-  const bumps = findBumps(voice, sung);
-  const together = lead.flatMap((_, block) =>
-    leadSings[block] && sung[block] && !bumps.has(block) ? [block] : [],
-  );
-  const sungSeconds = together.length * heardBlockSeconds;
-  const leadSeconds = leadSings.filter(Boolean).length * heardBlockSeconds;
-  const heldSeconds = countHeldSeconds(voice, leadSings, room);
-  const seconds = { leadSeconds, sungSeconds, heldSeconds };
+export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
+  const { seconds, together, measure } = findSungTogether(heard);
+  const { leadSeconds, sungSeconds, heldSeconds } = seconds;
   const isEmpty =
     leadSeconds >= leastLeadSeconds && heldSeconds < leastHeldSeconds;
-  if (sungSeconds < leastOffsetSeconds) {
+  if (sungSeconds < leastFarSeconds) {
     return { kind: isEmpty ? 'none' : 'short', ...seconds };
   }
 
-  const roomPower = powerOf(room);
-  const measure = (blocks: readonly number[]) =>
-    levelOf(mean(blocks.map((block) => powerOf(voice[block]) - roomPower))) -
-    meanLevel(blocks.map((block) => lead[block]));
   const offsetDb = measure(together);
   if (isEmpty && offsetDb <= -farDb) {
     return { kind: 'none', ...seconds };
