@@ -83,6 +83,7 @@ export const useSingAlong = (
   const [step, setStep] = useState<SingAlongStep>({ kind: 'ready' });
   const [store] = useState(() => createStore<TurnedHandle>()(() => ({})));
   const turned = useStore(store);
+  const handRef = useRef<number>(undefined);
   const runRef = useRef({
     abort: new AbortController(),
     ended: Promise.resolve(),
@@ -95,16 +96,34 @@ export const useSingAlong = (
     [],
   );
 
+  useEffect(
+    () =>
+      engine.store.subscribe(
+        (state) => state.voiceLevel.inputKey,
+        () => {
+          handRef.current = undefined;
+          store.setState({ hand: undefined });
+        },
+      ),
+    [store],
+  );
+
   const hold = () => {
     const { gainDb, singerGainDb } = engine.store.get().voiceLevel;
-    store.setState({ finding: { gainDb, markDb: singerGainDb } });
+    const { hand } = store.getState();
+    handRef.current = hand;
+    store.setState({
+      hand: undefined,
+      finding: { gainDb: hand ?? gainDb, markDb: singerGainDb },
+    });
   };
 
-  const letGo = () => {
+  const letGo = (found: boolean) => {
+    const hand = store.getState().hand ?? (found ? undefined : handRef.current);
     if (engine.store.get().voiceLevel.singerGainDb !== undefined) {
-      keepHand(store.getState().hand);
+      keepHand(hand);
     }
-    store.setState({ finding: undefined });
+    store.setState({ hand, finding: undefined });
   };
 
   const run = async (before: Promise<void>, signal: AbortSignal) => {
@@ -115,7 +134,7 @@ export const useSingAlong = (
     };
     const end = (last: SingAlongStep) => {
       if (!signal.aborted) {
-        letGo();
+        letGo(last.kind === 'set');
         setStep(last);
       }
     };
@@ -145,7 +164,7 @@ export const useSingAlong = (
     },
     stop: () => {
       runRef.current.abort.abort();
-      letGo();
+      letGo(false);
       setStep({ kind: 'ready' });
     },
     turn: (gainDb) => {

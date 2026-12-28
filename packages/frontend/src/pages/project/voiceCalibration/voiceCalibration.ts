@@ -121,7 +121,8 @@ export const createVoiceCalibration = (
       doubt: undefined,
     });
     const { heard, hand } = store.getState();
-    if (readLevel().singerGainDb !== undefined) {
+    const level = readLevel();
+    if (level.inputKey === inputKey && level.singerGainDb !== undefined) {
       keepHand(hand);
     }
     placePiece(piece, heard?.toSeconds);

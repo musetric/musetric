@@ -5,6 +5,7 @@ import {
   heardBlockSeconds,
   type HeardRun,
   mostUnlimitedGainDb,
+  type VoiceLevelState,
 } from '@musetric/engine';
 import { vi } from 'vitest';
 import { subscribeWithSelector } from 'zustand/middleware';
@@ -44,22 +45,30 @@ export const settle = async () =>
 
 type HeardVoice = Parameters<Engine['voiceLevel']['keepHeard']>[0];
 
+type PluggedInput = Pick<VoiceLevelState, 'inputKey'>;
+
 const createVoiceLevel = (store: StoreApi<EngineState>) => {
   const { gainDb: unsetGainDb } = store.getState().voiceLevel;
   let sungGainDb: number | undefined = undefined;
   let asideDb = 0;
   let unlimited = false;
-  const refresh = () => {
+  const refresh = (input?: PluggedInput) => {
     const gainDb = clampGainDb((sungGainDb ?? unsetGainDb) + asideDb);
     store.setState((now) => ({
       voiceLevel: {
         ...now.voiceLevel,
+        ...input,
         gainDb: unlimited ? Math.min(gainDb, mostUnlimitedGainDb) : gainDb,
         singerGainDb: sungGainDb,
       },
     }));
   };
   return {
+    plug: (inputKey: string, setGainDb: number) => {
+      sungGainDb = setGainDb;
+      asideDb = 0;
+      refresh({ inputKey });
+    },
     setGain: vi.fn((gainDb: number) => {
       asideDb = clampGainDb(gainDb) - (sungGainDb ?? unsetGainDb);
       refresh();
