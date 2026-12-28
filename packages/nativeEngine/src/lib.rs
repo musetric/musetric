@@ -29,6 +29,7 @@ mod place;
 pub mod remote;
 #[cfg(target_os = "android")]
 mod scheduler;
+mod steady;
 mod stream;
 pub mod take;
 mod tap;
