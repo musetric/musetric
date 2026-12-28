@@ -11,8 +11,12 @@ export const followLines = (
 ): (() => void) => {
   const findSungLine = () => {
     const { range } = engine.store.get();
-    const frame = Math.max(engine.position.readClock(), range?.fromFrame ?? 0);
-    const seconds = frame / engine.opened.sampleRate + earlySeconds;
+    const { sampleRate } = engine.opened;
+    const frame = engine.position.readClock();
+    if (frame < (range?.fromFrame ?? 0)) {
+      return lines.findIndex((line) => line.end > frame / sampleRate);
+    }
+    const seconds = frame / sampleRate + earlySeconds;
     return lines.findLastIndex((line) => line.start <= seconds);
   };
   const controller = createFollowScrollController({
