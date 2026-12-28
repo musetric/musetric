@@ -33,7 +33,7 @@ describe('a stand of the output that is over', () => {
     methods.publish({ ...line, revision: 2, outputOffset: -0.25 });
     await settle();
 
-    expect(playhead.readFrameIndex()).toBe(1.05 * rate);
+    expect(playhead.readFrameIndex()).toBe(rate + rate / 20);
     channel.port1.close();
     channel.port2.close();
   });
