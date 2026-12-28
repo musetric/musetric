@@ -14,6 +14,7 @@ import {
   volumeBarWidth,
 } from './barParts.js';
 import { BarThumb } from './BarThumb.js';
+import { FullMark } from './FullMark.js';
 import { MixRow } from './MixRow.js';
 import { MuteButton } from './MuteButton.js';
 import { ReverbKinds } from './ReverbKinds.js';
@@ -159,6 +160,7 @@ export const OwnVoiceReverb: FC = () => {
             }}
           />
         </Box>
+        <FullMark />
         <Typography
           variant='caption'
           noWrap
