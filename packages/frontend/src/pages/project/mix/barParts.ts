@@ -5,6 +5,7 @@ export const fullMarkPlace = fullWidth + gapWidth / 2;
 export const overLeft = fullWidth + gapWidth;
 export const volumeBarWidth = overLeft + overWidth;
 
+export const thumbSize = 18;
 const thumbReach = 14;
 
 export const getGrip = (thumb: number, pressed: number) =>

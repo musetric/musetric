@@ -4,7 +4,6 @@ import { createPointerDrag } from '@musetric/interaction';
 import { type FC, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  fullMarkPlace,
   fullWidth,
   getGrip,
   getNotchedMask,
@@ -17,35 +16,13 @@ import { BarThumb } from './BarThumb.js';
 import { FullMark } from './FullMark.js';
 import { playVolumeTick } from './trackVolume.js';
 import { useVolumeStop } from './useVolumeStop.js';
+import { overPercent, percentAt, placeOf } from './volumePlace.js';
 import {
   pressVolumeKey,
   volumeFullPercent,
   volumeMostPercent,
   volumeTickEvery,
 } from './volumeStop.js';
-
-const overPercent = volumeMostPercent - volumeFullPercent;
-
-const placeOf = (percent: number): number => {
-  if (percent === volumeFullPercent) {
-    return fullMarkPlace;
-  }
-  return percent < volumeFullPercent
-    ? (percent / volumeFullPercent) * fullWidth
-    : overLeft + ((percent - volumeFullPercent) / overPercent) * overWidth;
-};
-
-const percentAt = (place: number): number => {
-  if (place >= fullWidth && place <= overLeft) {
-    return volumeFullPercent;
-  }
-  return Math.round(
-    place < fullWidth
-      ? (Math.max(place, 0) / fullWidth) * volumeFullPercent
-      : volumeFullPercent +
-          (Math.min(place - overLeft, overWidth) / overWidth) * overPercent,
-  );
-};
 
 const callOver = keyframes`
   50% { opacity: 1; }
