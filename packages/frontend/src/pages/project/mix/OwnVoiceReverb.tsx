@@ -6,18 +6,21 @@ import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { playHaptic } from '../haptics.js';
 import {
+  fullMarkPlace,
   fullWidth,
   getGrip,
   getNotchedMask,
-  overLeft,
+  thumbSize,
   toShare,
   volumeBarWidth,
 } from './barParts.js';
 import { BarThumb } from './BarThumb.js';
+import { FullMark } from './FullMark.js';
 import { MixRow } from './MixRow.js';
 import { MuteButton } from './MuteButton.js';
 import { ReverbKinds } from './ReverbKinds.js';
 import { playVolumeTick } from './trackVolume.js';
+import { percentAt, placeOf } from './volumePlace.js';
 import { volumeTickEvery } from './volumeStop.js';
 
 const mostPercent = 100;
@@ -30,11 +33,9 @@ const keySteps: Partial<Record<string, number>> = {
   End: mostPercent,
 };
 
-const placeOf = (percent: number) => (percent / mostPercent) * fullWidth;
-
 const change = (asked: number) => {
   const { monitorReverb } = engine.store.get();
-  const percent = Math.min(Math.max(Math.round(asked), 0), mostPercent);
+  const percent = Math.min(Math.max(asked, 0), mostPercent);
   if (percent === monitorReverb.percent) return;
   playVolumeTick(monitorReverb.percent, percent);
   engine.monitoring.setReverb({ ...monitorReverb, percent });
@@ -46,7 +47,7 @@ const startDrag = (element: HTMLElement, clientX: number) => {
   const { percent } = engine.store.get().monitorReverb;
   const grip = getGrip(placeOf(percent), placeAt(clientX));
   const follow = (x: number) => {
-    change(((placeAt(x) + grip) / fullWidth) * mostPercent);
+    change(percentAt(placeAt(x) + grip));
   };
   engine.monitoring.rememberReverb();
   follow(clientX);
@@ -159,12 +160,13 @@ export const OwnVoiceReverb: FC = () => {
             }}
           />
         </Box>
+        <FullMark />
         <Typography
           variant='caption'
           noWrap
           sx={{
             position: 'absolute',
-            left: toShare(overLeft),
+            left: `calc(${toShare(fullMarkPlace)} + ${thumbSize / 2 + 4}px)`,
             top: '50%',
             transform: 'translateY(-50%)',
             color: 'text.secondary',

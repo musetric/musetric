@@ -76,7 +76,7 @@ export const LoopQuestion: FC<LoopQuestionProps> = (props) => {
               void keepChosenTry(projectId);
             }}
           >
-            {t('pages.project.loop.keepTry', { number })}
+            {t('pages.project.loop.keepTry')}
           </Button>
         )}
         <Button

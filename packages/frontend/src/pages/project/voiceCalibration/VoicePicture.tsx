@@ -76,7 +76,6 @@ export const VoicePicture: FC<VoicePictureProps> = (props) => {
       sounds={[
         {
           name: t('pages.project.voiceCalibration.singer'),
-          color: 'text.secondary',
           heard: singerHeard,
           onPress: counting
             ? undefined
@@ -86,7 +85,6 @@ export const VoicePicture: FC<VoicePictureProps> = (props) => {
         },
         {
           name: t('pages.project.voiceCalibration.you'),
-          color: 'primary.main',
           heard: voiceHeard,
           onPress: sung
             ? () => {

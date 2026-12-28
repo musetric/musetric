@@ -1,6 +1,6 @@
 import { Box } from '@mui/material';
 import { type FC } from 'react';
-import { toShare } from './barParts.js';
+import { thumbSize, toShare } from './barParts.js';
 
 export type BarThumbProps = {
   place: number;
@@ -16,10 +16,10 @@ export const BarThumb: FC<BarThumbProps> = (props) => {
       style={{ left: toShare(place) }}
       sx={{
         position: 'absolute',
-        top: 'calc(50% - 9px)',
-        width: 18,
-        height: 18,
-        ml: '-9px',
+        top: `calc(50% - ${thumbSize / 2}px)`,
+        width: thumbSize,
+        height: thumbSize,
+        ml: `-${thumbSize / 2}px`,
         borderRadius: '50%',
         bgcolor: color,
         color,
