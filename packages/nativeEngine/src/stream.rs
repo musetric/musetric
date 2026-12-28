@@ -15,6 +15,7 @@ use crate::{
         frames_to_f64, nanos_to_frames,
     },
     pages::Data,
+    steady::Steady,
     take::{Cut, TakeOrder},
     unheard::Unheard,
 };
@@ -58,6 +59,13 @@ impl Settling {
     fn expected(&self, delay: f64) -> Option<f64> {
         self.before
             .filter(|before| delay < before - EARLY_FRAMES && Instant::now() < self.until)
+    }
+
+    fn waits(&self, delay: f64, climbs: bool) -> bool {
+        let known = self
+            .before
+            .is_some_and(|before| delay >= before - EARLY_FRAMES);
+        self.expected(delay).is_some() || (climbs && !known)
     }
 }
 
@@ -239,6 +247,7 @@ struct Stream<O> {
     base: f64,
     heard: Option<Heard>,
     settling: Option<Settling>,
+    steady: Steady,
     earlier_underruns: i32,
     underruns: i32,
     keeps_buffer: bool,
@@ -363,6 +372,7 @@ impl<O: Output> Opened<O> {
             base,
             heard,
             settling: Some(settling),
+            steady: Steady::default(),
             earlier_underruns: 0,
             underruns: 0,
             keeps_buffer: false,
@@ -839,7 +849,8 @@ impl OutputThread {
             .follow_busy(|stretch| stream.unheard.follow(stretch));
         stream.unheard.follow(busy);
         stream.audio.accept_busy(recovery);
-        let at = frames_to_f64(position.frame);
+        let burst = f64::from(stream.output.granted().burst_frames);
+        let at = stream.steady.follow(&position, burst);
         let heard = stream.unheard.place(at, stand);
         let asked = stream.asked.map_or(at, |last| last.heard);
         stream.unheard.forget_until(at.min(asked));
@@ -850,7 +861,8 @@ impl OutputThread {
         let ahead = frames_to_f64(position.written) - at;
         let delay = ahead - nanos_to_frames(position.written_nanos - nanos);
         if let Some(settling) = stream.settling {
-            if settling.expected(delay).is_some() {
+            let climbs = stream.steady.climbs(position.written_nanos, burst);
+            if settling.waits(delay, climbs) {
                 return;
             }
             stream.settling = None;
