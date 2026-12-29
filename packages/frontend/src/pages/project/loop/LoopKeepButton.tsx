@@ -73,7 +73,7 @@ export const LoopKeepButton: FC<LoopKeepButtonProps> = (props) => {
               sx={{ width: singleRow ? undefined : 'min-content' }}
             >
               {number === undefined
-                ? t('pages.project.loop.keepOriginal')
+                ? t('pages.project.loop.keep')
                 : t('pages.project.loop.keepTry')}
             </Box>
           </Button>
