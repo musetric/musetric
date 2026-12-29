@@ -87,7 +87,7 @@ export const createLoopWords = (
           : undefined,
       );
     },
-    moveToWord: (word) => {
+    moveToWord: (word, startFrame) => {
       const state = engine.store.get();
       if (!state.range) {
         return 'seek';
@@ -101,12 +101,14 @@ export const createLoopWords = (
       ) {
         return isRecording(state) ? 'refused' : 'seek';
       }
+      const range = getLoopOfLine(subtitle, word.segmentIndex, {
+        ...state,
+        sampleRate,
+      });
       void leaveLoop({
         kind: 'loop',
-        range: getLoopOfLine(subtitle, word.segmentIndex, {
-          ...state,
-          sampleRate,
-        }),
+        range,
+        startFrame: Math.max(range.fromFrame, startFrame),
       });
       return 'moved';
     },

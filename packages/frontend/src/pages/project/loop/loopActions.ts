@@ -91,9 +91,13 @@ export const enterLoop = (song: LoopSong) => {
     });
 };
 
-const openLoopAt = (range: EngineRange, walk?: PlaceWalk) => {
+const openLoopAt = (
+  range: EngineRange,
+  walk?: PlaceWalk,
+  startFrame?: number,
+) => {
   engine.player.openLoop(range, walk);
-  void engine.player.replayRange();
+  void engine.player.replayRange({ startFrame });
   loopView.comeHome();
 };
 
@@ -101,7 +105,7 @@ const goOn = (next: LoopNext | undefined) => {
   if (!next) {
     engine.player.closeLoop();
   } else if (next.kind === 'loop') {
-    openLoopAt(next.range, next.walk);
+    openLoopAt(next.range, next.walk, next.startFrame);
   } else {
     engine.player.discardTries();
     next.go();

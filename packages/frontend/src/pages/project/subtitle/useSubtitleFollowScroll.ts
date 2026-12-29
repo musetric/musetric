@@ -72,7 +72,7 @@ export const useSubtitleFollowScroll = (
       if (frameIndex === undefined) {
         return;
       }
-      const move = pieces.moveToWord(word);
+      const move = pieces.moveToWord(word, frameIndex);
       if (move === 'refused') {
         return;
       }
