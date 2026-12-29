@@ -17,7 +17,6 @@ export const SubtitleWord: FC<SubtitleWordProps> = (props) => {
       data-subtitle-word-start={word.start}
       data-subtitle-word-end={word.end}
       sx={{
-        cursor: 'pointer',
         display: 'inline-flex',
         flexDirection: 'column',
         alignItems: 'center',
