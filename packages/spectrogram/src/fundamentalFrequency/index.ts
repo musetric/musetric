@@ -37,6 +37,7 @@ export type PitchPrepareInput = {
   trackProgress: number;
   truncated: boolean;
   recordedEnd: number | undefined;
+  endFrame: number;
   voiceDb: number | undefined;
 };
 
@@ -349,7 +350,7 @@ export const createSpectrogramFundamentalFrequencyCell = (
                   (availableSamples - settings.support) / settings.hop,
                 ) + 1,
               )
-            : trackFrames;
+            : Math.min(trackFrames, Math.ceil(input.endFrame / settings.hop));
           pending = {
             plan,
             trackFrames,

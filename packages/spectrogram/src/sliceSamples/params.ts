@@ -11,7 +11,9 @@ export const screenBaseByteOffset = 32;
 export const baseColumnByteOffset = 36;
 export const baseWindowStartByteOffset = 40;
 export const mappedByteOffset = 44;
-const paramsByteLength = 48;
+export const endColumnByteOffset = 48;
+const paramsByteLength = 64;
+const mostColumn = 2 ** 31 - 1;
 
 export type SliceSamplesParams = {
   windowSize: number;
@@ -51,6 +53,7 @@ export type StateParams = {
     baseWindowStart: number;
     ringStart: number;
     ringLength: number;
+    endFrame: number;
     mapped: boolean;
   }) => void;
   writeRange: (range: SpectrogramColumnRange) => number;
@@ -70,6 +73,7 @@ export const createParamsCell = (device: GPUDevice) =>
       let baseColumn = 0;
       let baseWindowStart = 0;
       let mapped = false;
+      let endColumn = mostColumn;
 
       return {
         value,
@@ -81,6 +85,10 @@ export const createParamsCell = (device: GPUDevice) =>
           ringStart = frame.ringStart;
           ringLength = frame.ringLength;
           mapped = frame.mapped;
+          endColumn = Math.min(
+            mostColumn,
+            Math.ceil(frame.endFrame / value.step),
+          );
         },
         writeRange: (range) =>
           params.write((view) => {
@@ -96,6 +104,7 @@ export const createParamsCell = (device: GPUDevice) =>
             view.setInt32(baseColumnByteOffset, baseColumn, true);
             view.setInt32(baseWindowStartByteOffset, baseWindowStart, true);
             view.setUint32(mappedByteOffset, mapped ? 1 : 0, true);
+            view.setInt32(endColumnByteOffset, endColumn, true);
           }),
       };
     },

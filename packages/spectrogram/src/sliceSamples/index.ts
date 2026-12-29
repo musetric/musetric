@@ -74,6 +74,7 @@ export const createSpectrogramSliceSamplesCell = (
             baseWindowStart: frame.baseWindowStart,
             ringStart: frame.ringStart,
             ringLength: frame.ringLength,
+            endFrame: frame.endFrame,
             mapped: source.mapped,
           });
         },

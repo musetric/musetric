@@ -1,6 +1,7 @@
 import {
   defaultSpectrogramConfig,
   type SpectrogramConfig,
+  type SpectrogramShownTo,
 } from '@musetric/spectrogram';
 import {
   type ControlledPromise,
@@ -26,6 +27,15 @@ import { type EngineView } from '../view.js';
 import { type PictureFrames } from './pictureFrames.cross.js';
 import { spectrogramChannel } from './protocol.cross.js';
 import spectrogramWorkerUrl from './spectrogram.worker.ts?worker&url';
+
+const getRecordingEnd = (
+  state: Pick<EngineStoreState, 'transport' | 'loopTryPhase'>,
+): SpectrogramShownTo => {
+  if (!isRecording(state)) {
+    return 'end';
+  }
+  return state.loopTryPhase === undefined ? 'playhead' : 'litStart';
+};
 
 type Unmount = () => void;
 
@@ -253,7 +263,7 @@ export const createEngineSpectrogram = (
             showSpectrogram: !notes,
             showFundamental: true,
             showNotes: notes,
-            truncateAfterPlayhead: isRecording(state),
+            shownTo: getRecordingEnd(state),
             transposeSemitones: getNoteShiftSemitones(state),
           },
         };
@@ -298,7 +308,7 @@ export const createEngineSpectrogram = (
 
       const unsubscribeView = store.subscribe(
         (state) =>
-          `${state.spectrogramView}:${state.expandedSpectrumLane}:${isRecording(state)}:${state.leadSpectrogramGainDb}:${state.transposeSemitones}:${state.voiceOctave}`,
+          `${state.spectrogramView}:${state.expandedSpectrumLane}:${getRecordingEnd(state)}:${state.leadSpectrogramGainDb}:${state.transposeSemitones}:${state.voiceOctave}`,
         () => {
           port.methods.updateConfig({
             patch: buildStateView(store.get()),

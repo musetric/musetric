@@ -156,6 +156,7 @@ export const createSpectrogramRuntime = async (
       processor.updateConfig(toFrequencyRange(span));
     }
     const liveEnd = recording.liveEnd();
+    processor.updateConfig(viewWindow.lanes(liveEnd !== undefined));
     const written = liveEnd === undefined ? {} : { recording: liveEnd };
     const ok = await frames.follow(
       processor.render(samples, trackProgress, written),

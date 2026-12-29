@@ -10,6 +10,7 @@ export type StateSamplesFrame = {
   baseWindowStart: number;
   ringStart: number;
   ringLength: number;
+  endFrame: number;
 };
 
 type ColumnOffsetsWrite = {
@@ -47,6 +48,7 @@ export type StateSamples = {
     config: ExtSpectrogramConfig;
     playheadRatio: number;
     truncateAfterPlayhead: boolean;
+    endFrame: number;
     forceFullUpload: boolean;
     invalidations: readonly SpectrogramSampleRange[];
   }) => StateSamplesFrame;
@@ -117,6 +119,7 @@ export const createStateSamplesCell = (device: GPUDevice) =>
             config,
             playheadRatio,
             truncateAfterPlayhead,
+            endFrame,
             forceFullUpload,
             invalidations,
           } = options;
@@ -223,6 +226,7 @@ export const createStateSamplesCell = (device: GPUDevice) =>
             baseWindowStart: windowStart,
             ringStart,
             ringLength,
+            endFrame,
           };
         },
       };
