@@ -14,8 +14,9 @@ import {
 } from '@mui/material';
 import { getSpectrumPart, type SpectrumPart } from '@musetric/engine';
 import { type SpectrogramExpandedLane } from '@musetric/spectrogram';
-import { type FC, type ReactNode, useState } from 'react';
+import { type FC, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDropMenu } from '../../../components/window/useDropMenu.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { SpectrumLanesIcon } from '../../../icons/SpectrumLanesIcon.js';
@@ -39,7 +40,7 @@ export const SpectrumLanes: FC = () => {
   const keepFromGestures = useKeepFromGestures();
   const expandedLane = useEngineStore((state) => state.expandedSpectrumLane);
   const shownPart = useEngineStore(getSpectrumPart);
-  const [anchorEl, setAnchorEl] = useState<HTMLElement>();
+  const { open, openMenu, closeMenu, menuProps } = useDropMenu();
   const labels: Record<SpectrogramExpandedLane, string> = {
     lead: t('pages.project.spectrum.lanes.lead'),
     recording: t('pages.project.spectrum.lanes.recording'),
@@ -66,7 +67,7 @@ export const SpectrumLanes: FC = () => {
       aria-checked={choice.checked}
       selected={choice.checked}
       onClick={() => {
-        setAnchorEl(undefined);
+        closeMenu();
         choice.choose();
       }}
     >
@@ -94,10 +95,10 @@ export const SpectrumLanes: FC = () => {
               size='small'
               color='primary'
               value='lanes'
-              selected={anchorEl !== undefined}
+              selected={open}
               aria-label={title}
               aria-haspopup='menu'
-              aria-expanded={anchorEl !== undefined}
+              aria-expanded={open}
               sx={{
                 py: 0,
                 px: 0.75,
@@ -110,9 +111,7 @@ export const SpectrumLanes: FC = () => {
                   },
                 },
               }}
-              onClick={(event) => {
-                setAnchorEl(event.currentTarget);
-              }}
+              onClick={openMenu}
             >
               <SpectrumLanesIcon
                 expandedLane={expandedLane}
@@ -159,13 +158,7 @@ export const SpectrumLanes: FC = () => {
           </Tooltip>
         )}
       </Box>
-      <Menu
-        anchorEl={anchorEl}
-        open={anchorEl !== undefined}
-        onClose={() => {
-          setAnchorEl(undefined);
-        }}
-      >
+      <Menu {...menuProps}>
         {expandedLanes.map((lane) =>
           renderChoice({
             key: lane,

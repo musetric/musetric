@@ -1,7 +1,8 @@
 import MenuIcon from '@mui/icons-material/Menu';
 import { Box, IconButton, Menu, Tooltip } from '@mui/material';
-import { type FC, useState } from 'react';
+import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDropMenu } from '../../../components/window/useDropMenu.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { AudioSettingsMenuItem } from './AudioSettingsMenuItem.js';
 import { MixdownMenuItem } from './MixdownMenuItem.js';
@@ -12,7 +13,7 @@ export const ProjectHeaderMenu: FC = () => {
   const realtimeFailed = useEngineStore(
     (state) => state.statuses.realtime === 'error',
   );
-  const [anchorEl, setAnchorEl] = useState<HTMLButtonElement>();
+  const { openMenu, closeMenu, menuProps } = useDropMenu();
 
   return (
     <>
@@ -31,36 +32,20 @@ export const ProjectHeaderMenu: FC = () => {
             }}
             disabled={realtimeFailed}
             aria-label={t('pages.project.menu.title')}
-            onClick={(event) => {
-              setAnchorEl(event.currentTarget);
-            }}
+            onClick={openMenu}
           >
             <MenuIcon fontSize='small' />
           </IconButton>
         </Box>
       </Tooltip>
       <Menu
-        anchorEl={anchorEl}
-        open={Boolean(anchorEl)}
-        onClose={() => setAnchorEl(undefined)}
+        {...menuProps}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >
-        <MixdownMenuItem
-          closeMenu={() => {
-            setAnchorEl(undefined);
-          }}
-        />
-        <AudioSettingsMenuItem
-          closeMenu={() => {
-            setAnchorEl(undefined);
-          }}
-        />
-        <SpectrogramSettingsMenuItem
-          closeMenu={() => {
-            setAnchorEl(undefined);
-          }}
-        />
+        <MixdownMenuItem closeMenu={closeMenu} />
+        <AudioSettingsMenuItem closeMenu={closeMenu} />
+        <SpectrogramSettingsMenuItem closeMenu={closeMenu} />
       </Menu>
     </>
   );
