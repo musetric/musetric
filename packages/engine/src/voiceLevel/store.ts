@@ -27,23 +27,19 @@ export type VoiceLevelStore = {
   find: (input: string) => KeptVoice | undefined;
   isKept: (input: string) => boolean;
   keep: (input: string, voice: KeptVoice) => void;
-  forget: (input: string) => void;
+  forgetAll: () => void;
   hide: (input: string) => () => void;
   isEmpty: () => boolean;
 };
 
 export const createVoiceLevelStore = (): VoiceLevelStore => {
-  const entries = load();
+  let entries = load();
   let hidden: string | undefined = undefined;
 
   const find = (input: string) =>
     input === hidden ? undefined : entries[input];
 
-  const put = (input: string, voice: KeptVoice | undefined) => {
-    entries[input] = voice;
-    if (input === hidden) {
-      hidden = undefined;
-    }
+  const persist = () => {
     try {
       localStorage.setItem(voiceLevelStorageKey, JSON.stringify(entries));
     } catch (error) {
@@ -54,10 +50,18 @@ export const createVoiceLevelStore = (): VoiceLevelStore => {
   return {
     find,
     isKept: (input) => find(input) !== undefined,
-    isEmpty: () => Object.values(entries).every((voice) => voice === undefined),
-    keep: put,
-    forget: (input) => {
-      put(input, undefined);
+    isEmpty: () => Object.keys(entries).length === 0,
+    keep: (input, voice) => {
+      entries[input] = voice;
+      if (input === hidden) {
+        hidden = undefined;
+      }
+      persist();
+    },
+    forgetAll: () => {
+      entries = {};
+      hidden = undefined;
+      persist();
     },
     hide: (input) => {
       hidden = input;

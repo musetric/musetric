@@ -62,7 +62,7 @@ export type CalibrationLatencyStore = {
   ) => StoredLatency | undefined;
   findLatest: (devicePairKey: string) => StoredLatency | undefined;
   set: (devicePairKey: string, value: StoredLatency) => void;
-  forget: (devicePairKey: string) => void;
+  forgetAll: () => void;
   getLastDevicePairKey: () => string | undefined;
 };
 
@@ -72,7 +72,7 @@ export const createCalibrationLatencyStore = (
 ): CalibrationLatencyStore => {
   const storageKey = storageKeys[engine];
   const lastDevicePairStorageKey = lastDevicePairStorageKeys[engine];
-  const entries = load(storageKey);
+  let entries = load(storageKey);
   let lastDevicePairKey = loadLastDevicePairKey(lastDevicePairStorageKey);
   const routeOptions = {
     toleranceFrameCount: routeToleranceFrameCount,
@@ -82,7 +82,9 @@ export const createCalibrationLatencyStore = (
   const persist = () => {
     try {
       localStorage.setItem(storageKey, JSON.stringify(entries));
-      if (lastDevicePairKey !== undefined) {
+      if (lastDevicePairKey === undefined) {
+        localStorage.removeItem(lastDevicePairStorageKey);
+      } else {
         localStorage.setItem(lastDevicePairStorageKey, lastDevicePairKey);
       }
     } catch (error) {
@@ -108,8 +110,9 @@ export const createCalibrationLatencyStore = (
       lastDevicePairKey = devicePairKey;
       persist();
     },
-    forget: (devicePairKey) => {
-      entries[devicePairKey] = undefined;
+    forgetAll: () => {
+      entries = {};
+      lastDevicePairKey = undefined;
       persist();
     },
     getLastDevicePairKey: () => lastDevicePairKey,

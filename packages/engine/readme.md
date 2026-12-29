@@ -217,9 +217,9 @@ its worker or worklet.
   lets go ([#2310](https://github.com/musetric/musetric/issues/2310)). `holdUnset`
   shows the microphone in use as one never set until a new level is kept for it,
   and its answer brings back what was kept if none was. `forget`
-  drops what is kept for the microphone in use, as the `forget` of `calibration`
-  drops the timing kept for the devices in use, so that a first calibration can
-  be walked again. The take is written 12 dB under it, with a gain of
+  drops what is kept for every microphone, as the `forget` of `calibration`
+  drops the timing kept for every pair of devices, so that a first calibration
+  can be walked again. The take is written 12 dB under it, with a gain of
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level
   of the audio settings shows the voice at the level, and the voice in the
