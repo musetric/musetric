@@ -3,6 +3,7 @@ import { type EngineRange } from '../protocol.cross.js';
 import { getCommonSeconds, type SongSpan } from './coverage.es.js';
 import { type JudgedVoice } from './judgeVoice.cross.js';
 import { type Place } from './place.js';
+import { compareWorst } from './worstFirst.es.js';
 
 const leastJudgedSeconds = 8;
 
@@ -10,9 +11,9 @@ export const isSamePlace = (left: Place, right: Place): boolean =>
   left.phraseIndex === right.phraseIndex && getCommonSeconds(left, right) > 0;
 
 export type PlaceWalk = {
-  visited: Place[];
-  at: number;
+  place: Place;
   here: boolean;
+  pulled: Place[];
 };
 
 export type PlacesState = {
@@ -32,27 +33,22 @@ export const enterPlaces = (
   state: Pick<PlacesState, 'places'>,
 ): PlaceWalk | undefined => {
   const worst = state.places?.at(0);
-  return worst && { visited: [worst], at: 0, here: true };
+  return worst && { place: worst, here: true, pulled: [] };
 };
 
-const isAmong = (place: Place, places: readonly Place[]): boolean =>
-  places.some((item) => isSamePlace(item, place));
-
-const goOn = (
+const findBeside = (
   places: readonly Place[],
   walk: PlaceWalk,
-): PlaceWalk | undefined => {
-  const { visited, at } = walk;
-  const ahead = visited.findIndex(
-    (place, index) => index > at && isAmong(place, places),
-  );
-  if (ahead !== -1) {
-    return { visited, at: ahead, here: true };
+  step: 1 | -1,
+): Place | undefined => {
+  const { place, here } = walk;
+  const isOwn = (item: Place) => isSamePlace(item, place);
+  if (step === 1) {
+    return places.find((item) => !isOwn(item) && compareWorst(place, item) < 0);
   }
-  const others = places.filter((place) => !isSamePlace(place, visited[at]));
-  const next = others.find((place) => !isAmong(place, visited)) ?? others.at(0);
   return (
-    next && { visited: [...visited, next], at: visited.length, here: true }
+    (here ? undefined : places.find(isOwn)) ??
+    places.findLast((item) => !isOwn(item) && compareWorst(item, place) < 0)
   );
 };
 
@@ -61,14 +57,17 @@ export const stepPlaces = (
   step: 1 | -1,
 ): PlaceWalk | undefined => {
   const { places = [], placeWalk } = state;
-  if (!placeWalk || places.length === 0) {
+  const beside = placeWalk && findBeside(places, placeWalk, step);
+  if (!beside) {
     return undefined;
   }
-  if (step === 1) {
-    return goOn(places, placeWalk);
-  }
-  const at = placeWalk.here ? placeWalk.at - 1 : placeWalk.at;
-  return at < 0 ? undefined : { ...placeWalk, at, here: true };
+  const { pulled } = placeWalk;
+  const piece = pulled.find((item) => isSamePlace(item, beside))?.piece;
+  return {
+    place: piece ? { ...beside, piece } : beside,
+    here: true,
+    pulled,
+  };
 };
 
 export const leavePlace = (
@@ -93,12 +92,15 @@ export const pullPlace = (
   if (!isPulled) {
     return leavePlace(walk);
   }
-  const { visited, at } = walk;
+  const { place, pulled } = walk;
   const piece: SongSpan = {
     start: range.fromFrame / defaultSampleRate,
     end: range.toFrame / defaultSampleRate,
   };
-  return getCommonSeconds(piece, visited[at]) > 0
-    ? { ...walk, visited: visited.with(at, { ...visited[at], piece }) }
-    : leavePlace(walk);
+  if (getCommonSeconds(piece, place) === 0) {
+    return leavePlace(walk);
+  }
+  const own = { ...place, piece };
+  const others = pulled.filter((item) => !isSamePlace(item, place));
+  return { ...walk, place: own, pulled: [...others, own] };
 };

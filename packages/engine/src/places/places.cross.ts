@@ -21,6 +21,7 @@ import {
   type StepSpan,
 } from './pitch.es.js';
 import { isPlace, type MissKind, type MissRun, weighRun } from './runs.es.js';
+import { compareWorst } from './worstFirst.es.js';
 
 export type FoundPlace = SongSpan &
   Miss &
@@ -44,9 +45,6 @@ const toPlace = (
   lateSeconds: run.lateSeconds,
   weight: weighRun(run, pair.stepSeconds),
 });
-
-const sortWorstFirst = (places: readonly FoundPlace[]): FoundPlace[] =>
-  places.toSorted((left, right) => right.weight - left.weight);
 
 const toRun = (miss: SeenMiss, phrase: SungPhrase): MissRun => {
   if (miss.late) {
@@ -124,7 +122,7 @@ export const findPlaces = (input: PlacesInput): SeenSinging => {
   );
   return {
     misses: judged.flatMap((phrase) => phrase.misses),
-    places: sortWorstFirst(judged.flatMap((phrase) => phrase.places)),
+    places: judged.flatMap((phrase) => phrase.places).toSorted(compareWorst),
     judgedSeconds: judged.reduce(
       (sum, phrase) => sum + phrase.judgedSeconds,
       0,

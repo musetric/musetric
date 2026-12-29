@@ -24,9 +24,7 @@ export const PlacesSync: FC<PlacesSyncProps> = (props) => {
   const subtitle = useQuery(endpoints.subtitle.get(projectId)).data;
   const found = useEngineStore((state) => Boolean(state.places?.length));
   const place = useEngineStore((state) =>
-    state.placeWalk?.here
-      ? state.placeWalk.visited[state.placeWalk.at]
-      : undefined,
+    state.placeWalk?.here ? state.placeWalk.place : undefined,
   );
   const change = useProjectStore((state) => state.placesChange);
   const sought = useEngineStore((state) => state.placesSought);

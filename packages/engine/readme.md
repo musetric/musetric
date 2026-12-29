@@ -127,7 +127,9 @@ its worker or worklet.
   the end of a take, or from a try that was kept, until its places are found or
   the search is given up; a song that is only opened is searched without it.
 - **The walk over the places**: `enterPlaces` gives the worst of them and
-  `stepPlaces` the next or the one before, and change nothing.
+  `stepPlaces` the next milder or the next worse one, none past either end, and
+  change nothing. When the places are judged anew, the walk goes on from how bad
+  its place was when it was opened.
   `engine.player.openLoop` takes the walk they give and keeps it as `placeWalk`
   of `EngineState`; a loop opened without one, or another range, leaves the
   place, but the walk goes on from it. One edge pulled with `setRange` is kept
