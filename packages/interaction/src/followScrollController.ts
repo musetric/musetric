@@ -1,4 +1,5 @@
 import { freeMs } from './freeTime.js';
+import { createScrollGlide, type GlidePace } from './scrollGlide.js';
 
 const middleShare = 0.5;
 
@@ -6,6 +7,7 @@ type Unsubscribe = () => void;
 
 export type FollowScrollControllerOptions = {
   element: HTMLElement;
+  content: HTMLElement;
   getActiveIndex: () => number;
   subscribeActiveIndex: (callback: () => void) => Unsubscribe;
   subscribeSeek: (callback: () => void) => Unsubscribe;
@@ -17,6 +19,7 @@ export type FollowScrollControllerOptions = {
 export type FollowScrollController = {
   reset: () => void;
   showActive: () => void;
+  showLine: (index: number) => void;
   dispose: () => void;
 };
 
@@ -30,6 +33,7 @@ export const createFollowScrollController = (
 ): FollowScrollController => {
   const {
     element,
+    content,
     getActiveIndex,
     subscribeActiveIndex,
     subscribeSeek,
@@ -39,6 +43,7 @@ export const createFollowScrollController = (
   } = options;
   const listening = new AbortController();
   const { signal } = listening;
+  const glide = createScrollGlide(element, content);
   let userScroll = false;
   let free: ReturnType<typeof setTimeout> | undefined = undefined;
   let placed: { index: number; scrolled: boolean } | undefined = undefined;
@@ -46,14 +51,13 @@ export const createFollowScrollController = (
   let knownWidth = element.clientWidth;
   let knownHeight = element.clientHeight;
 
-  const getShare = (line: HTMLElement): number => {
-    const view = element.getBoundingClientRect();
-    const { top, height } = line.getBoundingClientRect();
-    return (top + height / 2 - view.top) / view.height;
-  };
+  const getRestingTop = (line: HTMLElement): number =>
+    line.getBoundingClientRect().top -
+    element.getBoundingClientRect().top -
+    glide.getOffset();
 
-  const isCutAtTop = (line: HTMLElement): boolean =>
-    line.getBoundingClientRect().top < element.getBoundingClientRect().top;
+  const getShare = (line: HTMLElement): number =>
+    (getRestingTop(line) + line.offsetHeight / 2) / element.offsetHeight;
 
   const getDistance = (value: HeldLine): number =>
     Math.abs(value.share - middleShare);
@@ -67,9 +71,8 @@ export const createFollowScrollController = (
         undefined,
       );
 
-  const place = (behavior: ScrollBehavior) => {
-    const index = getActiveIndex();
-    if (behavior === 'instant' && placed?.index === index) {
+  const place = (index: number, pace: GlidePace) => {
+    if (pace !== 'song' && placed?.index === index) {
       if (placed.scrolled) {
         userScroll = false;
       }
@@ -79,13 +82,15 @@ export const createFollowScrollController = (
     const line = index < 0 ? undefined : getLines().at(index);
     if (!line) return;
     const share = getShare(line);
-    const scrolled = isCutAtTop(line) || share > middleShare;
+    const scrolled = getRestingTop(line) < 0 || share > middleShare;
     held = { line, share: scrolled ? middleShare : share };
     if (scrolled) {
       userScroll = false;
-      line.scrollIntoView({ block: 'center', behavior });
+      glide.scrollBy((share - middleShare) * element.offsetHeight, pace);
+    } else if (pace === 'user') {
+      glide.scrollBy(0, pace);
     }
-    if (behavior === 'instant') {
+    if (pace !== 'song') {
       placed = { index, scrolled };
     }
   };
@@ -106,11 +111,11 @@ export const createFollowScrollController = (
 
   const unsubscribeActiveIndex = subscribeActiveIndex(() => {
     if (isMoving() && free === undefined) {
-      place('smooth');
+      place(getActiveIndex(), 'song');
     }
   });
   const unsubscribeSeek = subscribeSeek(() => {
-    place('instant');
+    place(getActiveIndex(), 'user');
   });
   for (const type of ['pointerdown', 'touchmove', 'wheel', 'keydown']) {
     element.addEventListener(
@@ -141,7 +146,7 @@ export const createFollowScrollController = (
       free = setTimeout(() => {
         free = undefined;
         if (isMoving()) {
-          place('smooth');
+          place(getActiveIndex(), 'song');
         }
       }, freeMs);
     },
@@ -150,17 +155,21 @@ export const createFollowScrollController = (
 
   return {
     reset: () => {
-      place('instant');
+      place(getActiveIndex(), 'instant');
     },
     showActive: () => {
       clearTimeout(free);
       free = undefined;
-      place('smooth');
+      place(getActiveIndex(), 'user');
+    },
+    showLine: (index) => {
+      place(index, 'user');
     },
     dispose: () => {
       clearTimeout(free);
       resizes.disconnect();
       listening.abort();
+      glide.dispose();
       unsubscribeActiveIndex();
       unsubscribeSeek();
     },

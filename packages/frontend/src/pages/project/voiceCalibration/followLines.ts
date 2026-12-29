@@ -5,10 +5,12 @@ import { type SubtitleCursor } from '../subtitle/subtitleCursor.js';
 
 export const followLines = (
   element: HTMLElement,
+  content: HTMLElement,
   cursor: SubtitleCursor,
 ): (() => void) => {
   const controller = createFollowScrollController({
     element,
+    content,
     getActiveIndex: cursor.getActiveSegmentIndex,
     subscribeActiveIndex: cursor.subscribeActiveSegmentIndex,
     subscribeSeek: (callback) =>
@@ -17,7 +19,7 @@ export const followLines = (
           callback();
         }
       }),
-    getLines: () => [...element.querySelectorAll('button')],
+    getLines: () => [...content.querySelectorAll('button')],
     isMoving: () => isPlaying(engine.store.get()),
     isDragging: () => false,
   });
