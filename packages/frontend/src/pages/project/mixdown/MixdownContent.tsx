@@ -62,7 +62,7 @@ export const MixdownContent: FC<MixdownContentProps> = (props) => {
   const [choice, setChoice] = useState(loadMixdownChoice);
   const { format, bitrate } = choice;
   const progress = useMixdownExports((state) => state.running[projectId]);
-  const failed = useMixdownExports((state) => state.failed[projectId] === true);
+  const failed = useMixdownExports((state) => state.failed.has(projectId));
   const exporting = progress !== undefined;
   const lossy = format === 'm4a' || format === 'mp3';
 

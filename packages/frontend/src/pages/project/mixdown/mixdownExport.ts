@@ -1,7 +1,7 @@
 import { api } from '@musetric/api';
 import { create } from 'zustand';
 import { endpoints } from '../../../api/index.js';
-import { saveMixdown } from './saveMixdown.js';
+import { saveMixdown, subscribeSaveFailure } from './saveMixdown.js';
 
 export type MixdownExportStage = 'preparing' | api.mixdown.Stage;
 
@@ -10,14 +10,20 @@ export type MixdownExport = {
   done?: number;
 };
 
+export type MixdownCreation = {
+  request: api.mixdown.create.Request;
+  onSaved: () => void;
+};
+
 export type MixdownExportsState = {
   running: Partial<Record<number, MixdownExport>>;
-  failed: Partial<Record<number, boolean>>;
+  failed: ReadonlyMap<number, MixdownCreation>;
+  saved?: { projectId: number; creation: MixdownCreation };
 };
 
 export const useMixdownExports = create<MixdownExportsState>()(() => ({
   running: {},
-  failed: {},
+  failed: new Map(),
 }));
 
 const followInterval = 250;
@@ -28,11 +34,27 @@ const show = (projectId: number, progress: MixdownExport | undefined) => {
   }));
 };
 
-const markFailed = (projectId: number, failed: boolean) => {
+const tellFailure = (projectId: number, creation: MixdownCreation) => {
   useMixdownExports.setState((state) => ({
-    failed: { ...state.failed, [projectId]: failed },
+    failed: new Map(state.failed).set(projectId, creation),
   }));
 };
+
+export const forgetMixdownFailure = (projectId: number) => {
+  useMixdownExports.setState((state) => ({
+    failed: new Map(
+      [...state.failed].filter((failure) => failure[0] !== projectId),
+    ),
+  }));
+};
+
+export const followMixdownSaves = () =>
+  subscribeSaveFailure(() => {
+    const { saved } = useMixdownExports.getState();
+    if (saved) {
+      tellFailure(saved.projectId, saved.creation);
+    }
+  });
 
 type Report = (progress: MixdownExport) => void;
 
@@ -64,11 +86,6 @@ type ExportRun = {
 };
 
 const runs = new Map<number, ExportRun>();
-
-export type MixdownCreation = {
-  request: api.mixdown.create.Request;
-  onSaved: () => void;
-};
 
 const runExport = async (
   projectId: number,
@@ -107,7 +124,7 @@ export const startMixdownExport = (
   };
   const { signal } = run.controller;
   runs.set(projectId, run);
-  markFailed(projectId, false);
+  forgetMixdownFailure(projectId);
   const report: Report = (progress) => {
     if (!signal.aborted) {
       show(projectId, progress);
@@ -117,13 +134,14 @@ export const startMixdownExport = (
   void runExport(projectId, run, creation, report)
     .then(() => {
       if (!signal.aborted) {
+        useMixdownExports.setState({ saved: { projectId, creation } });
         creation.onSaved();
       }
     })
     .catch((error: unknown) => {
       if (!signal.aborted) {
         console.error('Failed to export the mix', error);
-        markFailed(projectId, true);
+        tellFailure(projectId, creation);
         return;
       }
       if (run.mixdownId !== undefined) {

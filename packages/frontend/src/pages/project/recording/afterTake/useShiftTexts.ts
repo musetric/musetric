@@ -13,8 +13,11 @@ export const useShiftTexts = () => {
         title: late
           ? t('pages.project.take.shift.after.title', { value })
           : t('pages.project.take.shift.before.title', { value }),
-        text: t('pages.project.take.shift.own'),
+        text: late
+          ? t('pages.project.take.shift.after.text')
+          : t('pages.project.take.shift.before.text'),
         action: t('pages.project.take.shift.check'),
+        short: t('pages.project.take.shift.checkShort'),
       };
     }
     return {
@@ -25,6 +28,7 @@ export const useShiftTexts = () => {
         ? t('pages.project.take.shift.late.text')
         : t('pages.project.take.shift.early.text'),
       action: t('pages.project.take.shift.calibrate'),
+      short: t('pages.project.audioSettings.voiceLevel.open'),
     };
   };
 };

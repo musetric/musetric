@@ -278,9 +278,8 @@ export const createProjectWorkerRuntime = (
     applyRecordings: (message) => {
       recordingList.apply(message.recordings);
     },
-    reconnectRealtime: () => {
-      rooms.shown()?.realtime.reconnect();
-    },
+    reconnectRealtime: rooms.reconnect,
+    saveLeftTakes: rooms.saveLeftTakes,
     requestTarget: audio.requestTarget,
     startRecordingStream: (message) => {
       closeDraft();

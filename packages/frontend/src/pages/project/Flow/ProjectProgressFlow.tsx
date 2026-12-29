@@ -3,7 +3,6 @@ import { Box, Stack, Typography } from '@mui/material';
 import { type api } from '@musetric/api';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ProcessingFailedNotice } from '../../processing/ProcessingFailedNotice.js';
 import { ProcessingPause } from '../../processing/ProcessingPause.js';
 import { doneCount, songState, stepOrder } from '../../processing/queue.js';
 import { stepTitles } from '../../processing/stepTitles.js';
@@ -93,7 +92,6 @@ export const ProjectProgressFlow: FC<ProjectProgressFlowProps> = (props) => {
           </Stack>
         </Stack>
       </Box>
-      <ProcessingFailedNotice />
     </ProjectLayout>
   );
 };

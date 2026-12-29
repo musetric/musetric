@@ -2,6 +2,7 @@ import { type api } from '@musetric/api';
 import { type EngineRange, type PlaceWalk } from '@musetric/engine';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
+import { type ChangeFailure } from '../../api/changeFailure.js';
 import { type PickerSide } from './pickerPlacement.js';
 import { type PlacesChange } from './places/comparePlaces.js';
 
@@ -17,7 +18,7 @@ export const getAskedTake = (
 export type DoneWork =
   'takeInTime' | 'takeAsLoud' | 'bothAsLoud' | 'calibrationsForgotten';
 
-export type RecordingFailure = {
+export type RecordingFailure = ChangeFailure & {
   change: 'create' | 'activate' | 'rename' | 'remove';
   isMade: (recordings: api.recording.Item[]) => boolean;
 };

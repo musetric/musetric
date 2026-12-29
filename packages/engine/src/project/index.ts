@@ -46,6 +46,7 @@ export type EngineProject = LeadLevel &
     previewLiveTake: (chunk: CapturedChunk) => void;
     mount: (projectId: number) => Unmount;
     leavePage: () => void;
+    saveLeftTakes: () => void;
     requestTarget: (window: PlayerWindow) => void;
     startRecordingStream: (options: {
       takeId: string;
@@ -168,8 +169,9 @@ export const createEngineProject = (
     },
     realtimeRestored: (message) => {
       if (message.cut) {
-        realtimeLoss.cut();
-        return;
+        store.update((state) => {
+          state.takeRefusal ??= 'cut';
+        });
       }
       realtimeLoss.restored();
     },
@@ -301,6 +303,9 @@ export const createEngineProject = (
       if (!store.get().realtimeDown) {
         realtimeLoss.drop(Date.now());
       }
+    },
+    saveLeftTakes: () => {
+      port.methods.saveLeftTakes();
     },
     requestTarget: (window) => {
       port.methods.requestTarget(window);

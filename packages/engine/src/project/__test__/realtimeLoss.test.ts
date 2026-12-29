@@ -193,22 +193,10 @@ it('says the connection is back once the rest reached the host and then takes th
 
   page.loss.restored();
   expect(page.notice()).toBe('restored');
-  vi.advanceTimersByTime(3000);
+  vi.advanceTimersByTime(6000);
   expect(page.notice()).toBeUndefined();
   vi.advanceTimersByTime(20_000);
   expect(page.onLost).not.toHaveBeenCalled();
-});
-
-it('says that the host had closed the take and then takes the note away', () => {
-  const page = createLoss();
-  page.loss.drop(Date.now());
-  vi.advanceTimersByTime(12_000);
-  page.loss.open();
-  page.loss.cut();
-
-  expect(page.notice()).toBe('cut');
-  vi.advanceTimersByTime(3000);
-  expect(page.notice()).toBeUndefined();
 });
 
 it('says nothing when a page that was left comes back and connects', () => {

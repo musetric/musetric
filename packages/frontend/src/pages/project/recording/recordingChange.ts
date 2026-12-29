@@ -1,5 +1,12 @@
 import { type api } from '@musetric/api';
-import { useMutation } from '@tanstack/react-query';
+import {
+  type MutationFunctionContext,
+  useMutation,
+} from '@tanstack/react-query';
+import {
+  type ChangeFailure,
+  toChangeFailure,
+} from '../../../api/changeFailure.js';
 import { type RecordingRename } from '../../../api/endpoints/recording.js';
 import { endpoints } from '../../../api/index.js';
 import { engine } from '../../../engine/engine.js';
@@ -18,7 +25,10 @@ const applyAnswer = (projectId: number) => ({
 
 const tellFailure = <Asked>(
   projectId: number,
-  toFailure: (asked: Asked, known: number[]) => RecordingFailure | undefined,
+  toFailure: (
+    asked: Asked,
+    known: number[],
+  ) => Omit<RecordingFailure, keyof ChangeFailure> | undefined,
 ) => {
   const { setRecordingFailure } = useProjectStore.getState();
   return {
@@ -26,9 +36,17 @@ const tellFailure = <Asked>(
       setRecordingFailure(undefined);
       return engine.store.get().recordings.map((recording) => recording.id);
     },
-    onError: (_error: Error, asked: Asked, known: number[] = []) => {
+    onError: (
+      error: Error,
+      asked: Asked,
+      known: number[] | undefined,
+      context: MutationFunctionContext,
+    ) => {
       if (isVisited(projectId)) {
-        setRecordingFailure(toFailure(asked, known));
+        const failure = toFailure(asked, known ?? []);
+        setRecordingFailure(
+          failure && { ...failure, ...toChangeFailure(error, context) },
+        );
       }
     },
   };

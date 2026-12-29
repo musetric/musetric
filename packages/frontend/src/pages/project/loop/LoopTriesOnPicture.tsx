@@ -3,7 +3,6 @@ import { isTryRunning } from '@musetric/engine';
 import { type FC } from 'react';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { oneLineScreen } from '../mix/rowLayout.js';
-import { recordingLabelsAnchor } from '../noticePlace.js';
 import { useSingleRow } from '../player/singleRow.js';
 import { useKeepFromGestures } from '../recording/useKeepFromGestures.js';
 import { LoopTries } from './LoopTries.js';
@@ -27,7 +26,6 @@ export const LoopTriesOnPicture: FC = () => {
         height: loopTriesHeight,
         borderRadius: 2.5,
         bgcolor: 'rgba(18, 18, 18, 0.88)',
-        anchorName: recordingLabelsAnchor,
       }}
     >
       <LoopTries />

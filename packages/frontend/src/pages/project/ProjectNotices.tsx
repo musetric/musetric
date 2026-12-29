@@ -1,39 +1,37 @@
-import { Snackbar, Stack, type SxProps } from '@mui/material';
 import { type api } from '@musetric/api';
-import { type FC } from 'react';
-import { createPortal } from 'react-dom';
 import {
-  ReceivedSongAlert,
-  ReceivedSongFailedAlert,
-} from '../../app/ReceivedSongNotice.js';
+  type EngineState,
+  isPlaying,
+  isRecording,
+  isTakeArming,
+} from '@musetric/engine';
+import { type FC } from 'react';
+import { type Notice } from '../../app/notices/notice.js';
+import { NoticeBoard } from '../../app/notices/NoticeBoard.js';
+import { useReceivedSongNotice } from '../../app/useReceivedSongNotice.js';
 import { useEngineStore } from '../../engine/useEngineStore.js';
-import { ProcessingFailedAlert } from '../processing/ProcessingFailedNotice.js';
-import { DoneNotice } from './DoneNotice.js';
-import { OctaveNotice } from './key/OctaveNotice.js';
-import { LoopKeepFailedNotice } from './loop/LoopKeepFailedNotice.js';
-import { OwnVoiceInvite } from './mix/OwnVoiceInvite.js';
-import { OwnVoiceNotice } from './mix/OwnVoiceNotice.js';
-import { useUnheardVoice } from './mix/useUnheardVoice.js';
-import { noticePlace } from './noticePlace.js';
-import { PlayerFailedNotice } from './player/PlayerFailedNotice.js';
-import { RealtimeNotice } from './RealtimeNotice.js';
-import { AfterTakeNotice } from './recording/afterTake/AfterTakeNotice.js';
-import { MicrophonePreparingNotice } from './recording/MicrophonePreparingNotice.js';
-import { RecordingFailedNotice } from './recording/RecordingFailedNotice.js';
-import { SpeakerTakeNotice } from './recording/SpeakerTakeNotice.js';
-import { TakeBackgroundNotice } from './recording/TakeBackgroundNotice.js';
-import { TakeLostNotice } from './recording/TakeLostNotice.js';
-import { TakeRefusedNotice } from './recording/TakeRefusedNotice.js';
-import { UnsavedTakes } from './recording/UnsavedTakes.js';
-import { WhileSingingNotice } from './recording/whileSinging/WhileSingingNotice.js';
-import { SongGoneNotice } from './SongGoneNotice.js';
-import { useProjectStore } from './store.js';
-import { noticeLevel, useNoticeLayer } from './useNoticeLayer.js';
+import { useProcessingFailedNotice } from '../processing/useProcessingFailedNotice.js';
+import { useOctaveNotice } from './key/useOctaveNotice.js';
+import { useLoopFailedNotice } from './loop/useLoopFailedNotice.js';
+import { useInviteNotice } from './mix/useInviteNotice.js';
+import { useOwnVoiceNotice } from './mix/useOwnVoiceNotice.js';
+import { useExportFailedNotice } from './mixdown/useExportFailedNotice.js';
+import { usePlayerFailedNotice } from './player/usePlayerFailedNotice.js';
+import { useAfterTakeNotice } from './recording/afterTake/useAfterTakeNotice.js';
+import { useRecordingFailedNotice } from './recording/useRecordingFailedNotice.js';
+import { useSpeakerNotice } from './recording/useSpeakerNotice.js';
+import { useTakeNotices } from './recording/useTakeNotices.js';
+import { useUnsavedNotices } from './recording/useUnsavedNotices.js';
+import { useSingingNotice } from './recording/whileSinging/useSingingNotice.js';
+import { useTakeSong } from './takeSong.js';
+import { useDoneNotice } from './useDoneNotice.js';
+import { useRealtimeNotice } from './useRealtimeNotice.js';
 
-const oneAtATime: SxProps = {
-  '& > :not(:first-of-type)': { display: 'none' },
-  '&:not(:empty) + *': { display: 'none' },
-};
+const isBusy = (state: EngineState) =>
+  isPlaying(state) ||
+  isRecording(state) ||
+  isTakeArming(state) ||
+  state.loopTryPhase !== undefined;
 
 export type ProjectNoticesProps = {
   project: api.project.Item;
@@ -41,60 +39,26 @@ export type ProjectNoticesProps = {
 
 export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
   const { project } = props;
-  const playerFailed = useEngineStore(
-    (state) => state.statuses.player === 'error' || state.outputClosed,
-  );
-  const takeRefused = useEngineStore(
-    (state) => state.takeRefusal !== undefined,
-  );
-  const takeLost = useEngineStore((state) => state.takeLostSeconds > 0);
-  const takeEndedInBackground = useProjectStore(
-    (state) => state.takeEndedInBackground,
-  );
-  const loopKeepFailed = useProjectStore(
-    (state) => state.loopLeaving?.phase === 'failed',
-  );
-  const forgottenCount = useProjectStore((state) => state.forgottenCount);
+  const song = useTakeSong(project.id);
+  const busy = useEngineStore(isBusy);
+  const notices = [
+    useRealtimeNotice(),
+    ...useTakeNotices(song),
+    usePlayerFailedNotice(),
+    useLoopFailedNotice(project.id),
+    useRecordingFailedNotice(),
+    ...useUnsavedNotices(),
+    useProcessingFailedNotice(),
+    useExportFailedNotice(),
+    useReceivedSongNotice(),
+    useOwnVoiceNotice(),
+    useDoneNotice(),
+    useSingingNotice(project, song),
+    useOctaveNotice(),
+    useAfterTakeNotice(project, song),
+    useSpeakerNotice(),
+    useInviteNotice(),
+  ].filter((notice): notice is Notice => notice !== undefined);
 
-  const unheardVoice = useUnheardVoice();
-  const ownVoice = unheardVoice && <OwnVoiceNotice {...unheardVoice} />;
-
-  const { layer, failuresRef } = useNoticeLayer();
-
-  return createPortal(
-    <Snackbar
-      open
-      anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-      sx={{ ...noticePlace, ...noticeLevel }}
-    >
-      <Stack>
-        <Stack ref={failuresRef} sx={oneAtATime}>
-          <RealtimeNotice />
-          <MicrophonePreparingNotice />
-          {playerFailed && <PlayerFailedNotice />}
-          {takeRefused && <TakeRefusedNotice />}
-          {loopKeepFailed && <LoopKeepFailedNotice />}
-          <RecordingFailedNotice />
-          {takeEndedInBackground && <TakeBackgroundNotice />}
-          <UnsavedTakes />
-          {takeLost && <TakeLostNotice />}
-          <SongGoneNotice />
-          <ProcessingFailedAlert />
-          <ReceivedSongFailedAlert />
-          {unheardVoice?.failure && ownVoice}
-        </Stack>
-        <Stack sx={oneAtATime}>
-          <ReceivedSongAlert />
-          {!unheardVoice?.failure && ownVoice}
-          <DoneNotice />
-          <WhileSingingNotice project={project} />
-          <OctaveNotice />
-          <AfterTakeNotice key={forgottenCount} project={project} />
-          <SpeakerTakeNotice />
-          <OwnVoiceInvite />
-        </Stack>
-      </Stack>
-    </Snackbar>,
-    layer,
-  );
+  return <NoticeBoard notices={notices} busy={busy} />;
 };

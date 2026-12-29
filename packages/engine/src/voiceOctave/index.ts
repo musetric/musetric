@@ -3,10 +3,13 @@ import { type EngineStoreState } from '../ownState.js';
 import { type SungPitch } from '../pitchAxis/axis.cross.js';
 import { type EnginePlayer } from '../player/index.js';
 import { type EngineProject } from '../project/index.js';
-import { isRecording, type OctaveHint, type VoiceOctave } from '../state.js';
+import {
+  doneNoticeMs,
+  isRecording,
+  type OctaveHint,
+  type VoiceOctave,
+} from '../state.js';
 import { createOctaveJudge } from './octaveJudge.js';
-
-const undoMs = 5000;
 
 type OpenedSong = {
   projectId: number;
@@ -22,7 +25,6 @@ export type EngineVoiceOctave = {
   shiftNotes: () => Promise<void>;
   undoShift: () => void;
   closeNotice: () => void;
-  passNotice: () => void;
 };
 
 export type CreateEngineVoiceOctaveOptions = {
@@ -171,7 +173,7 @@ export const createEngineVoiceOctave = (
       setHint({ octave, notice: 'shifted' });
       undoTimer = setTimeout(() => {
         setHint(undefined);
-      }, undoMs);
+      }, doneNoticeMs);
       if (
         !(await moveNotes(octave)) &&
         store.get().octaveHint?.notice === 'shifted'
@@ -194,6 +196,5 @@ export const createEngineVoiceOctave = (
       }
       hideNotice();
     },
-    passNotice: hideNotice,
   };
 };
