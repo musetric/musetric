@@ -1,5 +1,5 @@
 import { type api } from '@musetric/api';
-import { type EngineState } from '@musetric/engine';
+import { type EngineState, isCountingIn } from '@musetric/engine';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { subscribeEnginePosition } from '../../../engine/enginePosition.js';
@@ -15,7 +15,7 @@ const getPlaceAt = (
   getSubtitlePlace(
     subtitle,
     getSubtitlePlaybackTime(frameIndex, state),
-    state.range,
+    isCountingIn(state, frameIndex) ? undefined : state.range,
     engine.opened.sampleRate,
   );
 
