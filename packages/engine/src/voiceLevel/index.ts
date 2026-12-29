@@ -196,7 +196,7 @@ export const createEngineVoiceLevel = (
       refresh();
     },
     forget: () => {
-      kept.forget(store.get().voiceLevel.inputKey);
+      kept.forgetAll();
       refresh();
     },
     holdUnlimited: () => {
