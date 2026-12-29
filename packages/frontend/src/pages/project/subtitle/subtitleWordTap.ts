@@ -1,6 +1,6 @@
 import { type SubtitleWordRef } from '../loop/loopRange.js';
 import { dragSlop } from './subtitleWordDrag.js';
-import { findTouchedSubtitleWord } from './subtitleWordHit.js';
+import { findTappedSubtitleWord } from './subtitleWordHit.js';
 
 type Press = {
   word: SubtitleWordRef | undefined;
@@ -26,7 +26,7 @@ export const subscribeSubtitleWordTap = (
     'pointerdown',
     (event) => {
       lastPress = {
-        word: findTouchedSubtitleWord(event),
+        word: findTappedSubtitleWord(element, event),
         pointerType: event.pointerType,
         clientX: event.clientX,
         clientY: event.clientY,
@@ -41,7 +41,7 @@ export const subscribeSubtitleWordTap = (
       if (press && isMouseDrag(press, event)) {
         return;
       }
-      const word = press ? press.word : findTouchedSubtitleWord(event);
+      const word = press ? press.word : findTappedSubtitleWord(element, event);
       if (word) {
         onTap(word);
       }

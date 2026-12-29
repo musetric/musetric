@@ -73,19 +73,34 @@ export const findSubtitleWordFromTarget = (
   return segment ? findWordInSegment(segment, clientX, clientY) : undefined;
 };
 
-export const findTouchedSubtitleWord = (
+const findFirstWordOfNearestLine = (
+  list: HTMLElement,
+  clientX: number,
+  clientY: number,
+): HTMLElement | undefined =>
+  findNearest(
+    list.querySelectorAll<HTMLElement>(segmentSelector),
+    clientX,
+    clientY,
+  )?.querySelector<HTMLElement>(wordSelector) ?? undefined;
+
+export const findTappedSubtitleWord = (
+  list: HTMLElement,
   event: MouseEvent,
 ): SubtitleWordRef | undefined => {
   const { target, clientX, clientY } = event;
   if (!(target instanceof Element)) {
     return undefined;
   }
-  const touched = target.closest(edgeSelector)
+  const handle = target.closest(edgeSelector)?.getBoundingClientRect();
+  const touched = handle
     ? document.elementsFromPoint(clientX, clientY)
     : [target];
-  const word = touched
-    .flatMap((element) => element.closest<HTMLElement>(wordSelector) ?? [])
-    .at(0);
+  const lineY = handle ? handle.top + handle.height / 2 : clientY;
+  const word =
+    touched
+      .flatMap((element) => element.closest<HTMLElement>(wordSelector) ?? [])
+      .at(0) ?? findFirstWordOfNearestLine(list, clientX, lineY);
   return word ? toWordRef(word) : undefined;
 };
 
