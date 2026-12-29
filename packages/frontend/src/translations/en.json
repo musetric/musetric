@@ -168,6 +168,7 @@
   "pages.project.loop.deleteTry": "Delete {{name}}",
   "pages.project.loop.enter": "Loop the line",
   "pages.project.loop.insertFailed": "Nothing was inserted. Try again.",
+  "pages.project.loop.keep": "Keep",
   "pages.project.loop.keepCloses": "Then the loop closes.",
   "pages.project.loop.keepOriginal": "Keep original",
   "pages.project.loop.keepOriginalHint": "All passes are discarded.",
