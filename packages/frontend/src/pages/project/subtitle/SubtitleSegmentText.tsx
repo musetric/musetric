@@ -3,7 +3,7 @@ import { type api } from '@musetric/api';
 import { type FC, Fragment } from 'react';
 import { SubtitleWord } from './SubtitleWord.js';
 
-const inactiveTransition = 'color 160ms linear, opacity 160ms linear';
+const statusTransition = 'color 320ms ease-out, opacity 320ms ease-out';
 
 export type SubtitleSegmentTextProps = {
   segment: api.subtitle.Segment;
@@ -23,15 +23,14 @@ export const SubtitleSegmentText: FC<SubtitleSegmentTextProps> = (props) => {
         fontWeight: 'bold',
         lineHeight: 1.18,
         textAlign: 'center',
+        transition: statusTransition,
         '*:where([data-subtitle-segment-status="past"]) > &': {
           color: 'text.secondary',
           opacity: 0.5,
-          transition: inactiveTransition,
         },
         '*:where([data-subtitle-segment-status="future"]) > &': {
           color: 'text.primary',
           opacity: 0.72,
-          transition: inactiveTransition,
         },
       }}
     >

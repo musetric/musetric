@@ -16,12 +16,16 @@ export type PieceWordsProps = {
 export const PieceWords: FC<PieceWordsProps> = (props) => {
   const { subtitle, piece, onChoose } = props;
   const ref = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const lines = useMemo(() => getSongLines(subtitle), [subtitle]);
   const segments = useMemo(() => lines.map((line) => line.segment), [lines]);
   const cursor = useSubtitleCursor(segments);
 
   useEffect(
-    () => (ref.current ? followLines(ref.current, cursor) : undefined),
+    () =>
+      ref.current && contentRef.current
+        ? followLines(ref.current, contentRef.current, cursor)
+        : undefined,
     [segments, cursor],
   );
 
@@ -38,16 +42,18 @@ export const PieceWords: FC<PieceWordsProps> = (props) => {
         py: 3,
       }}
     >
-      {lines.map((line, index) => (
-        <PieceLine
-          key={line.first}
-          index={index}
-          segment={line.segment}
-          cursor={cursor}
-          chosen={isLineOfPiece(line, piece)}
-          onChoose={onChoose}
-        />
-      ))}
+      <Box ref={contentRef}>
+        {lines.map((line, index) => (
+          <PieceLine
+            key={line.first}
+            index={index}
+            segment={line.segment}
+            cursor={cursor}
+            chosen={isLineOfPiece(line, piece)}
+            onChoose={onChoose}
+          />
+        ))}
+      </Box>
     </Box>
   );
 };

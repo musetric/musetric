@@ -82,7 +82,7 @@ const useCurrentLinePlace = (
     follow();
     const unsubscribe = cursor.subscribeActiveSegmentIndex(follow);
     const lines = new MutationObserver(follow);
-    lines.observe(list, { childList: true });
+    lines.observe(list, { childList: true, subtree: true });
     return () => {
       unsubscribe();
       lines.disconnect();

@@ -8,6 +8,8 @@ export type GrabbedEdge = {
   range: EngineRange;
 };
 
+export type SubtitleWordMove = 'seek' | 'moved' | 'refused';
+
 export type SubtitlePieces = {
   isMovable: () => boolean;
   select: (
@@ -20,5 +22,5 @@ export type SubtitlePieces = {
     current: SubtitleWordRef,
     grabbed: GrabbedEdge | undefined,
   ) => void;
-  moveToWord: (word: SubtitleWordRef) => boolean;
+  moveToWord: (word: SubtitleWordRef) => SubtitleWordMove;
 };

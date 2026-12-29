@@ -84,10 +84,16 @@ const findFirstWordOfNearestLine = (
     clientY,
   )?.querySelector<HTMLElement>(wordSelector) ?? undefined;
 
-export const findTappedSubtitleWord = (
+export type SubtitleTap = {
+  word: SubtitleWordRef;
+  beside: boolean;
+  clientX: number;
+};
+
+export const findSubtitleTap = (
   list: HTMLElement,
   event: MouseEvent,
-): SubtitleWordRef | undefined => {
+): SubtitleTap | undefined => {
   const { target, clientX, clientY } = event;
   if (!(target instanceof Element)) {
     return undefined;
@@ -97,11 +103,12 @@ export const findTappedSubtitleWord = (
     ? document.elementsFromPoint(clientX, clientY)
     : [target];
   const lineY = handle ? handle.top + handle.height / 2 : clientY;
-  const word =
-    touched
-      .flatMap((element) => element.closest<HTMLElement>(wordSelector) ?? [])
-      .at(0) ?? findFirstWordOfNearestLine(list, clientX, lineY);
-  return word ? toWordRef(word) : undefined;
+  const hit = touched
+    .flatMap((element) => element.closest<HTMLElement>(wordSelector) ?? [])
+    .at(0);
+  const element = hit ?? findFirstWordOfNearestLine(list, clientX, lineY);
+  const word = element && toWordRef(element);
+  return word && { word, beside: !hit, clientX };
 };
 
 export const findSubtitleLoopEdgeFromTarget = (

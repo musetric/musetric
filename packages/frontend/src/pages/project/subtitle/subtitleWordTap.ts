@@ -1,9 +1,8 @@
-import { type SubtitleWordRef } from '../loop/loopRange.js';
 import { dragSlop } from './subtitleWordDrag.js';
-import { findTappedSubtitleWord } from './subtitleWordHit.js';
+import { findSubtitleTap, type SubtitleTap } from './subtitleWordHit.js';
 
 type Press = {
-  word: SubtitleWordRef | undefined;
+  tap: SubtitleTap | undefined;
   pointerType: string;
   clientX: number;
   clientY: number;
@@ -14,9 +13,9 @@ const isMouseDrag = (press: Press, click: MouseEvent) =>
   Math.hypot(click.clientX - press.clientX, click.clientY - press.clientY) >
     dragSlop;
 
-export const subscribeSubtitleWordTap = (
+export const subscribeSubtitleTap = (
   element: HTMLElement,
-  onTap: (word: SubtitleWordRef) => void,
+  onTap: (tap: SubtitleTap) => void,
 ): (() => void) => {
   const listening = new AbortController();
   const { signal } = listening;
@@ -26,7 +25,7 @@ export const subscribeSubtitleWordTap = (
     'pointerdown',
     (event) => {
       lastPress = {
-        word: findTappedSubtitleWord(element, event),
+        tap: findSubtitleTap(element, event),
         pointerType: event.pointerType,
         clientX: event.clientX,
         clientY: event.clientY,
@@ -41,9 +40,9 @@ export const subscribeSubtitleWordTap = (
       if (press && isMouseDrag(press, event)) {
         return;
       }
-      const word = press ? press.word : findTappedSubtitleWord(element, event);
-      if (word) {
-        onTap(word);
+      const tap = press ? press.tap : findSubtitleTap(element, event);
+      if (tap) {
+        onTap(tap);
       }
     },
     { signal },

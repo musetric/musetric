@@ -90,16 +90,16 @@ export const createLoopWords = (
     moveToWord: (word) => {
       const state = engine.store.get();
       if (!state.range) {
-        return false;
+        return 'seek';
       }
       if (isTryRunning(state)) {
-        return true;
+        return 'refused';
       }
       const { sampleRate } = engine.opened;
       if (
         isSubtitleWordInRange(getWord(subtitle, word), state.range, sampleRate)
       ) {
-        return isRecording(state);
+        return isRecording(state) ? 'refused' : 'seek';
       }
       void leaveLoop({
         kind: 'loop',
@@ -108,7 +108,7 @@ export const createLoopWords = (
           sampleRate,
         }),
       });
-      return true;
+      return 'moved';
     },
   };
 };

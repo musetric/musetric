@@ -17,13 +17,15 @@ export type SubtitleListProps = {
 export const SubtitleList: FC<SubtitleListProps> = (props) => {
   const { subtitle, pieces } = props;
   const subtitleListRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const subtitleCursor = useSubtitleCursor(subtitle);
-  const centerCurrentLine = useSubtitleFollowScroll(
+  const centerCurrentLine = useSubtitleFollowScroll({
     subtitle,
     subtitleCursor,
-    subtitleListRef,
+    listRef: subtitleListRef,
+    contentRef,
     pieces,
-  );
+  });
 
   useEffect(
     () =>
@@ -44,7 +46,6 @@ export const SubtitleList: FC<SubtitleListProps> = (props) => {
         ref={subtitleListRef}
         component='div'
         sx={{
-          alignItems: 'center',
           width: '100%',
           height: '100%',
           minHeight: 0,
@@ -58,16 +59,18 @@ export const SubtitleList: FC<SubtitleListProps> = (props) => {
         }}
       >
         <Box sx={{ height: 'calc(50% - 2em)', flexShrink: 0 }} />
-        {subtitle.map((segment, index) => (
-          <SubtitleSegment
-            key={`${segment.start}-${index}`}
-            index={index}
-            segment={segment}
-            subtitleCursor={subtitleCursor}
-          />
-        ))}
+        <Stack ref={contentRef} sx={{ position: 'relative', flexShrink: 0 }}>
+          {subtitle.map((segment, index) => (
+            <SubtitleSegment
+              key={`${segment.start}-${index}`}
+              index={index}
+              segment={segment}
+              subtitleCursor={subtitleCursor}
+            />
+          ))}
+          <SubtitleLoopHandles subtitle={subtitle} />
+        </Stack>
         <Box sx={{ height: 'calc(50% - 2em)', flexShrink: 0 }} />
-        <SubtitleLoopHandles subtitle={subtitle} />
       </Stack>
       <SubtitleCurrentLineButton
         listRef={subtitleListRef}
