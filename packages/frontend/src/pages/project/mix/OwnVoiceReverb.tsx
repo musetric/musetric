@@ -177,8 +177,9 @@ export const OwnVoiceReverb: FC = () => {
         </Typography>
         <BarThumb
           place={placeOf(percent)}
-          color={idle ? 'action.disabled' : 'primary.main'}
+          color='primary.main'
           held={held}
+          dim={idle}
         />
       </Box>
     </MixRow>
