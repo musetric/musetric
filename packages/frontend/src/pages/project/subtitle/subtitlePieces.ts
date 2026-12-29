@@ -22,5 +22,5 @@ export type SubtitlePieces = {
     current: SubtitleWordRef,
     grabbed: GrabbedEdge | undefined,
   ) => void;
-  moveToWord: (word: SubtitleWordRef) => SubtitleWordMove;
+  moveToWord: (word: SubtitleWordRef, startFrame: number) => SubtitleWordMove;
 };

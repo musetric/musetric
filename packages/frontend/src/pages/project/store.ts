@@ -28,7 +28,12 @@ export type LoopPress = {
 };
 
 export type LoopNext =
-  | { kind: 'loop'; range: EngineRange; walk?: PlaceWalk }
+  | {
+      kind: 'loop';
+      range: EngineRange;
+      startFrame?: number;
+      walk?: PlaceWalk;
+    }
   | { kind: 'recording'; name?: string; go: () => void }
   | { kind: 'away'; go: () => void }
   | { kind: 'reload'; go: () => void }
