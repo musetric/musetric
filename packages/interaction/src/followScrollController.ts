@@ -2,6 +2,7 @@ import { freeMs } from './freeTime.js';
 import { createScrollGlide, type GlidePace } from './scrollGlide.js';
 
 const middleShare = 0.5;
+const returnMs = 500;
 
 type Unsubscribe = () => void;
 
@@ -48,6 +49,7 @@ export const createFollowScrollController = (
   let free: ReturnType<typeof setTimeout> | undefined = undefined;
   let placed: { index: number; scrolled: boolean } | undefined = undefined;
   let held: HeldLine | undefined = undefined;
+  let shownAt = -returnMs;
   let knownWidth = element.clientWidth;
   let knownHeight = element.clientHeight;
 
@@ -95,6 +97,11 @@ export const createFollowScrollController = (
     }
   };
 
+  const followSong = () => {
+    const returned = performance.now() - shownAt < returnMs;
+    place(getActiveIndex(), returned ? 'instant' : 'song');
+  };
+
   const resizes = new ResizeObserver(() => {
     knownWidth = element.clientWidth;
     knownHeight = element.clientHeight;
@@ -111,12 +118,21 @@ export const createFollowScrollController = (
 
   const unsubscribeActiveIndex = subscribeActiveIndex(() => {
     if (isMoving() && free === undefined) {
-      place(getActiveIndex(), 'song');
+      followSong();
     }
   });
   const unsubscribeSeek = subscribeSeek(() => {
     place(getActiveIndex(), 'user');
   });
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.visibilityState === 'visible') {
+        shownAt = performance.now();
+      }
+    },
+    { signal },
+  );
   for (const type of ['pointerdown', 'touchmove', 'wheel', 'keydown']) {
     element.addEventListener(
       type,
@@ -146,7 +162,7 @@ export const createFollowScrollController = (
       free = setTimeout(() => {
         free = undefined;
         if (isMoving()) {
-          place(getActiveIndex(), 'song');
+          followSong();
         }
       }, freeMs);
     },
