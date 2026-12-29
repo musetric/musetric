@@ -285,15 +285,9 @@ export const createLatencyCorrection = (
 
   return {
     forget: () => {
-      const { latencyDevicePairKey } = store.get();
-      if (latencyDevicePairKey !== undefined) {
-        latencyStore.forget(latencyDevicePairKey);
-      }
+      latencyStore.forgetAll();
       store.update((state) => {
-        state.calibrationSkippedPairKeys =
-          state.calibrationSkippedPairKeys.filter(
-            (skipped) => skipped !== latencyDevicePairKey,
-          );
+        state.calibrationSkippedPairKeys = [];
         state.sungTake = undefined;
         state.takeShift = undefined;
         state.heardTake = undefined;

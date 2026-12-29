@@ -54,12 +54,17 @@ export const ProjectTracksVisualization: FC = () => {
       ref={surfaceRef}
       sx={{
         display: 'grid',
-        gridTemplateColumns: `minmax(0, 1fr) ${volumeColumnWidth}px`,
+        gridTemplateColumns: `${volumeColumnWidth}px minmax(0, 1fr)`,
         columnGap: 1,
         height: '100%',
         overflow: 'hidden',
       }}
     >
+      <Box sx={rowsSx}>
+        {tracks.map((track) => (
+          <TrackVolumeCell key={getTrackKey(track)} target={track} />
+        ))}
+      </Box>
       <Box ref={lanesRef} sx={{ ...rowsSx, position: 'relative' }}>
         {tracks.map((track) => (
           <Box
@@ -124,11 +129,6 @@ export const ProjectTracksVisualization: FC = () => {
             willChange: 'transform',
           }}
         />
-      </Box>
-      <Box sx={rowsSx}>
-        {tracks.map((track) => (
-          <TrackVolumeCell key={getTrackKey(track)} target={track} />
-        ))}
       </Box>
     </Box>
   );

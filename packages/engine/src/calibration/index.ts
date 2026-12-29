@@ -187,6 +187,7 @@ export const createEngineCalibration = (
   };
 
   const runCalibration = async (run: CalibrationRun): Promise<boolean> => {
+    await stopActivePlayback(store, getPlayer());
     const microphone = await preview?.whenOpened();
     clickRound?.stop();
     if (!audio || !microphone || run.isStopped()) {

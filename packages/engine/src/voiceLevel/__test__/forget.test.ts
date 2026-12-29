@@ -6,7 +6,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('forgets the microphone in use and no other', async () => {
+it('forgets every microphone, not only the one in use', async () => {
   const stand = openStand();
   const { voiceLevel } = stand.store.get();
   await stand.keepVoice(-40);
@@ -21,8 +21,6 @@ it('forgets the microphone in use and no other', async () => {
     missing: true,
   });
   stand.choose('left');
-  expect(stand.store.get().voiceLevel.gainDb).toBe(23.5);
-  stand.voiceLevel.forget();
   expect(stand.store.get().voiceLevel).toEqual(voiceLevel);
   expect(stand.storage.get(voiceLevelStorageKey)).toBe('{}');
 });
