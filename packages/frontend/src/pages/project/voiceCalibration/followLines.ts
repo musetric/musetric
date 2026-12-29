@@ -1,37 +1,16 @@
 import { isPlaying } from '@musetric/engine';
 import { createFollowScrollController } from '@musetric/interaction';
 import { engine } from '../../../engine/engine.js';
-import { type SongLine } from './pieceLines.js';
-
-const earlySeconds = 0.4;
+import { type SubtitleCursor } from '../subtitle/subtitleCursor.js';
 
 export const followLines = (
   element: HTMLElement,
-  lines: readonly SongLine[],
+  cursor: SubtitleCursor,
 ): (() => void) => {
-  const findSungLine = () => {
-    const { range } = engine.store.get();
-    const { sampleRate } = engine.opened;
-    const frame = engine.position.readClock();
-    if (frame < (range?.fromFrame ?? 0)) {
-      return lines.findIndex((line) => line.end > frame / sampleRate);
-    }
-    const seconds = frame / sampleRate + earlySeconds;
-    return lines.findLastIndex((line) => line.start <= seconds);
-  };
   const controller = createFollowScrollController({
     element,
-    getActiveIndex: findSungLine,
-    subscribeActiveIndex: (callback) => {
-      let sung = findSungLine();
-      return engine.position.subscribe(() => {
-        const next = findSungLine();
-        if (next !== sung) {
-          sung = next;
-          callback();
-        }
-      });
-    },
+    getActiveIndex: cursor.getActiveSegmentIndex,
+    subscribeActiveIndex: cursor.subscribeActiveSegmentIndex,
     subscribeSeek: (callback) =>
       engine.seeks.subscribe((seekEvent) => {
         if (seekEvent.origin === 'player') {

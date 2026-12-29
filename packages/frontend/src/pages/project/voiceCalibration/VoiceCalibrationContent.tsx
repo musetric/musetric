@@ -8,26 +8,14 @@ import { CalibrationSongLine } from '../calibration/CalibrationSongLine.js';
 import { HandleFrame } from '../calibration/HandleFrame.js';
 import { HandleSentence } from '../calibration/HandleSentence.js';
 import { GainHandle } from './GainHandle.js';
-import { type LitWords } from './pieceLines.js';
 import { PieceWords } from './PieceWords.js';
 import { useVoiceActions, type VoiceFinish } from './useVoiceActions.js';
-import { useVoicePhase, type VoicePhase } from './useVoicePhase.js';
+import { useVoicePhase } from './useVoicePhase.js';
 import { type VoiceCalibration } from './voiceCalibration.js';
 import { type VoiceCalibrationState } from './voiceCalibrationState.js';
 import { getVoiceHandle } from './voiceHandle.js';
 import { VoicePicture } from './VoicePicture.js';
 import { describeRefusal, describeVoice } from './voiceWords.js';
-
-const getLitWords = (
-  phase: VoicePhase,
-  playsBack: boolean,
-  writing: boolean,
-): LitWords => {
-  if (phase === 'counting') {
-    return 'count';
-  }
-  return (phase === 'open' ? playsBack : writing) ? 'piece' : 'none';
-};
 
 type VoicePieceProps = {
   calibration: VoiceCalibration;
@@ -76,18 +64,10 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
     },
     finish,
   );
-  const lit = getLitWords(phase, playing || heard !== undefined, writing);
   const onChoose = open ? calibration.choose : undefined;
   const songWords = useMemo(
-    () => (
-      <PieceWords
-        subtitle={subtitle}
-        piece={piece}
-        lit={lit}
-        onChoose={onChoose}
-      />
-    ),
-    [subtitle, piece, lit, onChoose],
+    () => <PieceWords subtitle={subtitle} piece={piece} onChoose={onChoose} />,
+    [subtitle, piece, onChoose],
   );
 
   return (
