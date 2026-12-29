@@ -14,7 +14,7 @@
 - `packages/app`: the Tauri shell for desktop, Android and iOS; it links the Rust host and runs the frontend in a WebView. [Its commands](packages/app/readme.md#commands) build and start it on each platform.
 - `packages/engine`: the audio engine the frontend drives: decoding, playback, recording sessions, calibration and the spectrogram, orchestrated in one state.
 - `packages/transport`: the page's part of the engine's position and transport, the playhead's value, its presenter and the session machine, with no DOM and no AudioWorklet in its TypeScript `lib`.
-- `packages/audio`: browser-side audio: decoding, recording, calibration, timeline and waveform, with workers and worklets.
+- `packages/audio`: browser-side audio: decoding, recording, calibration and waveform, with workers and worklets.
 - `packages/ai`: AI/WebGPU runtime code for source-separation and model-backed audio processing.
 - `packages/dsp`: audio decoding, resampling, encoding, loudness, peaks, stretch, the renderer that plays and exports a song and the core of the player in Rust: a member of the host's Cargo workspace that the host links natively, built to WebAssembly as the npm package `@musetric/dsp`.
 - `packages/nativeEngine`: the native audio engine of the apps, the crate `musetric-native-engine`: the player's core of `packages/dsp` on the audio thread of the platform's output, a member of the host's Cargo workspace.
