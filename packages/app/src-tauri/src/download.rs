@@ -10,6 +10,7 @@ use tauri::{Manager, Runtime, Webview, webview::DownloadEvent};
 use tauri_plugin_dialog::DialogExt;
 
 const STAGING_AREA: &str = "downloads";
+const TELL_FAILURE: &str = "window.dispatchEvent(new Event('musetric:downloadFailed'))";
 
 #[derive(Default)]
 pub(crate) struct Downloads(Mutex<HashMap<String, PathBuf>>);
@@ -61,12 +62,15 @@ fn finish<R: Runtime>(webview: &Webview<R>, url: &str, success: bool) {
         return;
     };
     if !success {
+        log::warn!("download failed");
+        tell_failure(webview);
         discard(&staged);
         return;
     }
     let name = staged
         .file_name()
         .map_or_default(|name| name.to_string_lossy().into_owned());
+    let page = webview.clone();
     webview
         .dialog()
         .file()
@@ -76,9 +80,16 @@ fn finish<R: Runtime>(webview: &Webview<R>, url: &str, success: bool) {
                 && let Err(error) = copy(&staged, &path)
             {
                 log::warn!("download save failed: {error}");
+                tell_failure(&page);
             }
             discard(&staged);
         });
+}
+
+fn tell_failure<R: Runtime>(webview: &Webview<R>) {
+    if let Err(error) = webview.eval(TELL_FAILURE) {
+        log::warn!("the page was not told of the failed download: {error}");
+    }
 }
 
 fn discard(staged: &Path) {
