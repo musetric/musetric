@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 it.each([undefined, 'quantum', 'timestamp'] as const)(
-  'leaves the devices as before their first calibration, by the basis %s',
+  'leaves every device as before its first calibration, by the basis %s',
   (basis) => {
     const stage = createStage(basis, [
       { ...calibrated(1000, 5000), confirmed: true },
@@ -33,7 +33,7 @@ it.each([undefined, 'quantum', 'timestamp'] as const)(
       outputCorrectionFrameCount: undefined,
       sungTake: undefined,
       takeShift: undefined,
-      calibrationSkippedPairKeys: ['other'],
+      calibrationSkippedPairKeys: [],
     });
     expect(getCalibrationNeeded(stage.state())).toBe(true);
     expect(stage.saved()).toEqual({});
