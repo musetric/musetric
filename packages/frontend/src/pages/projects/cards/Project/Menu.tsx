@@ -9,9 +9,10 @@ import {
   MenuItem,
 } from '@mui/material';
 import { type api } from '@musetric/api';
-import { type FC, useState } from 'react';
+import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { routes } from '../../../../app/router/routes.js';
+import { useDropMenu } from '../../../../components/window/useDropMenu.js';
 
 export type ProjectCardMenuProps = {
   projectInfo: api.project.Item;
@@ -21,7 +22,7 @@ export const ProjectCardMenu: FC<ProjectCardMenuProps> = (props) => {
 
   const { t } = useTranslation();
 
-  const [anchorEl, setAnchorEl] = useState<HTMLButtonElement>();
+  const { open, openMenu, closeMenu, menuProps } = useDropMenu();
 
   return (
     <>
@@ -29,11 +30,9 @@ export const ProjectCardMenu: FC<ProjectCardMenuProps> = (props) => {
         data-card-menu=''
         size='small'
         aria-label={t('pages.projects.cards.menu.title')}
-        onClick={(event) => {
-          setAnchorEl(event.currentTarget);
-        }}
+        onClick={openMenu}
         sx={{
-          opacity: anchorEl ? 1 : 0,
+          opacity: open ? 1 : 0,
           transition: 'opacity 120ms linear',
           '@media (any-pointer: coarse)': {
             width: 44,
@@ -45,18 +44,14 @@ export const ProjectCardMenu: FC<ProjectCardMenuProps> = (props) => {
         <MoreVertIcon fontSize='small' />
       </IconButton>
       <Menu
-        anchorEl={anchorEl}
-        open={Boolean(anchorEl)}
-        onClose={() => setAnchorEl(undefined)}
+        {...menuProps}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >
         <MenuItem
           component={routes.projectsEdit.Link}
           params={{ projectId: projectInfo.id }}
-          onClick={() => {
-            setAnchorEl(undefined);
-          }}
+          onClick={closeMenu}
         >
           <ListItemIcon>
             <EditIcon fontSize='small' />
@@ -66,9 +61,7 @@ export const ProjectCardMenu: FC<ProjectCardMenuProps> = (props) => {
         <MenuItem
           component={routes.projectsDelete.Link}
           params={{ projectId: projectInfo.id }}
-          onClick={() => {
-            setAnchorEl(undefined);
-          }}
+          onClick={closeMenu}
         >
           <ListItemIcon>
             <DeleteIcon fontSize='small' />
