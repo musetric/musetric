@@ -2,14 +2,17 @@ import { Box } from '@mui/material';
 import { type FC } from 'react';
 import { thumbSize, toShare } from './barParts.js';
 
+const half = 'color-mix(in srgb, currentColor 50%, transparent)';
+
 export type BarThumbProps = {
   place: number;
   color: string;
   held: boolean;
+  dim?: boolean;
 };
 
 export const BarThumb: FC<BarThumbProps> = (props) => {
-  const { place, color, held } = props;
+  const { place, color, held, dim = false } = props;
 
   return (
     <Box
@@ -21,8 +24,9 @@ export const BarThumb: FC<BarThumbProps> = (props) => {
         height: thumbSize,
         ml: `-${thumbSize / 2}px`,
         borderRadius: '50%',
-        bgcolor: color,
         color,
+        bgcolor: dim ? 'grey.700' : 'currentColor',
+        backgroundImage: dim ? `linear-gradient(${half}, ${half})` : undefined,
         boxShadow: held
           ? '0 0 0 10px color-mix(in srgb, currentColor 16%, transparent)'
           : undefined,
