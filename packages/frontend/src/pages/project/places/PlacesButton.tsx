@@ -69,7 +69,7 @@ const PlacesArrow: FC<PlacesArrowProps> = (props) => {
         width: arrowWidth,
         height: '100%',
         borderRadius: 1,
-        '&.Mui-disabled': { opacity: 0.35 },
+        '&.Mui-disabled': { opacity: 0.35, pointerEvents: 'auto' },
         '@media (any-pointer: coarse)': {
           '&::after': {
             content: '""',

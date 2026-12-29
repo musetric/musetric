@@ -9,8 +9,7 @@ const goToPlace = (walk: PlaceWalk | undefined) => {
     return;
   }
   const { sampleRate } = engine.opened;
-  const place = walk.visited[walk.at];
-  goToLoop(getLoopOfPlace(place, { ...state, sampleRate }), walk);
+  goToLoop(getLoopOfPlace(walk.place, { ...state, sampleRate }), walk);
 };
 
 export const openPlaces = () => {

@@ -9,7 +9,7 @@ import {
   stepPlaces,
 } from '../placeWalk.js';
 
-const createPlace = (phraseIndex: number): Place => ({
+const createPlace = (phraseIndex: number, weight: number): Place => ({
   phraseIndex,
   start: 10 * phraseIndex,
   end: 10 * phraseIndex + 2,
@@ -19,11 +19,13 @@ const createPlace = (phraseIndex: number): Place => ({
   cents: 200,
   lateSeconds: 0,
   kind: 'pitch',
-  weight: 1,
+  weight,
 });
 
-const [worst, second, third] = [4, 1, 7].map(createPlace);
-const all = [worst, second, third];
+const worst = createPlace(4, 5);
+const second = createPlace(1, 3);
+const mildest = createPlace(7, 1);
+const all = [worst, second, mildest];
 
 const open = (places: Place[], placeWalk?: PlaceWalk) => ({
   places,
@@ -31,14 +33,18 @@ const open = (places: Place[], placeWalk?: PlaceWalk) => ({
   placesJudgedSeconds: 30,
 });
 
-const readPhrase = (walk: PlaceWalk | undefined) =>
-  walk?.visited[walk.at].phraseIndex;
-
 const goOn = (count: number, places = all) =>
   Array.from({ length: count }).reduce<PlaceWalk | undefined>(
     (walk) => stepPlaces(open(places, walk), 1),
     enterPlaces(open(places)),
   );
+
+const readPhrase = (walk: PlaceWalk | undefined) => walk?.place.phraseIndex;
+
+const readBeside = (places: Place[], walk: PlaceWalk | undefined) => [
+  readPhrase(stepPlaces(open(places, walk), -1)),
+  readPhrase(stepPlaces(open(places, walk), 1)),
+];
 
 const toRange = (start: number, end: number) => ({
   fromFrame: 48_000 * start,
@@ -46,43 +52,56 @@ const toRange = (start: number, end: number) => ({
 });
 
 describe('The walk over the places', () => {
-  it('begins at the worst and goes on to the next worst', () => {
-    expect([0, 1, 2].map((count) => readPhrase(goOn(count)))).toEqual([
-      4, 1, 7,
-    ]);
-    expect(stepPlaces(open(all), 1)).toBeUndefined();
+  it('begins at the worst and ends at the mildest', () => {
+    expect(readPhrase(goOn(0))).toBe(4);
+    expect(readBeside(all, goOn(0))).toEqual([undefined, 1]);
+    expect(readBeside(all, goOn(1))).toEqual([4, 7]);
+    expect(readBeside(all, goOn(2))).toEqual([1, undefined]);
+    expect(readBeside(all, undefined)).toEqual([undefined, undefined]);
   });
 
-  it('offers the worst that is still off after the last one', () => {
-    expect(readPhrase(goOn(3))).toBe(4);
-    expect(readPhrase(goOn(1, [worst]))).toBeUndefined();
+  it('leads nowhere from the only place', () => {
+    expect(readBeside([worst], goOn(0))).toEqual([undefined, undefined]);
   });
 
-  it('goes back the way one came and forward again', () => {
-    const back = stepPlaces(open(all, goOn(2)), -1);
+  it('goes on in time order over places that are equally bad', () => {
+    const equal = [2, 5, 8].map((phraseIndex) => createPlace(phraseIndex, 2));
 
-    expect(readPhrase(back)).toBe(1);
-    expect(readPhrase(stepPlaces(open(all, back), 1))).toBe(7);
-    expect(stepPlaces(open(all, goOn(0)), -1)).toBeUndefined();
+    expect([0, 1, 2, 3].map((count) => readPhrase(goOn(count, equal)))).toEqual(
+      [2, 5, 8, undefined],
+    );
   });
 
   it('passes over a place that has been sung well', () => {
-    expect(readPhrase(stepPlaces(open([third], goOn(0)), 1))).toBe(7);
-  });
-
-  it('passes over it on the way forward again as well', () => {
-    const back = stepPlaces(open(all, goOn(2)), -1);
-    const first = stepPlaces(open(all, back), -1);
-
-    expect(readPhrase(stepPlaces(open([worst, third], first), 1))).toBe(7);
+    expect(readBeside([worst, mildest], goOn(0))).toEqual([undefined, 7]);
+    expect(readBeside([second, mildest], goOn(2))).toEqual([1, undefined]);
   });
 
   it('goes on from the place one left, and back to it', () => {
     const left = leavePlace(goOn(1));
 
     expect(left?.here).toBe(false);
-    expect(readPhrase(stepPlaces(open(all, left), 1))).toBe(7);
+    expect(readBeside(all, left)).toEqual([1, 7]);
     expect(stepPlaces(open(all, left), -1)).toEqual(goOn(1));
+    expect(readBeside(all, leavePlace(goOn(0)))).toEqual([4, 1]);
+    expect(readBeside(all, leavePlace(goOn(2)))).toEqual([7, undefined]);
+  });
+
+  it('offers a place mended by half where it belongs now', () => {
+    const mended = createPlace(4, 2);
+    const places = [second, mended, mildest];
+    const next = stepPlaces(open(places, leavePlace(goOn(0))), 1);
+
+    expect(readPhrase(next)).toBe(1);
+    expect(readBeside(places, next)).toEqual([undefined, 4]);
+    expect(readBeside(places, stepPlaces(open(places, next), 1))).toEqual([
+      1, 7,
+    ]);
+  });
+
+  it('goes on from how bad a place was when it is no longer one', () => {
+    expect(readBeside([worst, mildest], goOn(1))).toEqual([4, 7]);
+    expect(readBeside([worst, mildest], leavePlace(goOn(1)))).toEqual([4, 7]);
   });
 
   it('begins at the worst when it is turned on again', () => {
@@ -94,7 +113,7 @@ describe('The walk over the places', () => {
     const pulled = pullPlace(goOn(0), { before, range: toRange(38, 43) });
     const back = stepPlaces(open(all, stepPlaces(open(all, pulled), 1)), -1);
 
-    expect(back?.visited[0].piece).toEqual({ start: 38, end: 43 });
+    expect(back?.place.piece).toEqual({ start: 38, end: 43 });
     expect(pullPlace(goOn(0), { before, range: toRange(42.5, 43) })).toEqual(
       leavePlace(goOn(0)),
     );

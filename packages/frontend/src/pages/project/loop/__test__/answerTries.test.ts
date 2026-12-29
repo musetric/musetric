@@ -1,4 +1,4 @@
-import { type EngineRange } from '@musetric/engine';
+import { type EngineRange, type PlaceWalk } from '@musetric/engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useProjectStore } from '../../store.js';
 import {
@@ -30,7 +30,22 @@ vi.mock('../loopView.js', () => ({ loopView: { comeHome: vi.fn() } }));
 
 const range: EngineRange = { fromFrame: 1_000, toFrame: 4_000 };
 const other: EngineRange = { fromFrame: 6_000, toFrame: 9_000 };
-const walk = { visited: [], at: 0, here: true };
+const walk: PlaceWalk = {
+  place: {
+    phraseIndex: 0,
+    start: 6,
+    end: 9,
+    piece: { start: 6, end: 9 },
+    lowCents: 5000,
+    highCents: 5200,
+    cents: 200,
+    lateSeconds: 0,
+    kind: 'pitch',
+    weight: 1,
+  },
+  here: true,
+  pulled: [],
+};
 const sung = {
   range,
   loopTries: [{ id: 'first' }],
