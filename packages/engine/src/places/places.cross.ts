@@ -4,9 +4,10 @@ import {
   type SongSpan,
 } from './coverage.es.js';
 import { type Miss } from './distance.es.js';
+import { listLateRuns } from './lateRuns.es.js';
+import { listMisses, type SeenMiss } from './misses.cross.js';
 import { findNoteMiss } from './noteMiss.es.js';
 import { splitNotes } from './notes.es.js';
-import { findOtherMoment } from './otherMoment.es.js';
 import {
   listSungPhrases,
   type RecordingPiece,
@@ -15,14 +16,11 @@ import {
 import {
   type CentsSpan,
   measureHeight,
+  median,
   type PitchPair,
   type StepSpan,
 } from './pitch.es.js';
-import { listRuns, type MissKind, type MissRun, weighMiss } from './runs.es.js';
-
-const leastPlaceSeconds = 0.3;
-const longestPlaceSeconds = 1.5;
-const leastWeight = 0.8;
+import { isPlace, type MissKind, type MissRun, weighRun } from './runs.es.js';
 
 export type FoundPlace = SongSpan &
   Miss &
@@ -44,32 +42,26 @@ const toPlace = (
   end: run.to * pair.stepSeconds,
   cents: run.cents,
   lateSeconds: run.lateSeconds,
-  weight:
-    run.distance *
-    Math.min(run.sungSteps * pair.stepSeconds, longestPlaceSeconds),
+  weight: weighRun(run, pair.stepSeconds),
 });
 
 const sortWorstFirst = (places: readonly FoundPlace[]): FoundPlace[] =>
   places.toSorted((left, right) => right.weight - left.weight);
 
-const tellLate = (
-  run: MissRun,
-  phrase: SungPhrase,
-  pair: PitchPair,
-): MissRun => {
-  const late =
-    run.kind === 'pitch'
-      ? findOtherMoment(run, phrase.steadySteps, pair)
-      : undefined;
-  if (!late) {
-    return run;
+const toRun = (miss: SeenMiss, phrase: SungPhrase): MissRun => {
+  if (miss.late) {
+    return miss.late;
   }
-  const { kind, distance } = weighMiss(late);
+  const steps = miss.patches.flatMap((patch) => patch.steps);
   return {
-    ...run,
-    ...late,
-    kind,
-    distance: Math.min(run.distance, distance),
+    from: miss.from - phrase.steadySteps,
+    to: miss.to - phrase.steadySteps,
+    kind: 'pitch',
+    sungSteps: steps.length,
+    cents: median(steps.map((step) => step.off)),
+    lateSeconds: 0,
+    distance:
+      steps.reduce((sum, step) => sum + step.distance, 0) / steps.length,
   };
 };
 
@@ -78,30 +70,44 @@ export type JudgedSinging = {
   judgedSeconds: number;
 };
 
+type SeenSinging = JudgedSinging & { misses: SeenMiss[] };
+
+type JudgePhraseOptions = {
+  notes: readonly StepSpan[];
+  timed: boolean;
+  pair: PitchPair;
+};
+
 const judgePhrase = (
   phrase: SungPhrase,
-  notes: readonly StepSpan[],
-  pair: PitchPair,
-): JudgedSinging => {
+  options: JudgePhraseOptions,
+): SeenSinging => {
+  const { notes, timed, pair } = options;
   const { stepSeconds } = pair;
-  const misses = notes
+  const judged = notes
     .filter((note) => {
       const middle = (note.from + note.to) / 2;
       return middle >= phrase.from && middle < phrase.to;
     })
     .map((note) => findNoteMiss(note, phrase, pair))
     .filter((miss) => miss !== undefined);
-  const places = listRuns(misses, stepSeconds, (run) =>
-    tellLate(run, phrase, pair),
-  )
-    .filter((run) => run.sungSteps * stepSeconds >= leastPlaceSeconds)
-    .map((run) => toPlace(run, phrase.index, pair))
-    .filter((place) => place.weight >= leastWeight);
-  const judgedSteps = misses.reduce(
+  const misses = listMisses(
+    phrase,
+    listLateRuns(judged, phrase, pair),
+    pair,
+  ).filter((miss) => timed || !miss.late);
+  const judgedSteps = judged.reduce(
     (sum, note) => sum + note.to - note.from,
     0,
   );
-  return { places, judgedSeconds: judgedSteps * stepSeconds };
+  return {
+    misses,
+    places: misses
+      .map((miss) => toRun(miss, phrase))
+      .filter((run) => isPlace(run, stepSeconds))
+      .map((run) => toPlace(run, phrase.index, pair)),
+    judgedSeconds: judgedSteps * stepSeconds,
+  };
 };
 
 export type PlacesInput = PitchPair & {
@@ -109,19 +115,16 @@ export type PlacesInput = PitchPair & {
   pieces: readonly RecordingPiece[];
 };
 
-export const findPlaces = (input: PlacesInput): JudgedSinging => {
-  const { phrases, pieces } = input;
+export const findPlaces = (input: PlacesInput): SeenSinging => {
+  const { phrases, pieces, lead, stepSeconds } = input;
   const timed = countSungSeconds(phrases, pieces) >= leastTimedSeconds;
-  const notes = splitNotes(input.lead, input.stepSeconds);
+  const notes = splitNotes(lead, stepSeconds);
   const judged = listSungPhrases(phrases, pieces, input).map((phrase) =>
-    judgePhrase(phrase, notes, input),
+    judgePhrase(phrase, { notes, timed, pair: input }),
   );
   return {
-    places: sortWorstFirst(
-      judged
-        .flatMap((phrase) => phrase.places)
-        .filter((place) => timed || place.kind === 'pitch'),
-    ),
+    misses: judged.flatMap((phrase) => phrase.misses),
+    places: sortWorstFirst(judged.flatMap((phrase) => phrase.places)),
     judgedSeconds: judged.reduce(
       (sum, phrase) => sum + phrase.judgedSeconds,
       0,

@@ -2,7 +2,6 @@ import {
   type EngineState,
   getNoteShiftSemitones,
   type NoteArrow,
-  type VoiceStretch,
 } from '@musetric/engine';
 import { stackedLaneGap } from '@musetric/spectrogram';
 import { engine } from '../../../engine/engine.js';
@@ -14,7 +13,6 @@ const centsInSemitone = 100;
 const leastLength = 16;
 const headLength = 8;
 const headWidth = 7;
-const colorReachSeconds = 0.15;
 
 const getCentsY = (
   state: EngineState,
@@ -88,14 +86,3 @@ export const getArrowShape = (
     left: Math.min(tail.x, head.x) - headWidth,
   };
 };
-
-export const isFar = (
-  arrow: NoteArrow,
-  stretches: readonly VoiceStretch[],
-): boolean =>
-  stretches.some(
-    (stretch) =>
-      stretch.closeness === 'far' &&
-      stretch.start < arrow.tail.seconds + colorReachSeconds &&
-      stretch.end > arrow.tail.seconds - colorReachSeconds,
-  );

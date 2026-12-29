@@ -3,7 +3,7 @@ import { type EngineProject } from '../project/index.js';
 import { type SongSpan } from './coverage.es.js';
 import { findPiece, getPieceStretch } from './piece.es.js';
 import { type Place } from './place.js';
-import { type FoundPlace } from './places.es.js';
+import { type FoundPlace } from './places.cross.js';
 
 export type PieceSong = {
   lead: Float32Array;

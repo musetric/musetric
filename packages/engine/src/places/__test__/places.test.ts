@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { countSungSeconds } from '../coverage.es.js';
 import { type RecordingPiece } from '../phrases.es.js';
-import { findPlaces } from '../places.es.js';
+import { findPlaces } from '../places.cross.js';
 import {
   createChance,
   type Glide,
@@ -141,16 +141,17 @@ describe('findPlaces', () => {
     expect(findSung({ centsAt: centsAt(300) })).toHaveLength(1);
   });
 
-  it('adds a little of both, neither of which is far alone', () => {
-    expect(findSung({ centsAt: inPhrase(3, 45) })).toEqual([]);
+  it('gives a place where the picture is yellow and none where it is green', () => {
+    expect(findSung({ centsAt: inPhrase(3, 65) })).toEqual([]);
     expect(findSung({ lateAt: inPhrase(3, 0.12) })).toEqual([]);
     expect(
       findSung({ centsAt: inPhrase(3, 45), lateAt: inPhrase(3, 0.12) }),
-    ).toHaveLength(1);
+    ).toEqual([]);
+    expect(findSung({ centsAt: inPhrase(3, 85) })).toHaveLength(1);
   });
 
   it('gives every place, the worst first, pitch and time in one list', () => {
-    const cents = [0, 70, 0, 150, 0, 80, 0, 90, 0, 0];
+    const cents = [0, 80, 0, 150, 0, 90, 0, 110, 0, 0];
 
     const found = findSung({
       centsAt: (phrase) => cents[phrase],

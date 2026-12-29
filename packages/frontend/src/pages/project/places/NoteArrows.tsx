@@ -1,12 +1,12 @@
 import { Box } from '@mui/material';
-import { isTryWriting } from '@musetric/engine';
+import { isTryWriting, listArrowsWithin } from '@musetric/engine';
 import { subscribeResizeObserver } from '@musetric/utils/dom';
 import { type FC, useEffect, useMemo, useRef } from 'react';
 import { engine } from '../../../engine/engine.js';
 import { useEngineClock } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { noteNamesWidth } from '../spectrogram/SpectrogramNoteScale/noteNamesWidth.js';
-import { getArrowShape, isFar } from './noteArrowShape.js';
+import { getArrowShape } from './noteArrowShape.js';
 
 const fadeWidth = 14;
 const inkWidth = 3.5;
@@ -22,9 +22,9 @@ export const NoteArrows: FC = () => {
       return [];
     }
     const { sampleRate } = engine.opened;
-    return voice.arrows.filter((arrow) => {
-      const frame = arrow.tail.seconds * sampleRate;
-      return frame >= range.fromFrame && frame <= range.toFrame;
+    return listArrowsWithin(voice.arrows, {
+      start: range.fromFrame / sampleRate,
+      end: range.toFrame / sampleRate,
     });
   }, [range, voice]);
 
@@ -88,9 +88,10 @@ export const NoteArrows: FC = () => {
           <Box
             component='path'
             sx={(theme) => ({
-              stroke: isFar(arrow, voice?.stretches ?? [])
-                ? theme.palette.error.main
-                : theme.palette.warning.main,
+              stroke:
+                arrow.closeness === 'far'
+                  ? theme.palette.error.main
+                  : theme.palette.warning.main,
               strokeWidth: inkWidth,
             })}
           />
