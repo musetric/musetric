@@ -77,7 +77,7 @@ const pitchConfig = (
         ...defaultSpectrogramConfig.lanes.recording,
         showSpectrogram: false,
         showFundamental: key === 'recording',
-        truncateAfterPlayhead: key === 'recording',
+        shownTo: key === 'recording' ? 'playhead' : 'end',
       },
     },
   });

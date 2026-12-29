@@ -21,12 +21,14 @@ export type SpectrogramExpandedLane = TrackKey | 'none';
 
 export type SpectrogramZeroPaddingFactor = 1 | 2 | 4;
 
+export type SpectrogramShownTo = 'end' | 'playhead' | 'litStart';
+
 export type SpectrogramLaneConfig = {
   showSpectrogram: boolean;
   showFundamental: boolean;
   showNotes: boolean;
   lineWidthCents: number;
-  truncateAfterPlayhead: boolean;
+  shownTo: SpectrogramShownTo;
   gainDb: number;
   voiceDb?: number;
   sourceStretch: number;

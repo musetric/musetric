@@ -95,6 +95,7 @@ export type SpectrogramLane = {
     source: SpectrogramSource;
     baseColumn: number;
     playheadRatio: number;
+    endFrame: number;
     work: SpectrogramLaneWork;
     forceFullUpload: boolean;
     invalidations: readonly SpectrogramSampleRange[];
@@ -211,7 +212,7 @@ const buildSpectrogramLane = (
       const frame = samples.write({
         ...write,
         config: sampleConfig,
-        truncateAfterPlayhead: laneConfig.truncateAfterPlayhead,
+        truncateAfterPlayhead: laneConfig.shownTo === 'playhead',
       });
       forEachWorkPipeline(work, spectrogramBandPipelines, (pipeline) => {
         pipeline.writeSamples({
@@ -306,7 +307,7 @@ export const createSpectrogramLaneCell = (
         current.windowCount === next.windowCount &&
         currentLane.showSpectrogram === nextLane.showSpectrogram &&
         currentLane.gainDb === nextLane.gainDb &&
-        currentLane.truncateAfterPlayhead === nextLane.truncateAfterPlayhead &&
+        currentLane.shownTo === nextLane.shownTo &&
         isSpectrogramSpectralBandsEqual(
           current.spectralBands,
           next.spectralBands,

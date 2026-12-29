@@ -16,6 +16,7 @@ struct SliceSamplesParams {
   baseColumn : i32,
   baseWindowStart : i32,
   mapped : u32,
+  endColumn : i32,
 };
 
 @group(0) @binding(0) var<storage, read> samples : array<f32>;
@@ -55,6 +56,9 @@ fn main(
   var signedOffset = windowStart - params.baseWindowStart;
   if (params.mapped != 0u) {
     signedOffset = columnOffsets[screenColumn];
+  }
+  if (absoluteColumn >= params.endColumn) {
+    signedOffset = -1;
   }
   let localOffset = u32(max(signedOffset, 0));
 

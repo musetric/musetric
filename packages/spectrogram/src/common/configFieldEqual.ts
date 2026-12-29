@@ -35,7 +35,7 @@ const isSpectrogramLanesEqual = (
       a.showFundamental === b.showFundamental &&
       a.showNotes === b.showNotes &&
       a.lineWidthCents === b.lineWidthCents &&
-      a.truncateAfterPlayhead === b.truncateAfterPlayhead &&
+      a.shownTo === b.shownTo &&
       a.gainDb === b.gainDb &&
       a.voiceDb === b.voiceDb &&
       a.transposeSemitones === b.transposeSemitones

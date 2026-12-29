@@ -1,5 +1,6 @@
 import { type SpectrogramConfig } from '@musetric/spectrogram';
 import { type SpectrogramViewWindow } from './protocol.cross.js';
+import { createShownLanes, type ShownLanes } from './shownLanes.worker.js';
 
 const spanMarginSeconds = 2;
 
@@ -25,6 +26,7 @@ export type ViewWindowState = {
     window: SpectrogramViewWindow | undefined,
   ) => Partial<SpectrogramView> | undefined;
   view: (frameIndex: number) => SpectrogramView | undefined;
+  lanes: ShownLanes['read'];
   span: (frameIndex: number, marginSeconds?: number) => ViewSpan | undefined;
   keepLoopStart: (
     lead: LeadFrames | undefined,
@@ -37,6 +39,7 @@ export const createViewWindowState = (): ViewWindowState => {
   let sampleRate = 0;
   let loopStart = -Infinity;
   const ownView: Partial<SpectrogramView> = {};
+  const shownLanes = createShownLanes();
 
   const view = (frameIndex: number): SpectrogramView | undefined =>
     window && sampleRate > 0
@@ -66,6 +69,7 @@ export const createViewWindowState = (): ViewWindowState => {
 
   return {
     remember: (config) => {
+      shownLanes.remember(config);
       loopStart = config.litSpan?.fromFrame ?? loopStart;
       if (config.sampleRate !== undefined) {
         sampleRate = config.sampleRate;
@@ -91,6 +95,7 @@ export const createViewWindowState = (): ViewWindowState => {
       return next ? undefined : { ...ownView };
     },
     view,
+    lanes: shownLanes.read,
     span: getSpan,
     keepLoopStart: (lead, recording) => {
       const span = loopStart < 0 ? undefined : getSpan(loopStart);

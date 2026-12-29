@@ -18,6 +18,7 @@ import {
   isFundamentalNeeded,
   mapTrackKeys,
   type SpectrogramConfig,
+  type SpectrogramShownTo,
   type TrackKey,
 } from '../config.cross.js';
 import { type SpectrogramRuntime } from '../configurator.js';
@@ -52,7 +53,7 @@ const isLaneComputeConfigEqual = (
   current.showSpectrogram === next.showSpectrogram &&
   current.showFundamental === next.showFundamental &&
   current.showNotes === next.showNotes &&
-  current.truncateAfterPlayhead === next.truncateAfterPlayhead &&
+  current.shownTo === next.shownTo &&
   current.gainDb === next.gainDb &&
   current.voiceDb === next.voiceDb &&
   current.transposeSemitones === next.transposeSemitones;
@@ -148,14 +149,18 @@ export const createConfigInvalidationScope = (
     return 'all';
   }
 
-  const playheadMoved = current.playheadRatio !== next.playheadRatio;
+  const endMoved: Record<SpectrogramShownTo, boolean> = {
+    end: false,
+    playhead: current.playheadRatio !== next.playheadRatio,
+    litStart: current.litSpan.fromFrame !== next.litSpan.fromFrame,
+  };
   const changedTracks = new Set<TrackKey>();
   for (const key of allTrackKeys) {
     const lane = next.lanes[key];
     if (
       !isLaneComputeConfigEqual(current.lanes[key], lane) ||
       isFundamentalNeeded(current, key) !== isFundamentalNeeded(next, key) ||
-      (playheadMoved && lane.truncateAfterPlayhead)
+      endMoved[lane.shownTo]
     ) {
       changedTracks.add(key);
     }
@@ -285,11 +290,14 @@ export const writeTrackSamples = (options: WriteTrackSamplesOptions): void => {
       continue;
     }
     const { lane } = runtime.tracks[key];
+    const { shownTo, transposeSemitones, voiceDb } = runtime.config.lanes[key];
+    const endFrame =
+      shownTo === 'litStart' ? runtime.config.litSpan.fromFrame : Infinity;
     if (hasVisibleWork(trackWork)) {
       lane.writeColumnScales({
         source: trackSamples,
         baseColumn: plan.baseColumn,
-        transposeSemitones: runtime.config.lanes[key].transposeSemitones,
+        transposeSemitones,
       });
     }
     if (plan.ranges.length > 0 && trackWork.spectrogram) {
@@ -297,6 +305,7 @@ export const writeTrackSamples = (options: WriteTrackSamplesOptions): void => {
         source: trackSamples,
         baseColumn: plan.baseColumn,
         playheadRatio: runtime.config.playheadRatio,
+        endFrame,
         work: trackWork,
         forceFullUpload: plan.forceFullUpload,
         invalidations: plan.invalidations,
@@ -308,9 +317,10 @@ export const writeTrackSamples = (options: WriteTrackSamplesOptions): void => {
         source: trackSamples,
         projection: { baseColumn: plan.baseColumn, baseSlot: plan.baseSlot },
         trackProgress,
-        truncated: runtime.config.lanes[key].truncateAfterPlayhead,
+        truncated: shownTo === 'playhead',
+        endFrame,
         recordedEnd: recordedEnds?.[key],
-        voiceDb: runtime.config.lanes[key].voiceDb,
+        voiceDb,
       });
     }
   }
