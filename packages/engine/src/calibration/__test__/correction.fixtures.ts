@@ -39,6 +39,7 @@ export const createStage = (
   vi.stubGlobal('localStorage', {
     getItem: storage.get.bind(storage),
     setItem: storage.set.bind(storage),
+    removeItem: storage.delete.bind(storage),
   });
   const store = createStore(initialEngineState);
   const wakeOutput = vi.fn(async () => Promise.resolve(true));
