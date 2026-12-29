@@ -12,6 +12,9 @@ import { type StepSpan } from './pitch.es.js';
 const joinSeconds = 0.5;
 const mistakeJoinSeconds = 1;
 const longestMistakeSeconds = 4;
+const leastPlaceSeconds = 0.3;
+const longestPlaceSeconds = 1.5;
+const leastPlaceWeight = 0.8;
 
 export type MissKind = 'pitch' | 'time';
 
@@ -29,6 +32,13 @@ export const weighMiss = (miss: Miss): Pick<MissRun, 'kind' | 'distance'> => ({
       : 'time',
   distance: Math.min(farthestDistance, measureDistance(miss)),
 });
+
+export const weighRun = (run: MissRun, stepSeconds: number): number =>
+  run.distance * Math.min(run.sungSteps * stepSeconds, longestPlaceSeconds);
+
+export const isPlace = (run: MissRun, stepSeconds: number): boolean =>
+  run.sungSteps * stepSeconds >= leastPlaceSeconds &&
+  weighRun(run, stepSeconds) >= leastPlaceWeight;
 
 const toRun = (miss: NoteMiss): MissRun => ({
   ...miss,

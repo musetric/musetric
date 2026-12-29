@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { listArrowsWithin } from '../arrowsWithin.cross.js';
+import { type SongSpan } from '../coverage.es.js';
 import { judgeVoice } from '../judgeVoice.cross.js';
 import { createLiveVoice } from '../liveVoice.js';
 import {
@@ -26,6 +28,15 @@ const judgeSung = (singing: Singing) =>
 const inPhrase = (index: number, value: number) => (phrase: number) =>
   phrase === index ? value : 0;
 
+const [, , third] = notes.filter((note) => note.phrase === 3);
+const shortSpan = { start: third.start, end: third.start + 0.14 };
+
+const listShown = (singing: Singing) =>
+  listArrowsWithin(judgeSung(singing).arrows, { start: 0, end: songSeconds });
+
+const isIn = (span: SongSpan, seconds: number) =>
+  seconds >= span.start && seconds < span.end;
+
 const listInPhrase = (singing: Singing, index: number) => {
   const { start, end } = phrases[index];
   return judgeSung(singing)
@@ -42,21 +53,48 @@ describe('judgeVoice', () => {
     expect(listInPhrase({ isSung: (phrase) => phrase !== 3 }, 3)).toEqual([]);
   });
 
-  it('is far off only where an arrow stands', () => {
-    const [, , third] = notes.filter((note) => note.phrase === 3);
-    const oneShortNote: Singing = {
-      centsAt: (_, seconds) =>
-        seconds >= third.start && seconds < third.start + 0.2 ? 300 : 0,
-    };
+  it('puts an arrow at a short red note and nowhere else', () => {
+    const { stretches, arrows } = judgeSung({
+      centsAt: (_, seconds) => (isIn(shortSpan, seconds) ? 300 : 0),
+    });
+    const far = stretches.filter((stretch) => stretch.closeness === 'far');
 
-    expect(judgeSung(oneShortNote).arrows).toEqual([]);
-    expect(listInPhrase(oneShortNote, 3)).not.toContain('far');
+    expect(arrows).toHaveLength(1);
+    expect(isIn(shortSpan, arrows[0].tail.seconds)).toBe(true);
+    expect(arrows[0].closeness).toBe('far');
+    expect(far).toHaveLength(1);
+    expect(isIn(far[0], arrows[0].tail.seconds)).toBe(true);
+  });
+
+  it('points at the red note and not at the longer yellow one beside it', () => {
+    const { arrows } = judgeSung({
+      centsAt: (phrase, seconds) =>
+        inPhrase(3, isIn(shortSpan, seconds) ? -300 : -90)(phrase),
+    });
+    const [arrow, ...others] = listArrowsWithin(arrows, phrases[3]);
+    const [beside, ...rest] = listArrowsWithin(arrows, {
+      start: shortSpan.end + 0.1,
+      end: phrases[3].end,
+    });
+
+    expect(others).toEqual([]);
+    expect(isIn(shortSpan, arrow.tail.seconds)).toBe(true);
+    expect(arrow.closeness).toBe('far');
+    expect(rest).toEqual([]);
+    expect(beside.turn).toBe('up');
+    expect(beside.closeness).toBe('off');
+  });
+
+  it('gives no arrow to a blip of the pitch far over the voice', () => {
+    expect(
+      judgeSung({
+        centsAt: (_, seconds) => (isIn(shortSpan, seconds) ? 3000 : 0),
+      }).arrows,
+    ).toEqual([]);
   });
 
   it('points from what was sung to the note', () => {
-    const [arrow, ...others] = judgeSung({
-      centsAt: inPhrase(3, 200),
-    }).arrows;
+    const [arrow, ...others] = listShown({ centsAt: inPhrase(3, 200) });
     const { tail, head, wordIndex = -1 } = arrow;
     const note = notes[wordIndex];
 
@@ -71,7 +109,7 @@ describe('judgeVoice', () => {
 
   it('points to the note of the octave that the line is sung in', () => {
     const turn = (singing: Singing) =>
-      judgeSung(singing).arrows.map((arrow) => arrow.turn);
+      listShown(singing).map((arrow) => arrow.turn);
     const lowKey = (phrase: number) => (phrase % 2 ? -560 : -640);
 
     expect(new Set(turn({ centsAt: lowKey }))).toEqual(new Set(['up']));

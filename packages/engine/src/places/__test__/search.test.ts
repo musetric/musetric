@@ -6,7 +6,7 @@ import { type SungPitch } from '../../pitchAxis/axis.cross.js';
 import { createEnginePlaces } from '../index.js';
 import { judgeInWorker } from '../judgeInWorker.js';
 import { type FoundVoice, type JudgedVoice } from '../judgeVoice.cross.js';
-import { type FoundPlace } from '../places.es.js';
+import { type FoundPlace } from '../places.cross.js';
 
 vi.mock('../judgeInWorker.js', () => ({ judgeInWorker: vi.fn() }));
 

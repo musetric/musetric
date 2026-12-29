@@ -136,8 +136,11 @@ its worker or worklet.
 - **How the voice was sung**: `judgedVoice` of `EngineState` tells of the voice
   that plays, the recording with the chosen try in it, how close to the notes
   each stretch is (`near`, `off`, `far`; no stretch where there is nothing to
-  tell) and the arrows from what was sung to the note. A stretch is `far` only
-  under an arrow. While a try is sung the stretches grow with the voice, without
+  tell) and the arrows from what was sung to the note. Both, and the places, come
+  from one judgement: how far apart the picture draws the two lines. A stretch
+  is `far` only where an arrow can stand. `arrows` has one for each part that is
+  off or far, and `listArrowsWithin` picks those that a loop shows, the worst of
+  each miss. While a try is sung the stretches grow with the voice, without
   `far` and without arrows, as long as the picture is open. No `judgedVoice`
   means that nobody knows yet.
 - **The engine itself**: `engine.opened` names the engine that answers, the
