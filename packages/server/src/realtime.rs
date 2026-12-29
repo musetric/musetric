@@ -162,13 +162,17 @@ pub(crate) async fn recover_takes_as_cut(rooms: &Rooms, storage: &Arc<Storage>) 
 
 async fn save_left_on_opening(live: Live, state: RouteState, project_id: i64) {
     let RouteState { rooms, storage, .. } = state;
-    if has_left_takes(&storage, project_id).await
+    save_left_between_takes(&rooms, &storage, project_id).await;
+    drop(live);
+}
+
+async fn save_left_between_takes(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) {
+    if has_left_takes(storage, project_id).await
         && let Some(editor) = rooms.begin_edit(project_id)
     {
-        save_left(&rooms, &storage, project_id).await;
+        save_left(rooms, storage, project_id).await;
         rooms.end_session(project_id, editor);
     }
-    drop(live);
 }
 
 async fn save_left(rooms: &Rooms, storage: &Arc<Storage>, project_id: i64) {
@@ -345,6 +349,10 @@ async fn handle_text(
         }
         "recording.finish" => {
             finish_recording(channel, rooms, connection, read_tap(event)).await;
+            true
+        }
+        "recording.saveLeft" => {
+            save_left_between_takes(rooms, &connection.storage, connection.project_id).await;
             true
         }
         _ => true,
@@ -2730,17 +2738,22 @@ mod tests {
         assert_eq!(left_folders(&storage).len(), 1);
     }
 
+    async fn sing_a_refused_take(workspace: &Workspace, base: &str) -> ClientSocket {
+        let mut owner = connect(base).await;
+        restart_take(&mut owner, OWNER_TAKE).await;
+        sing(&mut owner, 2, &[0.5; 4]).await;
+        workspace.seed(REFUSE_PIECES);
+        leave_take(&mut owner, OWNER_TAKE).await;
+        owner
+    }
+
     #[tokio::test]
     async fn saves_a_left_take_once_its_project_opens_again() {
         let workspace = Workspace::new();
         workspace.seed(PROJECT);
         let storage = workspace.create_storage();
         let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
-        let mut owner = connect(&base).await;
-        restart_take(&mut owner, OWNER_TAKE).await;
-        sing(&mut owner, 2, &[0.5; 4]).await;
-        workspace.seed(REFUSE_PIECES);
-        leave_take(&mut owner, OWNER_TAKE).await;
+        let mut owner = sing_a_refused_take(&workspace, &base).await;
         workspace.seed(ACCEPT_PIECES);
 
         let mut opened = connect(&base).await;
@@ -2757,6 +2770,31 @@ mod tests {
             composite(&storage).await,
             [0, 0, HALF, HALF, HALF, HALF, 0, 0]
         );
+        assert_eq!(left_folders(&storage).len(), 0);
+    }
+
+    #[tokio::test]
+    async fn saves_a_left_take_when_a_page_asks_to_try_again() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let storage = workspace.create_storage();
+        let (base, _server) = start_server(&workspace, Arc::clone(&storage)).await;
+        let mut owner = sing_a_refused_take(&workspace, &base).await;
+
+        send_json(&mut owner, json!({ "type": "recording.saveLeft" })).await;
+
+        expect_left(&mut owner, &[json!(["failed"])]).await;
+        assert_eq!(left_folders(&storage).len(), 1);
+
+        workspace.seed(ACCEPT_PIECES);
+        send_json(&mut owner, json!({ "type": "recording.saveLeft" })).await;
+
+        assert_eq!(receive_json(&mut owner).await, finished(OWNER_TAKE, false));
+        assert_eq!(
+            receive_json(&mut owner).await,
+            json!({ "type": "recording.changed", "recordingId": 1 })
+        );
+        expect_left(&mut owner, &[json!([])]).await;
         assert_eq!(left_folders(&storage).len(), 0);
     }
 

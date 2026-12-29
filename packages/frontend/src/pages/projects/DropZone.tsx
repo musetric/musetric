@@ -1,19 +1,12 @@
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
-import {
-  Alert,
-  alpha,
-  Box,
-  CircularProgress,
-  Snackbar,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { alpha, Box, CircularProgress, Stack, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type FC, type PropsWithChildren, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../api/index.js';
 import { routes } from '../../app/router/routes.js';
 import { stripExt } from '../../common/stripExt.js';
+import { setDropFailure } from './dropFailure.js';
 
 const getDroppedSong = (dataTransfer: DataTransfer): File | undefined => {
   const files = [...dataTransfer.files];
@@ -32,9 +25,27 @@ export const ProjectsDropZone: FC<PropsWithChildren> = (props) => {
   const [creation] = useState(() => endpoints.project.create(queryClient));
   const create = useMutation(creation);
   const [dragging, setDragging] = useState(false);
-  const [failed, setFailed] = useState(false);
 
   const overlayVisible = dragging || create.isPending;
+
+  const add = async (song: File) => {
+    setDropFailure(undefined);
+    try {
+      const name = getProjectName(song.name);
+      const project = await create.mutateAsync({ song, name });
+      routes.project.navigate({ projectId: project.id });
+    } catch (error) {
+      setDropFailure(
+        endpoints.project.isUnsupportedSong(error)
+          ? {}
+          : {
+              tryAgain: () => {
+                void add(song);
+              },
+            },
+      );
+    }
+  };
 
   return (
     <Box
@@ -58,17 +69,9 @@ export const ProjectsDropZone: FC<PropsWithChildren> = (props) => {
         event.preventDefault();
         setDragging(false);
         const song = getDroppedSong(event.dataTransfer);
-        if (!song) {
-          return;
+        if (song) {
+          void add(song);
         }
-        void create
-          .mutateAsync({ song, name: getProjectName(song.name) })
-          .then((project) => {
-            routes.project.navigate({ projectId: project.id });
-          })
-          .catch(() => {
-            setFailed(true);
-          });
       }}
       sx={{ position: 'relative', width: '100%', height: '100dvh' }}
     >
@@ -107,17 +110,6 @@ export const ProjectsDropZone: FC<PropsWithChildren> = (props) => {
           </Typography>
         </Stack>
       )}
-      <Snackbar
-        open={failed}
-        autoHideDuration={6000}
-        onClose={() => setFailed(false)}
-      >
-        <Alert severity='error' onClose={() => setFailed(false)}>
-          {endpoints.project.isUnsupportedSong(create.error)
-            ? t('pages.projects.drop.unsupported')
-            : t('pages.projects.drop.failed')}
-        </Alert>
-      </Snackbar>
     </Box>
   );
 };

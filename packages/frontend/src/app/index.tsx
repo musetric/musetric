@@ -6,7 +6,7 @@ import { I18nextProvider } from 'react-i18next';
 import { queryClient } from '../api/queryClient.js';
 import { type BootFailure } from './bootFailure.js';
 import { BootFailurePage } from './BootFailurePage.js';
-import { ReceivedSongNotice } from './ReceivedSongNotice.js';
+import { AppNotices } from './notices/AppNotices.js';
 import { AppRouter } from './router/AppRouter.js';
 import { appTheme } from './theme/index.js';
 
@@ -24,7 +24,7 @@ export const App: FC<AppProps> = (props) => (
         ) : (
           <>
             <AppRouter />
-            <ReceivedSongNotice />
+            <AppNotices />
           </>
         )}
       </ThemeProvider>

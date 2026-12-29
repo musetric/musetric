@@ -1,6 +1,7 @@
 import { createTheme } from '@mui/material';
 import { keepTooltipFromFocusGivenBack } from './focusGivenBack.js';
 import { noNumberInputSpin } from './noNumberInputSpin.js';
+import { noticeInWindow } from './noticeLook.js';
 import { defaultPalette } from './palettes/default.js';
 import { neutralButton, neutralPalette } from './palettes/neutral.js';
 import { themeScrollbar } from './scrollbar.js';
@@ -109,14 +110,7 @@ export const appTheme = createTheme({
         },
       },
     },
-    MuiSnackbar: {
-      styleOverrides: {
-        root: {
-          pointerEvents: 'none',
-          '& > *': { pointerEvents: 'auto' },
-        },
-      },
-    },
+    MuiAlert: noticeInWindow,
     MuiTooltip: {
       defaultProps: {
         disableInteractive: true,

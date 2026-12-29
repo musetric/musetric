@@ -137,7 +137,7 @@ export type VoiceLevelState = {
 };
 
 export type RealtimeNotice =
-  'unsteady' | 'lost' | 'restoring' | 'restored' | 'cut' | 'gone';
+  'unsteady' | 'lost' | 'restoring' | 'restored' | 'gone';
 
 export type AudioOutputChoice = { deviceId: string | undefined };
 
@@ -179,7 +179,7 @@ export type EngineState = PlacesState & {
   take: EngineTake;
   motion: PlayerMotion;
   frozen: boolean;
-  takeRefusal?: TakeRefusal | 'stopped' | 'unstarted';
+  takeRefusal?: TakeRefusal | 'stopped' | 'unstarted' | 'cut';
   takeLostSeconds: number;
   takeUndelivered: boolean;
   heardTake?: HeardTake & {
@@ -394,3 +394,5 @@ export const isTransportBusy = (
 
 export const isBuffering = (state: Pick<EngineState, 'transport'>): boolean =>
   state.transport.buffering;
+
+export const doneNoticeMs = 6000;

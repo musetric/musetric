@@ -76,6 +76,9 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   `LIVE_PACKETS`, and its socket after the silence of the heartbeat. A try of a loop,
   which the process holds itself, is shown in the same packets through
   `EmbeddedServer::show_take` and never stored.
+- A take that could not be saved stays on the disk and is tried again when a page
+  opens its project, before the next take or edit, and when a page says
+  `recording.saveLeft`: its “Try again”.
 - A chunk whose offset is past the end of its run leaves a gap that the host
   fills with a fade to silence and back (`Run::bridge`), so a gap neither clicks
   nor lets an older take through.

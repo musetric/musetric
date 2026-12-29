@@ -1,10 +1,9 @@
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
-import { isBuffering, isRecording } from '../state.js';
+import { doneNoticeMs, isBuffering, isRecording } from '../state.js';
 
 const warningMs = 5000;
 const stopMs = 10_000;
-const noteMs = 3000;
 const pulseMs = 1000;
 const standMs = 3000;
 
@@ -12,7 +11,6 @@ export type RealtimeLoss = {
   drop: (droppedAt: number) => void;
   open: () => void;
   restored: () => void;
-  cut: () => void;
   followPages: (failing: boolean) => void;
   loseSong: () => void;
   forget: () => void;
@@ -99,20 +97,6 @@ export const createRealtimeLoss = (
     ];
   };
 
-  const note = (notice: 'restored' | 'cut') => {
-    window.clearTimeout(noteTimer);
-    store.update((state) => {
-      state.realtimeNotice = notice;
-    });
-    noteTimer = window.setTimeout(() => {
-      store.update((state) => {
-        if (state.realtimeNotice === notice) {
-          state.realtimeNotice = undefined;
-        }
-      });
-    }, noteMs);
-  };
-
   const heal = () => {
     if (gone) {
       return;
@@ -138,9 +122,20 @@ export const createRealtimeLoss = (
   };
 
   const restore = () => {
-    if (store.get().realtimeNotice === 'restoring') {
-      note('restored');
+    if (store.get().realtimeNotice !== 'restoring') {
+      return;
     }
+    window.clearTimeout(noteTimer);
+    store.update((state) => {
+      state.realtimeNotice = 'restored';
+    });
+    noteTimer = window.setTimeout(() => {
+      store.update((state) => {
+        if (state.realtimeNotice === 'restored') {
+          state.realtimeNotice = undefined;
+        }
+      });
+    }, doneNoticeMs);
   };
 
   const hide = () => {
@@ -234,9 +229,6 @@ export const createRealtimeLoss = (
       heal();
     },
     restored: restore,
-    cut: () => {
-      note('cut');
-    },
     followPages: (failing) => {
       pagesFailing = failing;
       starve();

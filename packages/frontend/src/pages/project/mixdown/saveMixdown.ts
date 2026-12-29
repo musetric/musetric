@@ -20,3 +20,12 @@ export const saveMixdown = async (href: string) => {
   link.download = '';
   link.click();
 };
+
+const failedEventName = 'musetric:downloadFailed';
+
+export const subscribeSaveFailure = (listener: () => void): (() => void) => {
+  window.addEventListener(failedEventName, listener);
+  return () => {
+    window.removeEventListener(failedEventName, listener);
+  };
+};

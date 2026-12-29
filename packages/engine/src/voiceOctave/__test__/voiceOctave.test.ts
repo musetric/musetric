@@ -122,16 +122,15 @@ describe('The octave the user sings in', () => {
     const song = openSong();
     song.beginTake('take');
     song.sing(-12, 5);
-    song.voice.passNotice();
     song.setAside(true);
     song.setRange();
     song.stop();
     song.beginTake('piece');
     song.sing(12, 5);
     song.stop();
-    expect(song.readHint()).toEqual({ octave: -1 });
+    expect(song.readHint()).toEqual({ octave: -1, notice: 'sings' });
     song.setAside(false);
-    expect(song.readHint()).toEqual({ octave: -1 });
+    expect(song.readHint()).toEqual({ octave: -1, notice: 'sings' });
   });
 
   it('moves the notes and the take that records at one press', async () => {
@@ -144,7 +143,7 @@ describe('The octave the user sings in', () => {
       { projectId, takeId: 'take', change: { octave: -1 } },
     ]);
     expect(song.readHint()).toEqual({ octave: -1, notice: 'shifted' });
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(6000);
     song.sing(-12, 5, -1);
     expect(song.readHint()).toBeUndefined();
   });
@@ -161,7 +160,7 @@ describe('The octave the user sings in', () => {
       takeId: 'take',
       change: { octave: 0 },
     });
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(6000);
     song.stop();
     expect(song.readHint()).toEqual({ octave: -1 });
   });
@@ -170,9 +169,8 @@ describe('The octave the user sings in', () => {
     const song = openSong();
     song.beginTake('take');
     song.sing(-12, 5);
-    song.voice.passNotice();
     song.sing(-12, 1);
-    expect(song.readHint()).toEqual({ octave: -1 });
+    expect(song.readHint()).toEqual({ octave: -1, notice: 'sings' });
     song.stop();
     expect(song.readHint()).toEqual({ octave: -1, notice: 'sang' });
     await song.voice.shiftNotes();
@@ -192,7 +190,7 @@ describe('The octave the user sings in', () => {
       song.beginTake('take');
       song.sing(first, 5);
       await song.voice.shiftNotes();
-      await vi.advanceTimersByTimeAsync(5000);
+      await vi.advanceTimersByTimeAsync(6000);
       song.sing(first, 5, shifted);
       expect(song.readHint()).toBeUndefined();
       song.sing(then, 4, shifted);
@@ -209,7 +207,7 @@ describe('The octave the user sings in', () => {
     song.sing(-12, 5);
     await song.voice.shiftNotes();
     song.stop();
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(6000);
     song.beginTake('second');
     song.sing(0, 3.1, -1);
     expect(song.readHint()).toEqual({ octave: 0, notice: 'sings' });

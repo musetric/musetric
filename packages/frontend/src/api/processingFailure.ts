@@ -1,22 +1,31 @@
+import { type MutationFunctionContext } from '@tanstack/react-query';
 import { create } from 'zustand';
+import { type ChangeFailure, toChangeFailure } from './changeFailure.js';
 
 export type ProcessingChange = 'pause' | 'resume' | 'retry' | 'order';
 
 type ProcessingFailure = {
-  change?: ProcessingChange;
+  failure?: ChangeFailure & { change: ProcessingChange };
 };
 
 export const useProcessingFailure = create<ProcessingFailure>()(() => ({}));
 
 export const forgetProcessingFailure = () => {
-  useProcessingFailure.setState({ change: undefined });
+  useProcessingFailure.setState({ failure: undefined });
 };
 
 export const tellProcessingFailure = <Asked>(
   toChange: (asked: Asked) => ProcessingChange,
 ) => ({
   onMutate: forgetProcessingFailure,
-  onError: (_error: Error, asked: Asked) => {
-    useProcessingFailure.setState({ change: toChange(asked) });
+  onError: (
+    error: Error,
+    asked: Asked,
+    _known: unknown,
+    context: MutationFunctionContext,
+  ) => {
+    useProcessingFailure.setState({
+      failure: { ...toChangeFailure(error, context), change: toChange(asked) },
+    });
   },
 });

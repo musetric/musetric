@@ -75,8 +75,6 @@ export const createEngineSessionMachine = (
     beginPlay: () => {
       update((state) => {
         state.session = 'starting';
-        state.takeRefusal = undefined;
-        state.takeLostSeconds = 0;
       });
     },
     settlePlay: () => {

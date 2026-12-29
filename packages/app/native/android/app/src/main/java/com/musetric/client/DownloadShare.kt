@@ -2,6 +2,7 @@ package com.musetric.client
 
 import android.app.Activity
 import android.content.Intent
+import android.util.Log
 import android.webkit.URLUtil
 import android.webkit.WebView
 import androidx.core.content.FileProvider
@@ -12,16 +13,23 @@ import java.net.URLDecoder
 import java.util.concurrent.Executors
 
 private const val SHARED_AREA = "shared"
+private const val LOG_TAG = "MusetricDownload"
 private const val FALLBACK_TYPE = "application/octet-stream"
+private const val FAILED_SCRIPT = "window.dispatchEvent(new Event('musetric:downloadFailed'))"
 private val encodedFilename = Regex("filename\\*=UTF-8''([^;]+)")
 
 internal fun shareDownloads(activity: Activity, webView: WebView) {
   val executor = Executors.newSingleThreadExecutor()
   webView.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
     executor.execute {
-      val file = runCatching { fetch(activity, url, contentDisposition) }.getOrNull()
-      if (file != null) {
-        activity.runOnUiThread { share(activity, file, mimeType) }
+      val fetched = runCatching { fetch(activity, url, contentDisposition) }
+      activity.runOnUiThread {
+        fetched
+          .mapCatching { file -> share(activity, file, mimeType) }
+          .onFailure { failure ->
+            Log.w(LOG_TAG, "The file was not shared: ${failure.javaClass.simpleName}")
+            webView.evaluateJavascript(FAILED_SCRIPT, null)
+          }
       }
     }
   }

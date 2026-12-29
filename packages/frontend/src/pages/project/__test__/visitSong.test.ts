@@ -52,7 +52,12 @@ const everythingOpened: Required<
   placesChange: 'changed',
   takeEndedInBackground: true,
   takeWaiting: true,
-  recordingFailure: { change: 'create', isMade: vi.fn() },
+  recordingFailure: {
+    change: 'create',
+    isMade: vi.fn(),
+    refused: false,
+    askAgain: vi.fn(),
+  },
   doneWork: 'takeInTime',
   forgottenCount: 1,
   quietTakeWords: ['far'],

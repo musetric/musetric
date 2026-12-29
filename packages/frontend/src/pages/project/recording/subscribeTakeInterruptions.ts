@@ -1,12 +1,11 @@
-import { isPlaying, isRecording } from '@musetric/engine';
+import { isRecording } from '@musetric/engine';
 import { subscribeSystemBack } from '../../../app/systemBack.js';
 import { engine } from '../../../engine/engine.js';
 import { getCalibrationDevice } from '../calibration/calibrationPlace.js';
 import { useProjectStore } from '../store.js';
-import { passingWords } from './afterTake/takeWord.js';
 
 export const subscribeTakeInterruptions = (): (() => void) => {
-  const { setTakeEndedInBackground, setDoneWork, setQuietTakeWords } =
+  const { setTakeEndedInBackground, setQuietTakeWords } =
     useProjectStore.getState();
   const stopWhenHidden = () => {
     if (
@@ -19,21 +18,11 @@ export const subscribeTakeInterruptions = (): (() => void) => {
     }
   };
   document.addEventListener('visibilitychange', stopWhenHidden);
-  const unsubscribeStart = engine.store.subscribe(
-    (state) => isPlaying(state) || isRecording(state),
-    (started) => {
-      if (started) {
-        setTakeEndedInBackground(false);
-        setDoneWork(undefined);
-        const { quietTakeWords } = useProjectStore.getState();
-        setQuietTakeWords([...quietTakeWords, ...passingWords]);
-      }
-    },
-  );
   const unsubscribeRecording = engine.store.subscribe(
     isRecording,
     (recording) => {
       if (recording) {
+        setTakeEndedInBackground(false);
         setQuietTakeWords([]);
       }
     },
@@ -46,7 +35,6 @@ export const subscribeTakeInterruptions = (): (() => void) => {
   });
   return () => {
     document.removeEventListener('visibilitychange', stopWhenHidden);
-    unsubscribeStart();
     unsubscribeRecording();
     unsubscribeBack();
   };

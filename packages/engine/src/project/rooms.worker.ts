@@ -42,6 +42,8 @@ export type ProjectRoomsOptions = {
 
 export type ProjectRooms = {
   shown: () => ProjectRoom | undefined;
+  reconnect: () => void;
+  saveLeftTakes: () => void;
   delivering: (takeId: string) => ProjectRoom | undefined;
   enter: (projectId: number) => ProjectRoom;
   begin: (
@@ -199,6 +201,12 @@ export const createProjectRooms = (
 
   return {
     shown: () => shown,
+    reconnect: () => {
+      shown?.realtime.reconnect();
+    },
+    saveLeftTakes: () => {
+      shown?.realtime.sendJson({ type: 'recording.saveLeft' });
+    },
     delivering: (takeId) =>
       [...rooms.values()].find((room) => room.takes.holds(takeId)),
     enter: (projectId) => {

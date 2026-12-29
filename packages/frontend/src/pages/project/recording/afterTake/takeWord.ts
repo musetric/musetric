@@ -24,13 +24,6 @@ export const isLoudnessWord = (word: TakeWord): word is LoudnessWord =>
 
 export const loudnessWords: TakeWord['kind'][] = ['steady', 'far'];
 
-export const passingWords: TakeWord['kind'][] = [
-  'broken',
-  'none',
-  'uneven',
-  'shift',
-];
-
 export type SungTiming = Pick<
   EngineState,
   'latencySource' | 'latencyConfirmed'

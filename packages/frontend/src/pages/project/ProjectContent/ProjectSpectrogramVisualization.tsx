@@ -24,12 +24,6 @@ import {
 import { LoopTryGuard } from '../loop/LoopTryGuard.js';
 import { loopView } from '../loop/loopView.js';
 import { useLoopRunUp, useLoopWordsOutOfSight } from '../loop/useLoopCount.js';
-import {
-  chordsButtonAnchor,
-  lanesLabelsAnchor,
-  pictureAnchor,
-  recordingLabelsAnchor,
-} from '../noticePlace.js';
 import { NoteArrows } from '../places/NoteArrows.js';
 import { PlacesButton } from '../places/PlacesButton.js';
 import { getShownEmptyRecording } from '../recording/emptyRecording.js';
@@ -117,7 +111,6 @@ const RecordingLabels: FC<RecordingLabelsProps> = (props) => {
         display: 'flex',
         gap: 1.5,
         zIndex: 1,
-        anchorName: triesShown ? undefined : recordingLabelsAnchor,
       }}
     >
       {triesShown ? (
@@ -201,7 +194,6 @@ export const ProjectSpectrogramVisualization: FC = () => {
           sx={{
             height: '100%',
             position: 'relative',
-            anchorName: pictureAnchor,
           }}
         >
           <SpectrogramCanvas />
@@ -231,7 +223,6 @@ export const ProjectSpectrogramVisualization: FC = () => {
                   display: 'flex',
                   zIndex: 1,
                   visibility: buttonsInTry,
-                  anchorName: lanesLabelsAnchor,
                 }}
               >
                 <SpectrumLanes />
@@ -328,7 +319,6 @@ export const ProjectSpectrogramVisualization: FC = () => {
           height: `${chordLaneHeight - 2 * chordBlockInset}px`,
           display: 'flex',
           zIndex: 1,
-          anchorName: chordsButtonAnchor,
         }}
       >
         {(!triesShown || chordsOpen) && <ChordsToggleButton />}

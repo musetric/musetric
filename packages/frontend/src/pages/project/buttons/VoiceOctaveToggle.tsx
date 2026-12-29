@@ -5,10 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { playHaptic } from '../haptics.js';
-import { OctaveHintText } from '../key/OctaveHintText.js';
+import { useOctaveHeard } from '../key/useOctaveHeard.js';
 
 export const VoiceOctaveToggle: FC = () => {
   const { t } = useTranslation();
+  const describe = useOctaveHeard();
   const recording = useEngineStore(isRecording);
   const voiceOctave = useEngineStore((state) => state.voiceOctave);
   const octaveHint = useEngineStore((state) => state.octaveHint);
@@ -32,11 +33,9 @@ export const VoiceOctaveToggle: FC = () => {
             color: unanswered ? '#b8e7fb' : 'text.secondary',
           }}
         >
-          {unanswered ? (
-            <OctaveHintText octave={unanswered.octave} singing={recording} />
-          ) : (
-            t('pages.project.player.controls.voiceOctaveCaption')
-          )}
+          {unanswered
+            ? describe(unanswered.octave, recording)
+            : t('pages.project.player.controls.voiceOctaveCaption')}
         </Typography>
       </Stack>
       <Stack
