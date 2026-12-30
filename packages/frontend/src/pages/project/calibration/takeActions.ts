@@ -89,26 +89,32 @@ const waitForTiming = async (): Promise<boolean> =>
     return true;
   });
 
+const isRecordingChanging = (projectId: number): boolean =>
+  queryClient.isMutating(endpoints.recording.changes(projectId)) > 0;
+
 const waitForRecording = async (projectId: number): Promise<boolean> => {
-  const changes = endpoints.recording.changes(projectId);
-  if (queryClient.isMutating(changes) === 0) {
+  if (!isRecordingChanging(projectId)) {
     return true;
   }
   return waitUnlessCancelled(async (cancelled) => {
     const settled = Promise.withResolvers<void>();
     const mutations = queryClient.getMutationCache();
     const unwatch = mutations.subscribe(() => {
-      if (queryClient.isMutating(changes) === 0) {
+      if (!isRecordingChanging(projectId)) {
         settled.resolve();
       }
     });
     await Promise.race([settled.promise, cancelled]);
     unwatch();
-    return mutations.findAll(changes).at(-1)?.state.status === 'success';
+    const changes = mutations.findAll(endpoints.recording.changes(projectId));
+    return changes.at(-1)?.state.status === 'success';
   });
 };
 
 export const requestTake = async (kind: TakeKind, song: TakeSong) => {
+  if (isRecordingChanging(song.projectId)) {
+    void engine.player.wakeOutput();
+  }
   if (
     !(await waitForTake()) ||
     !(await waitForTiming()) ||
