@@ -6,7 +6,9 @@ use crate::stretch::{
     Queued, Refusal,
     block_clock::{BlockClock, Entry},
     frames::Stft,
+    placement::{Distance, Placement, Placer, Way},
     schedule::{Block, Pitch, Schedule, Spectrum, Stage},
+    strokes::Strokes,
 };
 
 const NOISE_FLOOR: f32 = 1e-15;
@@ -53,6 +55,14 @@ fn to_band(value: f32) -> usize {
 
 fn to_signed(value: usize) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a stroke is looked for within a second"
+)]
+const fn to_distance(frames: i64) -> f32 {
+    frames as f32
 }
 
 fn to_unsigned(value: i64) -> usize {
@@ -253,6 +263,11 @@ pub(crate) struct Engine {
     stream: Cursor,
     clock: BlockClock,
     past: Past,
+    fed: i64,
+    slowness: f32,
+    strokes: Strokes,
+    placer: Placer,
+    way: Way,
 }
 
 #[expect(
@@ -325,6 +340,7 @@ impl Engine {
         let bands = stft.bands();
         let rotations = rotations(&stft);
         let clock = BlockClock::new(stft.interval());
+        let placer = Placer::new(stft.block(), stft.interval());
         Self {
             stft,
             channels: settings.channels,
@@ -361,6 +377,11 @@ impl Engine {
             stream: Cursor::IDLE,
             clock,
             past: Past::Silence,
+            fed: 0,
+            slowness: 1.0,
+            strokes: Strokes::new(settings.sample_rate),
+            placer,
+            way: Way::Stretched,
         }
     }
 
@@ -389,7 +410,7 @@ impl Engine {
     }
 
     pub(crate) const fn seek_length(&self) -> usize {
-        self.stft.block() + self.stft.interval()
+        self.stft.history()
     }
 
     pub(crate) fn reset(&mut self) {
@@ -399,6 +420,7 @@ impl Engine {
         self.stream = Cursor::IDLE;
         self.clock = BlockClock::new(self.stft.interval());
         self.past = Past::Silence;
+        self.way = Way::Stretched;
         self.estimate_weighted = 0.0;
         self.estimate_weight = 0.0;
         self.random = Random(RANDOM_SEED);
@@ -419,16 +441,31 @@ impl Engine {
         for channel in 0..self.channels {
             self.write_channel(channel, &window.channel(channel)[start..], pad..length);
         }
-        self.stft.move_input(length);
+        self.move_past_seek(length, rate);
         self.stream.seeking = true;
         self.stream.seek_time_factor = self.seek_time_factor(rate);
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a tempo is set to a few digits"
+    )]
+    pub(crate) const fn set_rate(&mut self, rate: f64) {
+        self.slowness = (1.0 / rate) as f32;
+    }
+
+    fn move_past_seek(&mut self, length: usize, rate: f64) {
+        self.stft.move_input(length);
+        self.fed += to_signed(length);
+        self.strokes.clear();
+        self.set_rate(rate);
     }
 
     pub(crate) fn go_on_after_copy(&mut self, song: &Planar<'_>) {
         self.reset();
         self.stft.clear(1.0);
         for channel in 0..self.channels {
-            let copy = &song.channel(channel)[..self.stft.block()];
+            let copy = &song.channel(channel)[self.stft.interval()..][..self.stft.block()];
             self.stft.sound_on(channel, copy);
         }
         self.seek_window(song, 1.0);
@@ -446,6 +483,7 @@ impl Engine {
         let centred = Entry {
             delay: self.stft.interval() + self.stft.synthesis_latency(),
             wait: 0,
+            alone: self.stft.interval().div_ceil(2),
         };
         self.start_block(&SILENCE, &mut cursor, (0, centred));
         self.stream = cursor;
@@ -518,12 +556,12 @@ impl Engine {
 
     fn seek(&mut self, input: &[Vec<f32>], rate: f32) -> f32 {
         let samples = self.stft.analysis_latency();
-        let length = self.stft.block() + self.stft.interval();
+        let length = self.stft.history();
         let pad = length - samples;
         for (channel, source) in input.iter().enumerate() {
             self.write_channel(channel, source, pad..length);
         }
-        self.stft.move_input(length);
+        self.move_past_seek(length, f64::from(rate));
         self.seek_time_factor(f64::from(rate))
     }
 
@@ -562,6 +600,7 @@ impl Engine {
         let at_once = Entry {
             delay: self.stft.interval(),
             wait: 0,
+            alone: 0,
         };
         for output_index in 0..output_length {
             let starts_block = output_index % self.stft.interval() == 0;
@@ -598,26 +637,60 @@ impl Engine {
             to_float(interval) / to_float(to_unsigned(input_interval.max(1)))
         };
         let far = cursor.seeking || (input_interval - to_signed(interval)).abs() > 1;
-        let spectrum = if !cursor.seeking && input_interval <= 0 {
+        let kept = !cursor.seeking && input_interval <= 0;
+        self.stft.capture();
+        let placement = if kept || self.past == Past::Copy {
+            Placement::STRETCHED
+        } else {
+            self.place(time_factor, entry.alone)
+        };
+        let moved = placement.way != Way::Stretched || self.way != Way::Stretched;
+        let spectrum = if kept {
             Spectrum::Kept
         } else if self.past == Past::Copy {
             Spectrum::AfterCopy
-        } else if far && self.past == Past::Blocks {
+        } else if placement.way == Way::Anew {
+            Spectrum::Anew
+        } else if (far || moved) && self.past == Past::Blocks {
             Spectrum::WithPrevious
         } else {
             Spectrum::Next
         };
         cursor.seeking = false;
         self.past = Past::Blocks;
-        self.stft.capture(entry);
+        self.way = placement.way;
+        self.stft.enter(entry, placement.reading);
         self.tuning = Tuning::new(self.sample_rate, self.semitones, self.keep_formants);
-        self.steps = self.plan_steps(time_factor);
+        self.steps = self.plan_steps(match placement.way {
+            Way::Stretched => time_factor,
+            Way::Moved | Way::Anew => 1.0,
+        });
         self.schedule.plan(Block {
             channels: self.channels,
             bands: self.bands,
             spectrum,
             pitch: self.tuning.pitch,
         });
+    }
+
+    fn place(&mut self, slowness: f32, alone: usize) -> Placement {
+        self.strokes.listen(&self.stft.heard(self.fed));
+        let middle = self.fed - to_signed(self.stft.analysis_latency());
+        let (behind, ahead) = self.strokes.around(middle);
+        let uncut = if alone > 0 {
+            to_float(alone) + self.placer.join()
+        } else {
+            0.0
+        };
+        self.placer.place(
+            behind
+                .filter(|_| slowness > 1.0)
+                .map(|place| Distance::new(to_distance(middle - place), slowness)),
+            ahead
+                .filter(|_| self.slowness > 1.0)
+                .map(|place| Distance::new(to_distance(place - middle), self.slowness))
+                .filter(|stroke| stroke.heard > uncut),
+        )
     }
 
     fn finish_block(&mut self) {
@@ -636,7 +709,8 @@ impl Engine {
     }
 
     fn copy_input(&mut self, input: &impl Frames, copied: &mut usize, to_index: usize) {
-        let length = (self.stft.block() + self.stft.interval()).min(to_index - *copied);
+        let length = self.stft.history().min(to_index - *copied);
+        self.fed += to_signed(to_index - *copied);
         let start = to_index - length;
         for channel in 0..self.channels {
             let source = input.channel(channel).get(start..).unwrap_or_default();
@@ -678,6 +752,11 @@ impl Engine {
                 self.load_spectrum(channel, |bin, value| bin.input = value);
             }
             Stage::Rotate { channel } => self.rotate(channel),
+            Stage::StartOver { channel } => {
+                for bin in self.channel_bins(channel) {
+                    bin.output = Complex32::default();
+                }
+            }
             Stage::KeepMap => self.keep_map(),
             Stage::SumEnergy => self.sum_energy(),
             Stage::SmoothEnergy => self.smooth_energy(),

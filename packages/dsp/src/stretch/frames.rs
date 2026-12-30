@@ -3,6 +3,8 @@ use rustfft::num_complex::Complex32;
 use crate::stretch::{
     block_clock::Entry,
     fourier::{HalfBinFft, fast_real_size_above},
+    placement::Reading,
+    strokes::Heard,
     window::kaiser,
 };
 
@@ -27,9 +29,11 @@ pub(crate) struct Stft {
     time: Vec<f32>,
     window: Vec<f32>,
     window_square: Vec<f32>,
-    late_window: Vec<f32>,
-    late_square: Vec<f32>,
-    late: bool,
+    read_window: Vec<f32>,
+    part_window: Vec<f32>,
+    part_square: Vec<f32>,
+    part: bool,
+    reading: Reading,
     fft: HalfBinFft,
 }
 
@@ -89,7 +93,7 @@ impl Weighted<'_> {
 impl Stft {
     pub(crate) fn new(channels: usize, block: usize, interval: usize) -> Self {
         let fft_size = fast_real_size_above(block.div_ceil(2)) * 2;
-        let input_length = block + interval + 1;
+        let input_length = block + 2 * interval + 1;
         let output_length = block + interval;
         let window = kaiser(block, interval);
         let scale = to_float(fft_size);
@@ -102,7 +106,7 @@ impl Stft {
             input_length,
             input: vec![0.0; input_length * channels],
             input_position: block,
-            captured: vec![0.0; (block + interval) * channels],
+            captured: vec![0.0; (block + 3 * interval) * channels],
             output_length,
             output: vec![0.0; output_length * channels],
             window_products: vec![0.0; output_length],
@@ -115,9 +119,11 @@ impl Stft {
                 .map(|weight| weight * weight * scale)
                 .collect(),
             window,
-            late_window: vec![0.0; block],
-            late_square: vec![0.0; block],
-            late: false,
+            read_window: vec![0.0; block],
+            part_window: vec![0.0; block],
+            part_square: vec![0.0; block],
+            part: false,
+            reading: Reading::WHOLE,
             fft: HalfBinFft::new(fft_size),
         }
     }
@@ -128,6 +134,14 @@ impl Stft {
 
     pub(crate) const fn interval(&self) -> usize {
         self.interval
+    }
+
+    pub(crate) const fn history(&self) -> usize {
+        self.block + 2 * self.interval
+    }
+
+    const fn captured_stride(&self) -> usize {
+        self.history() + self.interval
     }
 
     pub(crate) const fn fft_size(&self) -> usize {
@@ -179,7 +193,8 @@ impl Stft {
         self.output.fill(0.0);
         self.spectrum.fill(Complex32::default());
         self.window_products.fill(0.0);
-        self.late = false;
+        self.part = false;
+        self.reading = Reading::WHOLE;
         self.add_window_product();
         for index in (0..self.block - self.interval).rev() {
             self.window_products[index] += self.window_products[index + self.interval];
@@ -261,32 +276,46 @@ impl Stft {
         &mut self.spectrum[channel * bands..(channel + 1) * bands]
     }
 
-    pub(crate) fn capture(&mut self, entry: Entry) {
-        let length = self.block + self.interval;
+    pub(crate) fn capture(&mut self) {
+        let length = self.history();
+        let stride = self.captured_stride();
         let begin = (self.input_position + self.input_length - length) % self.input_length;
         let before_turn = length.min(self.input_length - begin);
         for (target, ring) in self
             .captured
-            .chunks_exact_mut(length)
+            .chunks_exact_mut(stride)
             .zip(self.input.chunks_exact(self.input_length))
         {
-            let (first, rest) = target.split_at_mut(before_turn);
+            let (first, rest) = target[..length].split_at_mut(before_turn);
             first.copy_from_slice(&ring[begin..begin + before_turn]);
             rest.copy_from_slice(&ring[..length - before_turn]);
         }
-        let Entry { delay, wait } = entry;
+    }
+
+    pub(crate) fn heard(&self, end: i64) -> Heard<'_> {
+        Heard {
+            samples: &self.captured,
+            stride: self.captured_stride(),
+            frames: self.history(),
+            end,
+        }
+    }
+
+    pub(crate) fn enter(&mut self, entry: Entry, reading: Reading) {
+        let Entry { delay, wait, .. } = entry;
         self.synthesis_position = (self.output_position + self.output_length + self.interval
             - delay)
             % self.output_length;
         let from = (delay + wait).saturating_sub(self.interval);
-        self.late = from > 0;
-        if self.late {
-            self.enter_late(from, wait);
+        self.reading = reading;
+        self.part = from > 0 || !reading.is_whole(self.block);
+        if self.part {
+            self.enter_in_part(from, wait);
         }
     }
 
-    fn enter_late(&mut self, from: usize, rise: usize) {
-        let entering = self.late_window.iter_mut().zip(&mut self.late_square);
+    fn enter_in_part(&mut self, from: usize, rise: usize) {
+        let entering = self.part_window.iter_mut().zip(&mut self.part_square);
         let whole = self.window.iter().zip(&self.window_square);
         for (index, ((weight, square), (full, full_square))) in entering.zip(whole).enumerate() {
             let risen = index.saturating_sub(from);
@@ -300,14 +329,31 @@ impl Stft {
             *weight = full * share;
             *square = full_square * share;
         }
+        self.reading.cut(&mut self.part_window, 0);
+        self.reading.cut(&mut self.part_square, 0);
+    }
+
+    fn cut_read_window(&mut self, samples_in_past: usize) {
+        self.read_window.copy_from_slice(&self.window);
+        self.reading.cut(&mut self.read_window, samples_in_past);
     }
 
     pub(crate) fn analyse(&mut self, channel: usize, samples_in_past: usize) {
         let bands = self.bands();
-        let captured = &self.captured[channel * (self.block + self.interval)..]
-            [self.interval - samples_in_past..][..self.block];
+        let whole = self.reading.is_whole(self.block);
+        if !whole {
+            self.cut_read_window(samples_in_past);
+        }
+        let window = if whole {
+            &self.window
+        } else {
+            &self.read_window
+        };
+        let natural = 2 * self.interval - samples_in_past;
+        let start = natural.saturating_add_signed(self.reading.shift);
+        let captured = &self.captured[channel * self.captured_stride()..][start..][..self.block];
         let (early, late) = captured.split_at(self.offset);
-        let (early_weights, late_weights) = self.window.split_at(self.offset);
+        let (early_weights, late_weights) = window.split_at(self.offset);
         let early_start = self.fft_size - self.offset;
         Weighted {
             samples: late,
@@ -334,8 +380,8 @@ impl Stft {
             &self.spectrum[channel * bands..(channel + 1) * bands],
             &mut self.time,
         );
-        let window = if self.late {
-            &self.late_window
+        let window = if self.part {
+            &self.part_window
         } else {
             &self.window
         };
@@ -359,8 +405,8 @@ impl Stft {
     }
 
     pub(crate) fn add_window_product(&mut self) {
-        let square = if self.late {
-            &self.late_square
+        let square = if self.part {
+            &self.part_square
         } else {
             &self.window_square
         };

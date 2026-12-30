@@ -161,11 +161,12 @@ impl Stretcher {
     fn go_on_after_copy(&mut self, copied: i64, input_frame: i64, fill: Fill<'_>) -> Cursor {
         self.start = None;
         let count = self.stream.seek_length();
+        let start = copied - i64::try_from(self.stream.interval()).unwrap_or(0);
         self.clear_input(count);
         fill(Block {
             samples: &mut self.input,
             stride: self.length,
-            offset: copied - input_frame,
+            offset: start - input_frame,
             count,
         });
         self.stream.go_on_after_copy(&Planar {
@@ -174,7 +175,7 @@ impl Stretcher {
             frames: count,
         });
         Cursor {
-            head: copied + i64::try_from(count).unwrap_or(0),
+            head: start + i64::try_from(count).unwrap_or(0),
             next_input: input_frame,
         }
     }
@@ -462,6 +463,7 @@ impl TimePitch {
             offset: cursor.head - input_frame,
             count,
         });
+        stretcher.stream.set_rate(pace.taken);
         stretcher.stream.process(
             &Planar {
                 samples: &stretcher.input,

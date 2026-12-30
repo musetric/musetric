@@ -283,7 +283,7 @@ mod tests {
         assert_digests(
             48_000,
             [
-                ("tempo 0.75", "e01ffbb9db4a23d9"),
+                ("tempo 0.75", "44582cd1abc1781b"),
                 ("+3 semitones", "5f216af71ee1f690"),
                 ("the lead an octave up", "4ef92abbce4ae426"),
                 ("a loop's turn", "b5d8d677e062a251"),
@@ -297,7 +297,7 @@ mod tests {
         assert_digests(
             44_100,
             [
-                ("tempo 0.75", "06593418ee4c047d"),
+                ("tempo 0.75", "b9478318a96ae343"),
                 ("+3 semitones", "3e15419ee9a70345"),
                 ("the lead an octave up", "cbba6b651ab299c9"),
                 ("a loop's turn", "b5d8d677e062a251"),

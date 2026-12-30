@@ -8,6 +8,7 @@ const AT_ONCE_FRAMES: usize = 128;
 pub(crate) struct Entry {
     pub(crate) delay: usize,
     pub(crate) wait: usize,
+    pub(crate) alone: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -53,6 +54,7 @@ impl BlockClock {
         Entry {
             delay: self.next_delay,
             wait: if rest > hurried { rest } else { hurried },
+            alone: 0,
         }
     }
 
@@ -96,7 +98,7 @@ impl BlockClock {
 
     pub(crate) const fn next_block(self, block: usize) -> Range<usize> {
         let waits = self.until_block.saturating_sub(self.since_block);
-        let Entry { delay, wait } = self.next_entry();
+        let Entry { delay, wait, .. } = self.next_entry();
         waits + wait..waits + block - delay
     }
 

@@ -6,6 +6,7 @@ pub(crate) enum Stage {
     SoundPrevious { channel: usize },
     Analyse { channel: usize },
     Rotate { channel: usize },
+    StartOver { channel: usize },
     KeepMap,
     SumEnergy,
     SmoothEnergy,
@@ -31,7 +32,10 @@ impl Stage {
             Self::Phases { .. } => 16,
             Self::Map => 14,
             Self::Rotate { .. } | Self::KeepMap | Self::SumEnergy => 9,
-            Self::SoundPrevious { .. } | Self::Remember { .. } | Self::WindowProduct => 3,
+            Self::SoundPrevious { .. }
+            | Self::StartOver { .. }
+            | Self::Remember { .. }
+            | Self::WindowProduct => 3,
         }
     }
 }
@@ -42,6 +46,7 @@ pub(crate) enum Spectrum {
     Next,
     WithPrevious,
     AfterCopy,
+    Anew,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -111,7 +116,14 @@ impl Schedule {
         }
         if spectrum != Spectrum::Kept {
             self.each_channel(channels, |channel| Stage::Analyse { channel });
-            self.each_channel(channels, |channel| Stage::Rotate { channel });
+            self.each_channel(
+                channels,
+                if spectrum == Spectrum::Anew {
+                    |channel| Stage::StartOver { channel }
+                } else {
+                    |channel| Stage::Rotate { channel }
+                },
+            );
         }
         if pitch == Pitch::Kept {
             self.stages.push(Stage::KeepMap);

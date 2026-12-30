@@ -1,7 +1,9 @@
 mod block_clock;
 mod fourier;
 mod frames;
+mod placement;
 pub(crate) mod schedule;
+mod strokes;
 #[cfg(test)]
 mod test_signal;
 mod vocoder;
@@ -118,6 +120,10 @@ impl StretchStream {
 
     pub fn seek(&mut self, window: &Planar<'_>, rate: f64) {
         self.engine.seek_window(window, rate);
+    }
+
+    pub const fn set_rate(&mut self, rate: f64) {
+        self.engine.set_rate(rate);
     }
 
     pub fn go_on_after_copy(&mut self, song: &Planar<'_>) {
