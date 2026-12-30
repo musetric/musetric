@@ -306,6 +306,11 @@ impl Player {
         self.recording.active()
     }
 
+    #[must_use]
+    pub const fn closes_take(&self) -> bool {
+        self.recording.drains()
+    }
+
     pub fn close_recording(&mut self) -> usize {
         let kept = self.recording.close(&mut self.outbox);
         self.end_waiting();

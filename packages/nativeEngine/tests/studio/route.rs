@@ -416,6 +416,34 @@ fn stops_a_song_that_went_on_when_the_system_then_tells_its_output_gone() {
     assert_eq!(at_rest, [OUTPUT_TAKEN_OVER]);
 }
 
+fn play_while_the_next_output_opens<const N: usize>(code: NonZeroI32, told: RouteChange) {
+    let studio = Studio::<N>::open();
+    let opened = studio.listen().expect("the microphone opens");
+    let stage = &STAGE[N];
+    studio.answering(|| {
+        let recording = studio.record(opened.latency_frames);
+        let shelf = recording.expect("the take starts");
+        shelf.wait_for_frames(24_000);
+        stage.opening_held.store(true, SeqCst);
+        stage.output_device.store(BUILT_IN_SPEAKER, SeqCst);
+        stage.lose_output_by(code);
+        assert_eq!(wait_told(&studio), [told]);
+        let ordered = studio.native.remote().play();
+        ordered.expect("the song is mounted");
+        stage.opening_held.store(false, SeqCst);
+        assert_eq!(shelf.report().cut, Some(Cut::Output));
+        wait_for("the song", || (!is_stopped(&studio)).then_some(()));
+        thread::sleep(LONGER_THAN_A_REST);
+        assert!(!is_stopped(&studio), "the song plays on after {told:?}");
+    });
+}
+
+#[test]
+fn plays_for_the_system_that_asked_while_the_next_output_opened_under_a_cut_take() {
+    play_while_the_next_output_opens::<167>(TAKEN_OVER, OUTPUT_TAKEN_OVER);
+    play_while_the_next_output_opens::<168>(GONE, OUTPUT_GONE);
+}
+
 #[test]
 fn cuts_a_take_once_when_a_headset_takes_both_devices() {
     let (output_first, by_output) = cut_a_take::<148>(OUTPUT_TAKEN_OVER);
