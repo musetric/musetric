@@ -5,7 +5,7 @@ export type KeptAnswer = {
   save: () => void;
 };
 
-const createKeptAnswer = (storageKey: string): KeptAnswer => ({
+export const createKeptAnswer = (storageKey: string): KeptAnswer => ({
   load: () => {
     try {
       return localStorage.getItem(storageKey) === kept;
@@ -26,5 +26,3 @@ const createKeptAnswer = (storageKey: string): KeptAnswer => ({
 export const headphonesAreOn = createKeptAnswer(
   'musetric.monitoring.headphones',
 );
-
-export const ownVoiceIsKnown = createKeptAnswer('musetric.monitoring.known');

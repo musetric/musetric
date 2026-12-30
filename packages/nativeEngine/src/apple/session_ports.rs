@@ -4,6 +4,8 @@
 )]
 
 use std::sync::Arc;
+#[cfg(feature = "measure")]
+use std::sync::Mutex;
 
 use objc2::rc::Retained;
 use objc2_avf_audio::{
@@ -21,6 +23,21 @@ use crate::{endpoint::EndpointKind, monitoring::OutputKind};
 
 const BLUETOOTH_SUFFIX: &str = " (Bluetooth)";
 const ACTIVATED: &str = "MusetricAudioSessionActivated";
+
+#[cfg(feature = "measure")]
+static SIMULATED: Mutex<Option<OutputKind>> = Mutex::new(None);
+
+#[cfg(feature = "measure")]
+pub fn simulate_output_kind(kind: Option<OutputKind>) {
+    if let Ok(mut simulated) = SIMULATED.lock() {
+        *simulated = kind;
+    }
+}
+
+#[cfg(feature = "measure")]
+pub(super) fn simulated_output_kind() -> Option<OutputKind> {
+    SIMULATED.lock().ok().and_then(|simulated| *simulated)
+}
 
 pub struct SessionPort {
     pub id: String,

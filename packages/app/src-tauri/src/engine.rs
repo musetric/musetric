@@ -262,8 +262,10 @@ impl Engine {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Opened {
     output: String,
+    awaits_headphones: bool,
 }
 
 #[derive(Deserialize)]
@@ -454,7 +456,10 @@ fn open_engine<R: Runtime>(
     volume::follow(app)?;
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     engine.follow_volume(Some(volume::follow(app)))?;
-    Ok(Opened { output })
+    Ok(Opened {
+        output,
+        awaits_headphones: monitoring::AWAITS_HEADPHONES,
+    })
 }
 
 #[tauri::command]

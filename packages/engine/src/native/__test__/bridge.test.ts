@@ -17,7 +17,7 @@ afterEach(() => {
 const measuredGains = (freshSnapshot?: unknown) => {
   const gains: unknown[] = [];
   const answers = new Map<string, unknown>([
-    ['plugin:engine|open', { output: 'fake' }],
+    ['plugin:engine|open', { output: 'fake', awaitsHeadphones: true }],
     ['plugin:engine|clock', 0],
     [
       'plugin:engine|measure',
@@ -152,12 +152,20 @@ describe('what the page sends the native engine', () => {
     ]);
   });
 
+  it('tells whether the engine awaits headphones once it is open', async () => {
+    measuredGains();
+    const bridge = createNativeBridge();
+    expect(bridge.awaitsHeadphones()).toBe(false);
+    await bridge.open();
+    expect(bridge.awaitsHeadphones()).toBe(true);
+  });
+
   it('answers the engine and opens the microphone beside a command on its way', async () => {
     const arrived: string[] = [];
     const listeners: ((message: unknown) => void)[] = [];
     let mounted: () => void = () => undefined;
     const answers = new Map<string, unknown>([
-      ['plugin:engine|open', { output: 'fake' }],
+      ['plugin:engine|open', { output: 'fake', awaitsHeadphones: true }],
       ['plugin:engine|clock', 0],
       [
         'plugin:engine|open_microphone',

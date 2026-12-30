@@ -1,5 +1,7 @@
+import { createKeptAnswer } from '@musetric/engine';
 import { create } from 'zustand';
-import { ownVoiceIsKnown } from './keptAnswer.js';
+
+const ownVoiceIsKnown = createKeptAnswer('musetric.monitoring.known');
 
 type OwnVoiceKnown = {
   known: boolean;
