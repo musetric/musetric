@@ -76,6 +76,22 @@ describe('a Play of the system while a take closes', () => {
     },
   );
 
+  it.each(['take', 'try'])(
+    'plays on after a %s that the engine stopped before it told the change',
+    async (run) => {
+      const stage = await open(run);
+      const end = await stage.stopByItself();
+      await stage.systemPlays();
+      stage.tell({ device: 'output', became: 'takenOver' });
+      await stage.pass(0);
+      await end();
+      await stage.pass(0);
+      const routeStop = { device: 'output', run, sung: true, past: true };
+      expect(stage.read()).toEqual({ ...plays, routeStop });
+      expect(stage.readMoves()).toEqual(['stop', 'play']);
+    },
+  );
+
   it.each(['take', 'try'])('plays on after a Stop of a %s', async (run) => {
     const stage = await open(run);
     const end = stage.holdEnd();

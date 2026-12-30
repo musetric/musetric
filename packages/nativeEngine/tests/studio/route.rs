@@ -440,8 +440,8 @@ fn play_while_the_next_output_opens<const N: usize>(code: NonZeroI32, told: Rout
 
 #[test]
 fn plays_for_the_system_that_asked_while_the_next_output_opened_under_a_cut_take() {
-    play_while_the_next_output_opens::<167>(TAKEN_OVER, OUTPUT_TAKEN_OVER);
-    play_while_the_next_output_opens::<168>(GONE, OUTPUT_GONE);
+    play_while_the_next_output_opens::<78>(TAKEN_OVER, OUTPUT_TAKEN_OVER);
+    play_while_the_next_output_opens::<79>(GONE, OUTPUT_GONE);
 }
 
 #[test]
