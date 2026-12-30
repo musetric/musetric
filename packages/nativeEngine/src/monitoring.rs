@@ -606,7 +606,6 @@ impl Drop for Ending<'_> {
 
 impl MonitorThread {
     fn run<F: FastInput>(self, request: MonitoringRequest) {
-        let _awaited = F::await_output();
         self.note(|state| *state = MonitoringState::default());
         self.shared.monitoring.store(true, Ordering::Release);
         let MonitoringRequest {
@@ -671,6 +670,7 @@ impl MonitorThread {
     }
 
     fn hear<F: FastInput>(&self, ask: &Ask, answered: &mut bool) -> Option<String> {
+        let _awaited = F::await_output();
         let mut started = if *answered {
             self.wait_new_output(None, ask, true)?
         } else {
