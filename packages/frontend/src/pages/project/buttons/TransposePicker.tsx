@@ -1,6 +1,6 @@
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PickerWindow } from '../../../components/window/PickerWindow.js';
+import { SheetWindow } from '../../../components/window/SheetWindow.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { pickerPlacements } from '../pickerPlacement.js';
@@ -20,7 +20,7 @@ export const TransposePicker: FC = () => {
   );
 
   return (
-    <PickerWindow
+    <SheetWindow
       title={t('pages.project.player.controls.transposeTitle')}
       caption={t('pages.project.player.controls.transposeCaption')}
       action={
@@ -32,6 +32,7 @@ export const TransposePicker: FC = () => {
           }}
         />
       }
+      open={transposeAnchorEl !== undefined}
       anchorEl={transposeAnchorEl}
       placement={pickerPlacements[pickerSide]}
       contentWidth={348}
@@ -40,6 +41,6 @@ export const TransposePicker: FC = () => {
       }}
     >
       <TransposePickerContent />
-    </PickerWindow>
+    </SheetWindow>
   );
 };

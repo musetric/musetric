@@ -4,8 +4,6 @@ export const windowCross = { size: 36, corner: 4 };
 
 export const windowHead = windowCross.corner + windowCross.size;
 
-export const heightAroundContent = windowHead + windowEdge;
-
 export const sheetMaxHeight =
   'calc(var(--visible-height, 100dvh) - env(safe-area-inset-top) - 8px)';
 

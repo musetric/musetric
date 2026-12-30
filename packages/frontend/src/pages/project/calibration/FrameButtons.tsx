@@ -8,7 +8,7 @@ const getLook = (calm: boolean) => ({
   px: 1,
   height: 46,
   whiteSpace: 'nowrap',
-  [lowFrame]: { fontSize: 'clamp(13px, 2.2vw, 1rem)' },
+  [lowFrame]: { fontSize: 'clamp(13px, 2.3cqw, 1rem)' },
   ...(calm && { bgcolor: 'action.selected' }),
 });
 

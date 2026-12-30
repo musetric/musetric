@@ -1,7 +1,6 @@
 import { Box } from '@mui/material';
 import { type FC, type ReactNode } from 'react';
 import {
-  heightAroundContent,
   sheetBottomPadding,
   sheetMaxHeight,
   windowHead,
@@ -9,11 +8,11 @@ import {
 import { type FrameActions, FrameButtons } from './FrameButtons.js';
 import { lowFrame, wideFrame } from './frameSizes.js';
 
-const aroundWindow = 16;
+const roomInWindow = `calc(${sheetMaxHeight} - ${windowHead}px - ${sheetBottomPadding})`;
 
-const sheetHeight = `min(664px, calc(${sheetMaxHeight} - ${windowHead}px - ${sheetBottomPadding}))`;
+const tallHeight = `min(664px, ${roomInWindow})`;
 
-const wideHeight = `min(440px, calc(var(--visible-height, 100dvh) - ${heightAroundContent + aroundWindow}px))`;
+const wideHeight = `min(440px, ${roomInWindow})`;
 
 const underPicture = 130;
 
@@ -36,8 +35,9 @@ export const HandleFrame: FC<HandleFrameProps> = (props) => {
   return (
     <Box
       sx={{
+        containerType: 'inline-size',
         display: 'grid',
-        height: fits ? 'auto' : sheetHeight,
+        height: fits ? 'auto' : tallHeight,
         columnGap: { xs: 6, md: 8 },
         gridTemplateColumns: 'minmax(0, 1fr)',
         gridTemplateRows: fits

@@ -4,7 +4,7 @@ import { type TFunction } from 'i18next';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { routes } from '../../../app/router/routes.js';
-import { PickerWindow } from '../../../components/window/PickerWindow.js';
+import { SheetWindow } from '../../../components/window/SheetWindow.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { pickerPlacements } from '../pickerPlacement.js';
@@ -58,8 +58,9 @@ export const LoopQuestion: FC<LoopQuestionProps> = (props) => {
   }
 
   return (
-    <PickerWindow
+    <SheetWindow
       title={t('pages.project.loop.ask', { recording })}
+      open
       anchorEl={anchorEl}
       placement={pickerPlacements.top}
       contentWidth={248}
@@ -93,6 +94,6 @@ export const LoopQuestion: FC<LoopQuestionProps> = (props) => {
           {getWhatThen(t, leaving.next)}
         </Typography>
       </Stack>
-    </PickerWindow>
+    </SheetWindow>
   );
 };

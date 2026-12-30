@@ -5,7 +5,7 @@ import { type FC, useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { routes } from '../../../app/router/routes.js';
 import { lowScreen } from '../../../components/lowScreen.js';
-import { PickerWindow } from '../../../components/window/PickerWindow.js';
+import { SheetWindow } from '../../../components/window/SheetWindow.js';
 import { useSheetScreen } from '../../../components/window/useSheetScreen.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
@@ -48,13 +48,14 @@ export const RecordingListPicker: FC = () => {
   }, [recording, setAnchorEl, setRenamingRecordingId]);
 
   return (
-    <PickerWindow
+    <SheetWindow
       title={t('pages.project.recording.title')}
       action={
         cramped && (
           <RecordingActions onlyCreate keyboardKeeperRef={keyboardKeeperRef} />
         )
       }
+      open={open}
       anchorEl={anchorEl}
       placement={pickerPlacements.below}
       contentWidth={528}
@@ -69,6 +70,6 @@ export const RecordingListPicker: FC = () => {
         cramped={cramped}
         keyboardKeeperRef={keyboardKeeperRef}
       />
-    </PickerWindow>
+    </SheetWindow>
   );
 };
