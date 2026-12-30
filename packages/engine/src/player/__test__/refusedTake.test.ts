@@ -59,6 +59,15 @@ it('tells of a device that failed after an older take was stopped', () => {
   expect(stage.stop).toHaveBeenCalledTimes(1);
 });
 
+it('tells of an output that stopped when no other took over', () => {
+  const stage = open();
+  stage.refuse('output', true);
+  expect(stage.store.get().takeRefusal).toBe('output');
+  expect(stage.store.get().routeStop).toBeUndefined();
+  expect(stage.finishRecording).toHaveBeenCalledTimes(1);
+  expect(stage.stop).not.toHaveBeenCalled();
+});
+
 it('stops the song with a microphone that failed, and only the take otherwise', () => {
   const stage = open();
   stage.refuse('microphone', true);

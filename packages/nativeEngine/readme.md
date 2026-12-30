@@ -198,9 +198,12 @@ on three threads of its own beside the platform's audio thread:
   that runs stops the song for any loss and is cut (`Cut::Output`), since it was
   timed through the old output. The cut take ends once it has heard the voice up to
   the stop, or after 1.5 s (`FLUSH_LIMIT`) if the platform takes longer to open the
-  next output: an iPhone takes 0.75 to 0.8 s for headphones plugged in, and the
-  page hears of the change only then. Otherwise the song follows the output that took
-  over, or the one the platform could not tell about. An output that is gone
+  next output or opens none: an iPhone takes 0.75 to 0.8 s for headphones plugged
+  in, and the page hears of the change only then. Until an output opens, a take
+  that still records gets no time of the output, only the commands are taken, so
+  its end never reaches the page before the change does. Otherwise the song
+  follows the output that took over, or the one the platform could not tell about.
+  An output that is gone
   while nothing plays counts as a pause too: the page sees no change, but a Play
   or a Record pressed before the page heard of it starts nothing on the output
   that comes next, and the next press plays there.

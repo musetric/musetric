@@ -862,7 +862,9 @@ impl OutputThread {
     }
 
     fn pass_time<O: Output>(&self, heard: Option<Heard>) {
-        if let Some(last) = heard {
+        if self.audio.records() {
+            self.audio.take_waiting_changes();
+        } else if let Some(last) = heard {
             self.audio.pass_until(last.at(O::clock_nanos()));
         }
     }
