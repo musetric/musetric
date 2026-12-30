@@ -73,6 +73,8 @@ mod text_interaction;
 mod tray;
 #[cfg(desktop)]
 mod update;
+#[cfg(target_os = "ios")]
+mod window_scene;
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 use musetric_native_engine::input::MICROPHONE_ACCESS_DENIED;
@@ -184,6 +186,7 @@ fn run_app() -> tauri::Result<()> {
     .plugin(screen_awake::init())
     .plugin(share::init())
     .plugin(text_interaction::init())
+    .plugin(window_scene::init())
     .on_web_content_process_terminate(dead_page::follow);
     let app = builder
         .setup(|app| -> Result<(), Box<dyn std::error::Error>> {
