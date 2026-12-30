@@ -4,13 +4,13 @@ mod tests {
         collections::VecDeque,
         marker::PhantomData,
         num::NonZeroI32,
-        ops::Range,
+        ops::{Deref, Range},
         sync::{
-            Arc, Mutex, MutexGuard, OnceLock,
-            atomic::{AtomicBool, Ordering},
+            Arc, Condvar, Mutex, MutexGuard,
+            atomic::{AtomicBool, AtomicU64, Ordering},
             mpsc,
         },
-        thread::{self, JoinHandle},
+        thread::{self, ScopedJoinHandle, Thread},
         time::{Duration, Instant},
     };
 
@@ -39,11 +39,20 @@ mod tests {
     const FLOOR: usize = 5_000;
     const LOST: NonZeroI32 = NonZeroI32::MIN;
     const GONE: NonZeroI32 = NonZeroI32::MAX;
+    const LOADED_BYTES: u64 = 5 * 48_000 * 2;
+    const BEGINNING_NANOS: i64 = 1_000_000_000;
+    const STEP_NANOS: i64 = 1_000_000;
+    const OUTPUT_TURN_NANOS: i64 = 20_000_000;
+    const MESSENGER_TURN_NANOS: i64 = 10_000_000;
     const PATIENCE: Duration = Duration::from_secs(9);
+    const STUCK: Duration = Duration::from_secs(60);
+    const WAKE_AGAIN: Duration = Duration::from_millis(20);
+    const OPENS_IN: Duration = Duration::from_millis(60);
     const UNTOLD: Duration = Duration::from_millis(250);
     const STAND_SEEN_MS: f64 = 10.0;
+    const TOLD_IN_MS: f64 = 50.0;
     const CLOSE: f64 = 15.0 * FRAMES_PER_MS;
-    const BACK: f64 = 5.0 * FRAMES_PER_MS;
+    const BACK: f64 = 2.0 * FRAMES_PER_MS;
     const CLOCK_PERIOD_MS: f64 = 100.0;
     const STARTS_EARLY_MS: f64 = 35.0;
     const EARLY: f64 = 21.0 * FRAMES_PER_MS;
@@ -63,10 +72,8 @@ mod tests {
         held.lock().expect("no thread of the test panicked")
     }
 
-    fn now_nanos() -> i64 {
-        static START: OnceLock<Instant> = OnceLock::new();
-        let passed = START.get_or_init(Instant::now).elapsed();
-        i64::try_from(passed.as_nanos()).expect("a test is short")
+    fn nanos(time: Duration) -> i64 {
+        i64::try_from(time.as_nanos()).expect("a test is short")
     }
 
     #[expect(
@@ -81,11 +88,111 @@ mod tests {
         float(i64::try_from(count).expect("the frames of a test fit i64"))
     }
 
-    fn now_ms() -> f64 {
-        float(now_nanos()) / 1_000_000.0
+    fn milliseconds_of(nanos: i64) -> f64 {
+        float(nanos) / 1_000_000.0
+    }
+
+    struct Turns {
+        now: i64,
+        output_by: i64,
+        messenger_by: i64,
+        output: Option<Thread>,
+        output_kept: bool,
+        over: bool,
+    }
+
+    impl Turns {
+        fn expect_the_output(&mut self) {
+            if !self.output_kept {
+                self.output_by = self.output_by.min(self.now + STEP_NANOS);
+            }
+        }
+
+        fn wait(&self) -> bool {
+            self.now >= self.output_by.min(self.messenger_by)
+        }
+
+        fn wake_the_output(&self) {
+            if let Some(output) = &self.output
+                && !self.output_kept
+                && self.now >= self.output_by
+            {
+                output.unpark();
+            }
+        }
+    }
+
+    struct Time {
+        turns: Mutex<Turns>,
+        changed: Condvar,
+    }
+
+    impl Time {
+        const fn new() -> Self {
+            Self {
+                turns: Mutex::new(Turns {
+                    now: BEGINNING_NANOS,
+                    output_by: BEGINNING_NANOS,
+                    messenger_by: i64::MAX,
+                    output: None,
+                    output_kept: false,
+                    over: false,
+                }),
+                changed: Condvar::new(),
+            }
+        }
+
+        fn now(&self) -> i64 {
+            locked(&self.turns).now
+        }
+
+        fn change(&self, change: impl FnOnce(&mut Turns)) {
+            change(&mut locked(&self.turns));
+            self.changed.notify_all();
+        }
+
+        fn read_by_the_engine(&self) -> i64 {
+            let now = self.now();
+            match thread::current().name() {
+                Some("musetric-output") => {
+                    self.change(|turns| turns.output_by = now + OUTPUT_TURN_NANOS);
+                }
+                Some("musetric-messenger") => {
+                    self.change(|turns| turns.messenger_by = now + MESSENGER_TURN_NANOS);
+                }
+                _ => {}
+            }
+            now
+        }
+
+        fn keep_the_output(&self, kept: Duration) {
+            let until = self.now() + nanos(kept);
+            self.change(|turns| {
+                turns.output = Some(thread::current());
+                turns.output_kept = true;
+                turns.output_by = until;
+            });
+            let passes = |turns: &mut Turns| turns.now < until && !turns.over;
+            let waited = self.changed.wait_while(locked(&self.turns), passes);
+            waited.expect("no thread of the test panicked").output_kept = false;
+        }
+
+        fn wait_for_the_engine(&self) {
+            let began = Instant::now();
+            let mut turns = locked(&self.turns);
+            while turns.wait() && began.elapsed() < STUCK {
+                turns.wake_the_output();
+                let waited = self.changed.wait_timeout(turns, WAKE_AGAIN);
+                turns = waited.expect("no thread of the test panicked").0;
+            }
+            let stuck = turns.wait();
+            drop(turns);
+            assert!(!stuck, "a thread of the engine is stuck");
+        }
     }
 
     struct Heard {
+        audio: AudioThread,
         kind: Kind,
         delay: f64,
         ahead: f64,
@@ -128,21 +235,17 @@ mod tests {
             !self.held && self.lost.is_infinite() && frames(self.samples.len()) < due
         }
 
-        fn take_burst(&mut self, audio: &AudioThread) {
+        fn take_burst(&mut self, time: f64) {
             let mut samples = [1.0; 2 * BURST];
-            audio.render(&mut samples);
+            self.audio.render(&mut samples);
             let left = samples.chunks(2).map(|frame| frame[0]);
             self.samples.extend(left);
-            self.written.push(now_ms());
+            self.written.push(time);
         }
 
-        fn catch_up(&mut self, audio: &AudioThread) {
-            self.catch_up_to(now_ms(), audio);
-        }
-
-        fn catch_up_to(&mut self, time: f64, audio: &AudioThread) {
+        fn catch_up_to(&mut self, time: f64) {
             while self.wants(time) {
-                self.take_burst(audio);
+                self.take_burst(time);
             }
         }
 
@@ -152,6 +255,8 @@ mod tests {
     }
 
     struct Stage {
+        time: Time,
+        reports: Mutex<Vec<(i64, Failure)>>,
         script: Mutex<VecDeque<Kind>>,
         rest: Mutex<Kind>,
         delay: Mutex<f64>,
@@ -160,15 +265,15 @@ mod tests {
         uneven: Mutex<f64>,
         change: Mutex<OutputChange>,
         failure: Mutex<Option<Failure>>,
-        audio: Mutex<Option<AudioThread>>,
         streams: Mutex<Vec<Arc<Mutex<Heard>>>>,
-        turns: Mutex<Vec<f64>>,
         plays_meanwhile: AtomicBool,
     }
 
     impl Stage {
         const fn new() -> Self {
             Self {
+                time: Time::new(),
+                reports: Mutex::new(Vec::new()),
                 script: Mutex::new(VecDeque::new()),
                 rest: Mutex::new(Kind::Placed),
                 delay: Mutex::new(DELAY),
@@ -177,15 +282,76 @@ mod tests {
                 uneven: Mutex::new(0.0),
                 change: Mutex::new(OutputChange::Unknown),
                 failure: Mutex::new(None),
-                audio: Mutex::new(None),
                 streams: Mutex::new(Vec::new()),
-                turns: Mutex::new(Vec::new()),
                 plays_meanwhile: AtomicBool::new(false),
             }
         }
 
+        fn now_ms(&self) -> f64 {
+            milliseconds_of(self.time.now())
+        }
+
+        fn step(&self) {
+            self.time.wait_for_the_engine();
+            let next = self.time.now() + STEP_NANOS;
+            let streams = locked(&self.streams).clone();
+            for stream in streams {
+                locked(&stream).catch_up_to(milliseconds_of(next));
+            }
+            self.time.change(|turns| turns.now = next);
+            for (_, failure) in locked(&self.reports).extract_if(.., |(at, _)| *at <= next) {
+                self.report(&failure, LOST);
+            }
+        }
+
+        fn pass(&self, time: Duration) {
+            let until = self.time.now() + nanos(time);
+            while self.time.now() < until {
+                self.step();
+            }
+        }
+
+        fn wait_until(&self, what: &str, happened: impl Fn() -> bool) {
+            let until = self.time.now() + nanos(PATIENCE);
+            while !happened() {
+                assert!(self.time.now() < until, "not in time: {what}");
+                self.step();
+            }
+        }
+
+        fn pass_while<T>(&self, running: ScopedJoinHandle<'_, T>) -> T {
+            while !running.is_finished() {
+                self.step();
+            }
+            running.join().expect("no thread of the test panicked")
+        }
+
+        fn expect_the_messenger(&self) {
+            self.time
+                .change(|turns| turns.messenger_by = turns.now + MESSENGER_TURN_NANOS);
+        }
+
+        fn excuse_the_messenger(&self) {
+            self.time.change(|turns| turns.messenger_by = i64::MAX);
+        }
+
+        fn report(&self, failure: &Failure, code: NonZeroI32) {
+            self.time.change(Turns::expect_the_output);
+            failure.report(code);
+        }
+
+        fn report_after(&self, wait: Duration, failure: Failure) {
+            let at = self.time.now() + nanos(wait);
+            locked(&self.reports).push((at, failure));
+        }
+
         fn opened(&self) -> usize {
             locked(&self.streams).len()
+        }
+
+        fn failure(&self) -> Failure {
+            let held = locked(&self.failure).clone();
+            held.expect("an output is open")
         }
 
         fn lose(&self) -> f64 {
@@ -193,61 +359,48 @@ mod tests {
         }
 
         fn lose_with(&self, codes: &[NonZeroI32]) -> f64 {
-            let last = locked(&self.streams).last().map(Arc::clone);
-            let stream = last.expect("an output is open");
-            let at = now_ms();
-            locked(&stream).lost = at;
-            let held = locked(&self.failure);
-            let failure = held.as_ref().expect("an output is open");
+            let at = self.now_ms();
+            locked(&self.last_stream()).lost = at;
+            let failure = self.failure();
             for code in codes {
-                failure.report(*code);
+                self.report(&failure, *code);
             }
             at
         }
 
         fn move_output(&self) -> f64 {
-            let last = locked(&self.streams).last().map(Arc::clone);
-            let stream = last.expect("an output is open");
+            let stream = self.last_stream();
             locked(&stream).moved = true;
-            wait_until("the moved output closes", || {
+            self.wait_until("the moved output closes", || {
                 locked(&stream).lost.is_finite()
             });
             locked(&stream).lost
         }
 
-        fn last_stream(&self) -> (Arc<Mutex<Heard>>, AudioThread) {
+        fn last_stream(&self) -> Arc<Mutex<Heard>> {
             let last = locked(&self.streams).last().map(Arc::clone);
-            let stream = last.expect("an output is open");
-            let audio = locked(&self.audio).clone().expect("an output is open");
-            (stream, audio)
+            last.expect("an output is open")
         }
 
         fn stand_untold(&self) -> f64 {
-            let (stream, audio) = self.last_stream();
+            let nanos = self.time.now();
+            let at = milliseconds_of(nanos);
+            let stream = self.last_stream();
             let mut heard = locked(&stream);
-            let nanos = now_nanos();
-            heard.catch_up_to(float(nanos) / 1_000_000.0, &audio);
-            self.stand(heard, nanos)
+            heard.stood = Some(nanos);
+            heard.lost = at;
+            drop(heard);
+            self.pass(UNTOLD);
+            self.report(&self.failure(), LOST);
+            at
         }
 
         fn stand_untold_late(&self, late: Duration) -> f64 {
-            let (stream, audio) = self.last_stream();
+            let stream = self.last_stream();
             locked(&stream).held = true;
-            thread::sleep(late);
-            let mut heard = locked(&stream);
-            heard.take_burst(&audio);
-            self.stand(heard, now_nanos())
-        }
-
-        fn stand(&self, mut heard: MutexGuard<'_, Heard>, nanos: i64) -> f64 {
-            heard.stood = Some(nanos);
-            heard.lost = float(nanos) / 1_000_000.0;
-            let at = heard.lost;
-            drop(heard);
-            thread::sleep(UNTOLD);
-            let held = locked(&self.failure);
-            held.as_ref().expect("an output is open").report(LOST);
-            at
+            self.pass(late);
+            locked(&stream).take_burst(self.now_ms());
+            self.stand_untold()
         }
 
         fn find(&self, time: f64, read: fn(&Heard, f64) -> Option<f32>) -> f32 {
@@ -267,15 +420,7 @@ mod tests {
         }
 
         fn wait_sound(&self) {
-            wait_until("the song sounds", || self.at(now_ms()) != 0.0);
-        }
-    }
-
-    fn wait_until(what: &str, happened: impl Fn() -> bool) {
-        let started = Instant::now();
-        while !happened() {
-            assert!(started.elapsed() < PATIENCE, "not in time: {what}");
-            thread::sleep(Duration::from_millis(1));
+            self.wait_until("the song sounds", || self.at(self.now_ms()) != 0.0);
         }
     }
 
@@ -288,26 +433,9 @@ mod tests {
     }
 
     struct Fake<S: Scene> {
-        audio: AudioThread,
         heard: Arc<Mutex<Heard>>,
         granted: Granted,
-        stopped: Arc<AtomicBool>,
-        player: Option<JoinHandle<()>>,
         scene: PhantomData<S>,
-    }
-
-    fn play_to_the_end(audio: &AudioThread, heard: &Mutex<Heard>, stopped: &AtomicBool) {
-        while !stopped.load(Ordering::SeqCst) {
-            locked(heard).catch_up(audio);
-            thread::sleep(Duration::from_millis(1));
-        }
-    }
-
-    fn die_soon(failure: Failure) {
-        thread::spawn(move || {
-            thread::sleep(Duration::from_millis(60));
-            failure.report(LOST);
-        });
     }
 
     impl<S: Scene> Output for Fake<S> {
@@ -320,7 +448,7 @@ mod tests {
         const SETTLES: Duration = S::SETTLES;
 
         fn clock_nanos() -> i64 {
-            now_nanos()
+            S::stage().time.read_by_the_engine()
         }
 
         fn open(
@@ -330,14 +458,15 @@ mod tests {
             failure: Failure,
         ) -> Result<Self, String> {
             let stage = S::stage();
-            thread::sleep(Duration::from_millis(60));
+            stage.time.keep_the_output(OPENS_IN);
             let next = locked(&stage.script).pop_front();
             let kind = next.unwrap_or_else(|| *locked(&stage.rest));
             let heard = Arc::new(Mutex::new(Heard {
+                audio,
                 kind,
                 delay: *locked(&stage.delay),
                 ahead: AHEAD,
-                opened: now_ms(),
+                opened: stage.now_ms(),
                 lost: f64::INFINITY,
                 stood: None,
                 held: false,
@@ -360,15 +489,10 @@ mod tests {
                 return Err("no device".to_owned());
             }
             if kind == Kind::Brief {
-                die_soon(failure.clone());
+                stage.report_after(Duration::from_millis(60), failure.clone());
             }
             *locked(&stage.failure) = Some(failure);
-            *locked(&stage.audio) = Some(audio.clone());
-            let stopped = Arc::new(AtomicBool::new(false));
-            let (played, stop) = (Arc::clone(&heard), Arc::clone(&stopped));
-            let playing = audio.clone();
             Ok(Self {
-                audio,
                 heard,
                 granted: Granted {
                     path: "fake".to_owned(),
@@ -379,10 +503,6 @@ mod tests {
                     untold_frames: 0,
                     processed: false,
                 },
-                stopped,
-                player: Some(thread::spawn(move || {
-                    play_to_the_end(&playing, &played, &stop);
-                })),
                 scene: PhantomData,
             })
         }
@@ -419,14 +539,14 @@ mod tests {
             reason = "the frames of a test are few"
         )]
         fn position(&self) -> Option<Position> {
-            locked(&S::stage().turns).push(now_ms());
             let mut heard = locked(&self.heard);
-            heard.catch_up(&self.audio);
-            let now = heard.stood.unwrap_or_else(now_nanos);
+            let time = S::stage().time.now();
+            let time_ms = milliseconds_of(time);
+            let now = heard.stood.unwrap_or(time);
             let ahead = S::REST.map_or(0.0, |_| heard.delay / FRAMES_PER_MS * 1_000_000.0);
             let nanos = now + ahead as i64;
             let opened = heard.opened * 1_000_000.0;
-            let starts = now_ms() - heard.opened < STARTS_EARLY_MS;
+            let starts = time_ms - heard.opened < STARTS_EARLY_MS;
             let first = if starts {
                 *locked(&S::stage().starts_early)
             } else {
@@ -444,7 +564,7 @@ mod tests {
             let placed = matches!(heard.kind, Kind::Placed | Kind::Brief) && frame >= 0.0;
             let meanwhile = S::stage().plays_meanwhile.load(Ordering::SeqCst);
             if placed && meanwhile && heard.is_silent() {
-                (0..MEANWHILE).for_each(|_| heard.take_burst(&self.audio));
+                (0..MEANWHILE).for_each(|_| heard.take_burst(time_ms));
             }
             placed.then_some(Position {
                 frame: frame as i64,
@@ -469,16 +589,26 @@ mod tests {
 
     impl<S: Scene> Drop for Fake<S> {
         fn drop(&mut self) {
-            self.stopped.store(true, Ordering::SeqCst);
-            if let Some(player) = self.player.take() {
-                player.join().ok();
-            }
+            let now = S::stage().now_ms();
             let mut heard = locked(&self.heard);
-            heard.lost = heard.lost.min(now_ms());
+            heard.lost = heard.lost.min(now);
         }
     }
 
-    struct Saw;
+    #[derive(Default)]
+    struct Saw {
+        read: AtomicU64,
+    }
+
+    impl Saw {
+        fn wait_loaded(&self) {
+            let began = Instant::now();
+            while self.read.load(Ordering::SeqCst) < LOADED_BYTES {
+                assert!(began.elapsed() < STUCK, "the song is not loaded");
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
 
     impl Masters for Saw {
         fn read(&self, _: &Blob, from: u64, to: Option<u64>) -> Result<Vec<u8>, BoxedError> {
@@ -489,6 +619,7 @@ mod tests {
             let samples: Result<Vec<i16>, _> = (first..last)
                 .map(|frame| i16::try_from(floor + frame % turn))
                 .collect();
+            self.read.fetch_max(until, Ordering::SeqCst);
             Ok(samples?.into_iter().flat_map(i16::to_le_bytes).collect())
         }
     }
@@ -534,10 +665,15 @@ mod tests {
         matches!(event, [kind, _, playing, ..] if kind.total_cmp(&ack).is_eq() && *playing == 0.0)
     }
 
-    #[derive(Default)]
+    struct Report {
+        at: f64,
+        clocks_before: usize,
+    }
+
     struct Seen {
+        stage: &'static Stage,
         failures: Mutex<Vec<String>>,
-        reports: Mutex<Vec<f64>>,
+        reports: Mutex<Vec<Report>>,
         closures: Mutex<Vec<String>>,
         lines: Mutex<Vec<(f64, Line)>>,
         stops: Mutex<Vec<f64>>,
@@ -545,14 +681,30 @@ mod tests {
         held_clock: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
     }
 
+    impl Seen {
+        fn on(stage: &'static Stage) -> Self {
+            Self {
+                stage,
+                failures: Mutex::default(),
+                reports: Mutex::default(),
+                closures: Mutex::default(),
+                lines: Mutex::default(),
+                stops: Mutex::default(),
+                clocks: Mutex::default(),
+                held_clock: Mutex::default(),
+            }
+        }
+    }
+
     impl Page for Seen {
         fn events(&self, posted: &[f64]) {
             let mut left = posted;
             while let Some(length) = words::event_length(left) {
                 let (event, rest) = left.split_at(length);
-                let line = Line::read(event).map(|line| (now_ms(), line));
+                let at = self.stage.now_ms();
+                let line = Line::read(event).map(|line| (at, line));
                 locked(&self.lines).extend(line);
-                locked(&self.stops).extend(is_stop(event).then(now_ms));
+                locked(&self.stops).extend(is_stop(event).then_some(at));
                 left = rest;
             }
         }
@@ -564,14 +716,18 @@ mod tests {
         fn clock(&self, clock: &Clock) {
             let held = locked(&self.held_clock).take();
             if let Some((holding, released)) = held {
+                self.stage.excuse_the_messenger();
                 holding.send(()).expect("the test waits for a clock");
                 released.recv().expect("the test lets the clock go");
             }
-            locked(&self.clocks).push((now_ms(), *clock));
+            locked(&self.clocks).push((self.stage.now_ms(), *clock));
         }
 
         fn reopened(&self, _: &str) {
-            locked(&self.reports).push(now_ms());
+            locked(&self.reports).push(Report {
+                at: self.stage.now_ms(),
+                clocks_before: locked(&self.clocks).len(),
+            });
         }
 
         fn closed(&self, reason: &str) {
@@ -613,19 +769,19 @@ mod tests {
         fn hears_of_the_return_first(&self, stage: &Stage) {
             let streams = locked(&stage.streams);
             let opened = locked(streams.last().expect("an output is open")).opened;
-            let told = locked(&self.reports)[0];
+            let told = locked(&self.reports)[0].clocks_before;
             let clocks = locked(&self.clocks);
             let mut sides = clocks
                 .iter()
-                .map(|(at, clock)| (read_ms(clock) > opened, *at >= told));
+                .enumerate()
+                .map(|(index, (_, clock))| (read_ms(clock) > opened, index >= told));
             let parted = sides.all(|(next, later)| next == later);
             assert!(parted, "a clock on the wrong side of the return");
         }
 
         fn step_at_the_return(&self) -> f64 {
-            let told = locked(&self.reports)[0];
+            let next = locked(&self.reports)[0].clocks_before;
             let clocks = locked(&self.clocks);
-            let next = clocks.partition_point(|(at, _)| *at < told);
             let [old, new] = [next - 1, next].map(|index| clocks[index].1);
             new.frame - old.frame - (read_ms(&new) - read_ms(&old)) * FRAMES_PER_MS
         }
@@ -681,17 +837,47 @@ mod tests {
         }
 
         fn wait_reopened(&self) {
-            wait_until("the sound is back", || !locked(&self.reports).is_empty());
+            self.stage
+                .wait_until("the sound is back", || !locked(&self.reports).is_empty());
         }
     }
 
-    fn start<S: Scene>(delay: f64) -> (Native, Arc<Seen>) {
-        *locked(&S::stage().delay) = delay;
-        let seen = Arc::new(Seen::default());
+    struct Engine {
+        native: Native,
+        stage: &'static Stage,
+    }
+
+    impl Deref for Engine {
+        type Target = Native;
+
+        fn deref(&self) -> &Native {
+            &self.native
+        }
+    }
+
+    impl Drop for Engine {
+        fn drop(&mut self) {
+            self.stage.time.change(|turns| turns.over = true);
+        }
+    }
+
+    fn start<S: Scene>(delay: f64) -> (Engine, Arc<Seen>) {
+        let stage = S::stage();
+        *locked(&stage.delay) = delay;
+        let seen = Arc::new(Seen::on(stage));
         let page = Arc::clone(&seen) as Arc<dyn Page>;
-        let before = S::stage().opened();
-        let native =
-            Native::start::<Fake<S>>(Arc::new(Saw), page, None, None).expect("an attempt plays");
+        let before = stage.opened();
+        let saw = Arc::new(Saw::default());
+        let masters = Arc::clone(&saw) as Arc<dyn Masters>;
+        let started = thread::scope(|scope| {
+            let starting = scope.spawn(|| Native::start::<Fake<S>>(masters, page, None, None));
+            stage.pass_while(starting)
+        });
+        let native = Engine {
+            native: started.expect("an attempt plays"),
+            stage,
+        };
+        stage.expect_the_messenger();
         let empty = || StemLayout {
             frame_count: 0,
             page_starts: Vec::new(),
@@ -728,8 +914,9 @@ mod tests {
                 resident_pages: 200,
             })
             .expect("the song is mounted");
-        thread::sleep(Duration::from_millis(100));
-        let opened = S::stage().opened() - before;
+        saw.wait_loaded();
+        stage.pass(Duration::from_millis(100));
+        let opened = stage.opened() - before;
         let rests = S::REST == Some(Duration::ZERO);
         let latency = if rests { 0.0 } else { delay + AHEAD };
         assert_eq!(opened == 0, rests, "a rest opens nothing");
@@ -737,8 +924,8 @@ mod tests {
         native
             .command(&[play, 1.0, 1.0, latency, 0.0, 0.0])
             .expect("the play is sent");
-        S::stage().wait_sound();
-        thread::sleep(Duration::from_millis(300));
+        stage.wait_sound();
+        stage.pass(Duration::from_millis(300));
         (native, seen)
     }
 
@@ -801,61 +988,12 @@ mod tests {
 
     impl Cursors {
         fn read(seen: &Seen, from: f64, until: f64) -> Self {
-            Self::read_late(seen, from, until, &MESSAGES_LATE)
-        }
-
-        fn read_after_stand(seen: &Seen, stage: &Stage, stood: f64, until: f64) -> Self {
-            let mut lates = MESSAGES_LATE.to_vec();
-            if let Some(told) = seen.stand_told(stood) {
-                let turns = locked(&stage.turns);
-                let seeing = stood + STAND_SEEN_MS..told;
-                let late = turns.iter().filter(|at| seeing.contains(*at)).count();
-                assert!(
-                    late <= 2,
-                    "the stand told {late} turns after the engine could see it"
-                );
-                lates.push(told - stood);
-            }
-            Self::read_late(seen, stood - 100.0, until, &lates)
-        }
-
-        fn read_after_silence(
-            seen: &Seen,
-            stage: &Stage,
-            silence: Range<f64>,
-            read: Range<f64>,
-        ) -> Self {
-            let mut lates = MESSAGES_LATE.to_vec();
-            let goes_on = |clock: &Clock| clock.stand.is_none_or(|stand| stand > clock.frame);
-            if let Some(told) = seen.told_since(silence.start + 1.0, goes_on) {
-                let turns = locked(&stage.turns);
-                let seeing = silence.end..told;
-                let late = turns.iter().filter(|at| seeing.contains(*at)).count();
-                assert!(
-                    late <= 2,
-                    "the sound back told {late} turns after the engine could see it"
-                );
-                lates.push(told - silence.end);
-            }
-            Self::read_late(seen, read.start, read.end, &lates)
-        }
-
-        fn since(mut self, from: f64) -> Self {
-            let skipped = self.times.partition_point(|time| *time < from);
-            self.times.drain(..skipped);
-            for cursors in &mut self.late {
-                cursors.drain(..skipped);
-            }
-            self
-        }
-
-        fn read_late(seen: &Seen, from: f64, until: f64, lates: &[f64]) -> Self {
             let times: Vec<f64> = milliseconds(from, until).collect();
-            let read = |late: &f64| {
-                let cursor = |time: &f64| seen.cursor(*time, *late).unwrap_or(f64::NAN);
+            let read = |late: f64| {
+                let cursor = |time: &f64| seen.cursor(*time, late).unwrap_or(f64::NAN);
                 times.iter().map(cursor).collect()
             };
-            let late = lates.iter().map(read).collect();
+            let late = MESSAGES_LATE.map(read).into();
             Self { times, late }
         }
 
@@ -917,8 +1055,8 @@ mod tests {
         *locked(&stage.delay) = next_delay;
         let lost = end_output(stage);
         seen.wait_reopened();
-        thread::sleep(Duration::from_millis(500));
-        let until = now_ms() - 100.0;
+        stage.pass(Duration::from_millis(500));
+        let until = stage.now_ms() - 100.0;
         drop(native);
         seen.hears_of_the_return_first(stage);
 
@@ -931,15 +1069,15 @@ mod tests {
             lost,
             back,
         };
-        let cursors = Cursors::read_after_stand(&seen, stage, lost, until);
-        let judged = cursors.judge(lost, |time, cursor| found.beside(time, cursor));
+        let judged = Cursors::read(&seen, lost - 100.0, until)
+            .judge(lost, |time, cursor| found.beside(time, cursor));
         assert_eq!(
             judged,
             Ok(()),
             "the loss at 0, the sound at {}, a stand {}\n{}",
             back - lost,
             seen.describe_stand(lost),
-            seen.describe_start(stage, locked(&seen.reports)[0]..until, back)
+            seen.describe_start(stage, locked(&seen.reports)[0].at..until, back)
         );
         back - lost
     }
@@ -1000,13 +1138,15 @@ mod tests {
         let (holding, held) = mpsc::channel();
         let (letting, released) = mpsc::channel();
         *locked(&seen.held_clock) = Some((holding, released));
-        let clock = held.recv_timeout(PATIENCE);
-        clock.expect("a clock of the old output is held");
+        stage.wait_until("a clock of the old output is held", || {
+            held.try_recv().is_ok()
+        });
         stage.lose();
         stage.wait_sound();
+        stage.expect_the_messenger();
         letting.send(()).expect("the page still holds the clock");
         seen.wait_reopened();
-        thread::sleep(Duration::from_millis(300));
+        stage.pass(Duration::from_millis(300));
         drop(native);
         seen.hears_of_the_return_first(stage);
     }
@@ -1021,7 +1161,7 @@ mod tests {
         let count = || locked(&seen.clocks).len();
         let comes_before_its_turn = |early: f64| {
             let regular = count();
-            wait_until("the next clock is told", || count() > regular);
+            stage.wait_until("the next clock is told", || count() > regular);
             *locked(&stage.early) = early;
             let gap = || {
                 locked(&seen.clocks)[regular..]
@@ -1029,7 +1169,7 @@ mod tests {
                     .find(|pair| (line(&pair[1].1) - line(&pair[0].1)).abs() > FRAMES_PER_MS)
                     .map(|pair| pair[1].0 - pair[0].0)
             };
-            wait_until("the page has the moved clock", || gap().is_some());
+            stage.wait_until("the page has the moved clock", || gap().is_some());
             gap().is_some_and(|passed| passed < CLOCK_PERIOD_MS)
         };
         let mut told_at_once = [false; 2];
@@ -1057,7 +1197,7 @@ mod tests {
         stage.plays_meanwhile.store(true, Ordering::SeqCst);
         stage.lose();
         seen.wait_reopened();
-        thread::sleep(Duration::from_millis(300));
+        stage.pass(Duration::from_millis(300));
         drop(native);
         seen.hears_of_the_return_first(stage);
         let step = seen.step_at_the_return();
@@ -1066,23 +1206,23 @@ mod tests {
 
     fn rest_and_play<S: Scene>(delay: f64, starts_early: f64) {
         let stage = S::stage();
-        let from = now_ms();
+        let from = stage.now_ms();
         let (native, seen) = start::<S>(delay);
         let remote = native.remote();
-        let paused = now_ms();
+        let paused = stage.now_ms();
         remote.pause().expect("the pause is sent");
         let first = Arc::clone(&locked(&stage.streams)[0]);
-        wait_until("the output is closed", || locked(&first).lost.is_finite());
+        stage.wait_until("the output is closed", || locked(&first).lost.is_finite());
         *locked(&stage.starts_early) = starts_early;
-        thread::sleep(Duration::from_millis(300));
+        stage.pass(Duration::from_millis(300));
         assert_eq!(stage.opened(), 1);
-        let pressed = now_ms();
+        let pressed = stage.now_ms();
         remote.play().expect("the play is sent");
-        wait_until("the output opens", || stage.opened() == 2);
+        stage.wait_until("the output opens", || stage.opened() == 2);
         stage.wait_sound();
-        let back = now_ms();
-        thread::sleep(Duration::from_millis(400));
-        let until = now_ms() - 50.0;
+        let back = stage.now_ms();
+        stage.pass(Duration::from_millis(400));
+        let until = stage.now_ms() - 50.0;
         drop(native);
 
         let held = locked(&first);
@@ -1153,8 +1293,8 @@ mod tests {
         *locked(&stage.delay) = DELAY;
         stage.lose();
         seen.wait_reopened();
-        thread::sleep(Duration::from_millis(300));
-        let until = now_ms() - 100.0;
+        stage.pass(Duration::from_millis(300));
+        let until = stage.now_ms() - 100.0;
         drop(native);
         let from = until - 150.0;
         let sounds = milliseconds(from, until).any(|time| stage.at(time) != 0.0);
@@ -1172,11 +1312,11 @@ mod tests {
         let (native, seen) = start::<Stopped>(DELAY);
         let remote = native.remote();
         stage.lose();
-        thread::sleep(Duration::from_millis(20));
+        stage.pass(Duration::from_millis(20));
         let opened = stage.opened();
         remote.pause().expect("the pause is sent");
         seen.wait_reopened();
-        thread::sleep(Duration::from_millis(100));
+        stage.pass(Duration::from_millis(100));
         drop(native);
         let lost = Arc::clone(&locked(&stage.streams)[opened - 1]);
         assert!(
@@ -1213,7 +1353,7 @@ mod tests {
         let opened = stage.opened();
         stage.lose();
         seen.wait_reopened();
-        thread::sleep(Duration::from_millis(300));
+        stage.pass(Duration::from_millis(300));
         let streams = locked(&stage.streams).clone();
         for stream in &streams[opened..] {
             assert!(locked(stream).is_silent());
@@ -1233,7 +1373,7 @@ mod tests {
 
         native.remote().play().expect("the play is sent");
         stage.wait_sound();
-        thread::sleep(Duration::from_millis(100));
+        stage.pass(Duration::from_millis(100));
         drop(native);
         let next = locked(streams.last().expect("an output is open"));
         let sounds = |sample: &f32| *sample != 0.0;
@@ -1256,11 +1396,11 @@ mod tests {
         *locked(&stage.change) = OutputChange::Gone;
         let (native, seen) = start::<Deeper>(9.0 * DELAY);
         let opened = stage.opened();
-        locked(&stage.last_stream().0).ahead += 20.0 * FRAMES_PER_MS;
-        thread::sleep(Duration::from_millis(200));
+        locked(&stage.last_stream()).ahead += 20.0 * FRAMES_PER_MS;
+        stage.pass(Duration::from_millis(200));
         stage.lose();
         seen.wait_reopened();
-        thread::sleep(Duration::from_millis(300));
+        stage.pass(Duration::from_millis(300));
         drop(native);
         let heard = last_heard(&locked(&locked(&stage.streams)[opened - 1]));
         let line = locked(&seen.lines).last().map(|(_, line)| *line);
@@ -1278,20 +1418,23 @@ mod tests {
         let opened = stage.opened();
         let lost = stand(stage);
         seen.wait_reopened();
-        thread::sleep(Duration::from_millis(300));
-        let until = now_ms() - 100.0;
+        stage.pass(Duration::from_millis(300));
+        let until = stage.now_ms() - 100.0;
         drop(native);
         let heard = last_heard(&locked(&locked(&stage.streams)[opened - 1]));
         let beside = |time: f64, cursor: f64| {
             let sample = if time <= lost { stage.at(time) } else { heard };
             is_heard(sample, cursor)
         };
-        let judged = Cursors::read_after_stand(&seen, stage, lost, until)
-            .since(lost - judged_before)
-            .judge(lost, beside);
-        let told = seen.describe_stand(lost);
-        assert_eq!(judged, Ok(()), "the sound stood at 0, its stand {told}");
-        assert!(seen.stand_told(lost).is_some(), "no clock stands");
+        let judged = Cursors::read(&seen, lost - judged_before, until).judge(lost, beside);
+        let described = seen.describe_stand(lost);
+        assert_eq!(
+            judged,
+            Ok(()),
+            "the sound stood at 0, its stand {described}"
+        );
+        let told = seen.stand_told(lost).expect("no clock stands") - lost;
+        assert!(told <= STAND_SEEN_MS + TOLD_IN_MS, "the stand {described}");
     }
 
     scene!(Silenced);
@@ -1342,11 +1485,11 @@ mod tests {
     fn keeps_the_cursor_with_the_sound_through_the_silence_of_a_held_lock() {
         let stage = HeldWhilePlaying::stage();
         let (native, seen) = start::<HeldWhilePlaying>(9.0 * DELAY);
-        thread::sleep(Duration::from_millis(300));
-        let held = now_ms();
-        stage.last_stream().1.hold(HELD);
-        thread::sleep(Duration::from_millis(500));
-        let until = now_ms() - 100.0;
+        stage.pass(Duration::from_millis(300));
+        let held = stage.now_ms();
+        stage.hold_the_lock();
+        stage.pass(Duration::from_millis(500));
+        let until = stage.now_ms() - 100.0;
         drop(native);
         let heard = milliseconds(held + 100.0, held + 400.0);
         let silent = heard.filter(|time| stage.meant(*time) == 0.0).count();
@@ -1357,14 +1500,24 @@ mod tests {
         let silence = silent_from
             .zip(resumed)
             .expect("the sound comes back after the held lock");
-        let judged =
-            Cursors::read_after_silence(&seen, stage, silence.0..silence.1, held - 100.0..until)
-                .judge(held, |time, cursor| is_heard(stage.at(time), cursor));
+        let judged = Cursors::read(&seen, held - 100.0, until)
+            .judge(held, |time, cursor| is_heard(stage.at(time), cursor));
         assert_eq!(judged, Ok(()), "the lock held from 0");
+        let goes_on = |clock: &Clock| clock.stand.is_none_or(|stand| stand > clock.frame);
+        let told = seen.told_since(silence.0 + 1.0, goes_on);
+        let back = told.expect("the sound is told to go on") - silence.1;
+        assert!(back <= TOLD_IN_MS, "the sound back told in {back:.0} ms");
+    }
+
+    impl Stage {
+        fn hold_the_lock(&self) {
+            let audio = locked(&self.last_stream()).audio.clone();
+            audio.while_held(|| self.pass(HELD));
+        }
     }
 
     fn stand_after_a_held_lock(stage: &Stage) -> f64 {
-        stage.last_stream().1.hold(HELD);
+        stage.hold_the_lock();
         stage.stand_untold()
     }
 
@@ -1383,13 +1536,12 @@ mod tests {
         *locked(&stage.change) = OutputChange::Gone;
         let (native, seen) = start::<Pulled>(DELAY);
         let opened = stage.opened();
-        let lost = now_ms();
-        stage.lose();
+        let lost = stage.lose();
         seen.wait_reopened();
         drop(native);
         let next = locked(&locked(&stage.streams)[opened]).opened;
         let stops = locked(&seen.stops);
-        let after = stops.iter().copied().find(|at| *at > lost);
+        let after = stops.iter().copied().find(|at| *at >= lost);
         let told = after.expect("the page hears of the stop");
         assert!(
             told < next,
@@ -1411,25 +1563,25 @@ mod tests {
         }
     }
 
-    fn rest_then_play<S: Scene>(next: Kind) -> (Native, Arc<Seen>, usize) {
+    fn rest_then_play<S: Scene>(next: Kind) -> (Engine, Arc<Seen>, usize) {
         let stage = S::stage();
         let (native, seen) = start::<S>(DELAY);
         native.remote().pause().expect("the pause is sent");
         let last = locked(&stage.streams).last().map(Arc::clone);
         let stream = last.expect("an output is open");
-        wait_until("the output is closed", || locked(&stream).lost.is_finite());
+        stage.wait_until("the output is closed", || locked(&stream).lost.is_finite());
         let opened = stage.opened();
         locked(&stage.script).push_back(next);
         native.remote().play().expect("the play is sent");
-        wait_until("the output opens", || stage.opened() > opened);
+        stage.wait_until("the output opens", || stage.opened() > opened);
         (native, seen, opened)
     }
 
     fn play_into_a_vanishing_output<S: Scene>(next: Kind) -> usize {
         let stage = S::stage();
         let (native, seen, opened) = rest_then_play::<S>(next);
-        let vanished = now_ms();
-        thread::sleep(Duration::from_millis(600));
+        let vanished = stage.now_ms();
+        stage.pass(Duration::from_millis(600));
         stage.assert_silent_from(opened);
         assert!(seen.stopped_since(vanished - 100.0), "the page hears it");
         let tried = stage.opened() - opened;
@@ -1485,7 +1637,7 @@ mod tests {
         locked(&stage.script).push_back(Kind::Vanishes);
         stage.lose();
         seen.wait_reopened();
-        thread::sleep(Duration::from_millis(300));
+        stage.pass(Duration::from_millis(300));
         stage.assert_silent_from(opened);
         native.remote().play().expect("the play is sent");
         stage.wait_sound();
@@ -1501,7 +1653,7 @@ mod tests {
         let opened = stage.opened();
         stage.lose_with(&[GONE, LOST]);
         seen.wait_reopened();
-        thread::sleep(Duration::from_millis(300));
+        stage.pass(Duration::from_millis(300));
         drop(native);
         stage.assert_silent_from(opened);
     }
@@ -1519,10 +1671,9 @@ mod tests {
         let (native, seen) = start::<S>(DELAY);
         let opened = stage.opened();
         *locked(&stage.rest) = kind;
-        let lost = now_ms();
-        stage.lose();
-        wait_until("the page is told", || !locked(&seen.closures).is_empty());
-        let took = now_ms() - lost;
+        let lost = stage.lose();
+        stage.wait_until("the page is told", || !locked(&seen.closures).is_empty());
+        let took = stage.now_ms() - lost;
         assert!(stage.opened() - opened < 60, "a pause between the attempts");
         let reason = format!("lost with {LOST}");
         let told = locked(&seen.closures).concat();
@@ -1534,7 +1685,7 @@ mod tests {
         let remote = native.remote();
         remote.play().expect("the play is sent");
         stage.wait_sound();
-        thread::sleep(Duration::from_millis(100));
+        stage.pass(Duration::from_millis(100));
         drop(native);
         let streams = locked(&stage.streams);
         let [old, new] = [opened, streams.len()].map(|count| locked(&streams[count - 1]));

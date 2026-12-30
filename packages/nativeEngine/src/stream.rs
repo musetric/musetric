@@ -3,7 +3,7 @@ use std::{
     num::NonZeroI32,
     sync::{Arc, Mutex, atomic::Ordering, mpsc::Sender},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use musetric_dsp::player::Load;
@@ -12,7 +12,7 @@ use crate::{
     messenger::{Clock, Page, Shared},
     output::{
         AudioThread, Entry, Failure, Granted, Output, OutputChange, Position, SAMPLE_RATE, Started,
-        frames_to_f64, nanos_to_frames,
+        frames_to_f64, frames_to_nanos, nanos_to_frames, time_between,
     },
     pages::Data,
     steady::Steady,
@@ -52,20 +52,22 @@ impl Heard {
 #[derive(Clone, Copy)]
 struct Settling {
     before: Option<f64>,
-    until: Instant,
+    since: i64,
+    lasts: Duration,
 }
 
 impl Settling {
-    fn expected(&self, delay: f64) -> Option<f64> {
-        self.before
-            .filter(|before| delay < before - EARLY_FRAMES && Instant::now() < self.until)
+    fn expected(&self, delay: f64, now: i64) -> Option<f64> {
+        self.before.filter(|before| {
+            delay < before - EARLY_FRAMES && time_between(self.since, now) < self.lasts
+        })
     }
 
-    fn waits(&self, delay: f64, climbs: bool) -> bool {
+    fn waits(&self, delay: f64, climbs: bool, now: i64) -> bool {
         let known = self
             .before
             .is_some_and(|before| delay >= before - EARLY_FRAMES);
-        self.expected(delay).is_some() || (climbs && !known)
+        self.expected(delay, now).is_some() || (climbs && !known)
     }
 }
 
@@ -78,19 +80,19 @@ struct Closed {
 struct Loss {
     reason: String,
     then: Option<String>,
-    at: Instant,
-    told: Option<Instant>,
+    at: i64,
+    told: Option<i64>,
     brief_streams: u32,
     tried: bool,
     stopped: bool,
 }
 
 impl Loss {
-    fn now(reason: impl Into<String>) -> Self {
+    fn at(now: i64, reason: impl Into<String>) -> Self {
         Self {
             reason: reason.into(),
             then: None,
-            at: Instant::now(),
+            at: now,
             told: None,
             brief_streams: 0,
             tried: false,
@@ -105,14 +107,14 @@ impl Loss {
         }
     }
 
-    fn again(self, reason: String) -> Self {
-        let sounded = self.told.map_or(Duration::ZERO, |told| told.elapsed());
-        if sounded >= REOPEN_WAIT {
-            return Self::now(reason);
+    fn again(self, now: i64, reason: String) -> Self {
+        let told = self.told.unwrap_or(now);
+        if time_between(told, now) >= REOPEN_WAIT {
+            return Self::at(now, reason);
         }
         Self {
             then: Some(reason),
-            at: self.at + sounded,
+            at: self.at + now - told,
             told: None,
             brief_streams: self.brief_streams + 1,
             tried: self.brief_streams > 0,
@@ -128,8 +130,8 @@ impl Loss {
         }
     }
 
-    fn lasted(&self) -> bool {
-        self.tried && self.at.elapsed() >= REOPEN_WAIT
+    fn lasted(&self, now: i64) -> bool {
+        self.tried && time_between(self.at, now) >= REOPEN_WAIT
     }
 
     fn describe(&self) -> String {
@@ -143,22 +145,22 @@ impl Loss {
 
 struct Progress {
     frame: Option<i64>,
-    checked: Instant,
+    checked: i64,
     still: Duration,
 }
 
 impl Progress {
-    fn new() -> Self {
+    const fn new(now: i64) -> Self {
         Self {
             frame: None,
-            checked: Instant::now(),
+            checked: now,
             still: Duration::ZERO,
         }
     }
 
-    fn follow(&mut self, frame: Option<i64>) {
-        let passed = self.checked.elapsed().min(LONGEST_CHECK);
-        self.checked = Instant::now();
+    fn follow(&mut self, frame: Option<i64>, now: i64) {
+        let passed = time_between(self.checked, now).min(LONGEST_CHECK);
+        self.checked = now;
         if frame.is_some() && frame != self.frame {
             self.frame = frame;
             self.still = Duration::ZERO;
@@ -179,7 +181,7 @@ impl Progress {
 #[derive(Clone, Copy)]
 enum Silence {
     Written(i64),
-    Heard(Instant),
+    Heard(i64),
 }
 
 impl Silence {
@@ -188,15 +190,13 @@ impl Silence {
         match before {
             _ if plays => None,
             None => Some(Self::Written(position.written)),
-            Some(Self::Written(last)) if sounds >= frames_to_f64(last) => {
-                Some(Self::Heard(Instant::now()))
-            }
+            Some(Self::Written(last)) if sounds >= frames_to_f64(last) => Some(Self::Heard(now)),
             held => held,
         }
     }
 
-    fn lasted(self, time: Duration) -> bool {
-        matches!(self, Self::Heard(since) if since.elapsed() >= time)
+    fn lasted(self, time: Duration, now: i64) -> bool {
+        matches!(self, Self::Heard(since) if time_between(since, now) >= time)
     }
 }
 
@@ -241,7 +241,7 @@ struct Stream<O> {
     opening: u64,
     audio: AudioThread,
     failure: Failure,
-    sounds: Instant,
+    sounds: i64,
     progress: Progress,
     base: f64,
     heard: Option<Heard>,
@@ -273,7 +273,7 @@ impl<O: Output> Stream<O> {
     }
 
     fn heard_when_lost(&self) -> Option<f64> {
-        let lost = self.failure.first_nanos(O::clock_nanos())?;
+        let lost = self.failure.first_nanos()?;
         let heard = self.heard.filter(|_| self.clocked)?;
         Some(heard.at(lost))
     }
@@ -296,7 +296,7 @@ impl<O: Output> Stream<O> {
     fn rested(&self) -> bool {
         self.silence
             .zip(O::REST)
-            .is_some_and(|(silence, time)| silence.lasted(time))
+            .is_some_and(|(silence, time)| silence.lasted(time, O::clock_nanos()))
     }
 
     fn follow_stand(&mut self, found: Asked, plays: bool, now: i64) -> Option<f64> {
@@ -330,7 +330,7 @@ fn find_entry<O: Output>(
     let delay = position.map(|found| {
         let sounds = frames_to_f64(found.frame) + nanos_to_frames(now - found.nanos);
         let told = (silent - sounds).max(0.0);
-        settling.expected(told).unwrap_or(told)
+        settling.expected(told, now).unwrap_or(told)
     });
     let known = delay.unwrap_or(0.0);
     Entry {
@@ -360,13 +360,14 @@ impl<O: Output> Opened<O> {
                 find_entry(&output, &audio, &last, &settling)
             })
         });
+        let now = O::clock_nanos();
         Stream {
             output,
             opening,
             audio,
             failure,
-            progress: Progress::new(),
-            sounds: Instant::now() + Duration::from_secs_f64(delay / f64::from(SAMPLE_RATE)),
+            progress: Progress::new(now),
+            sounds: now + frames_to_nanos(delay),
             base,
             heard,
             settling: Some(settling),
@@ -439,7 +440,7 @@ impl OutputThread {
                 ..stream
             })
         } else {
-            let first = self.open::<O>(None, &mut Loss::now(CLOSED));
+            let first = self.open::<O>(None, &mut Loss::at(O::clock_nanos(), CLOSED));
             if let Ok(stream) = &first {
                 self.keep_started(stream);
             }
@@ -510,7 +511,8 @@ impl OutputThread {
             });
         Settling {
             before: heard.filter(|_| same).map(|last| last.delay),
-            until: Instant::now() + O::SETTLES,
+            since: O::clock_nanos(),
+            lasts: O::SETTLES,
         }
     }
 
@@ -536,7 +538,7 @@ impl OutputThread {
         last: bool,
     ) -> Result<Opened<O>, Failed> {
         let audio = self.audio.next_turn();
-        let failure = Failure::of_this_thread();
+        let failure = Failure::timed(O::clock_nanos);
         let opening = self.shared.openings.fetch_add(1, Ordering::AcqRel) + 1;
         let device_id = self
             .device_id
@@ -591,8 +593,8 @@ impl OutputThread {
         failure: &Failure,
         heard: Option<Heard>,
     ) -> Result<(), Waited> {
-        let started = Instant::now();
-        while !self.quits() && started.elapsed() < POSITION_WAIT {
+        let started = O::clock_nanos();
+        while !self.quits() && time_between(started, O::clock_nanos()) < POSITION_WAIT {
             if let Some(told) = weigh(failure, |code| output.change(code)) {
                 return Err(Waited::Lost(told));
             }
@@ -628,8 +630,8 @@ impl OutputThread {
         let failed = reason.is_some();
         let stood = stream.stood.or_else(|| stream.heard_when_lost());
         let loss = reason.filter(|_| !silent).map(|found| match stream.lost {
-            Some(before) => before.again(found),
-            None => Loss::now(found),
+            Some(before) => before.again(O::clock_nanos(), found),
+            None => Loss::at(O::clock_nanos(), found),
         });
         self.leave(&stream.audio, stood);
         let change = told.map_or(OutputChange::Unknown, |found| found.change);
@@ -713,7 +715,7 @@ impl OutputThread {
         }
         drop(stream.output);
         let before = self.device_id.replace(choice.device_id);
-        let mut loss = Loss::now(CHOSEN).stopping(stopped);
+        let mut loss = Loss::at(O::clock_nanos(), CHOSEN).stopping(stopped);
         let opened = self.open::<O>(closed.heard, &mut loss);
         if opened.is_err() {
             self.device_id.replace(before);
@@ -746,20 +748,20 @@ impl OutputThread {
 
     fn open_for_play<O: Output>(&self, closed: Closed) -> Option<Stream<O>> {
         self.wait_for_play::<O>(closed.heard);
-        self.open_again(closed, Loss::now(CLOSED))
+        self.open_again(closed, Loss::at(O::clock_nanos(), CLOSED))
     }
 
     fn open_again<O: Output>(&self, closed: Closed, mut loss: Loss) -> Option<Stream<O>> {
         while !self.quits() {
             self.keep_choice();
-            let lasted = loss.lasted();
+            let lasted = loss.lasted(O::clock_nanos());
             if lasted && self.audio.plays() {
                 self.audio.pause(None);
                 self.page.closed(&loss.describe());
             }
             if lasted || self.rests::<O>() {
                 self.wait_for_play::<O>(closed.heard);
-                loss = Loss::now(CLOSED);
+                loss = Loss::at(O::clock_nanos(), CLOSED);
             } else if loss.then.is_some() {
                 self.pass_pause::<O>(closed.heard);
             }
@@ -822,10 +824,10 @@ impl OutputThread {
         let report = format!(
             "{}, {back} in {} ms{in_all} through {}",
             lost.reason,
-            stream.sounds.duration_since(lost.at).as_millis(),
+            time_between(lost.at, stream.sounds).as_millis(),
             stream.started().describe()
         );
-        lost.told = Some(Instant::now());
+        lost.told = Some(O::clock_nanos());
         stream.lost = Some(lost);
         Some(report)
     }
@@ -834,7 +836,9 @@ impl OutputThread {
         let plays = self.audio.load() != Load::Idle;
         let now = O::clock_nanos();
         let found = stream.output.position();
-        stream.progress.follow(found.map(|position| position.frame));
+        stream
+            .progress
+            .follow(found.map(|position| position.frame), now);
         let Some(position) = found else {
             return;
         };
@@ -861,7 +865,7 @@ impl OutputThread {
         let delay = ahead - nanos_to_frames(position.written_nanos - nanos);
         if let Some(settling) = stream.settling {
             let climbs = stream.steady.climbs(position.written_nanos, burst);
-            if settling.waits(delay, climbs) {
+            if settling.waits(delay, climbs, now) {
                 return;
             }
             stream.settling = None;
@@ -903,7 +907,7 @@ mod tests {
         cell::{Cell, RefCell},
         num::NonZeroI32,
         sync::{Arc, Mutex, mpsc},
-        time::Instant,
+        time::Duration,
     };
 
     use musetric_dsp::player::{Command, PlayerCommandKind};
@@ -1001,7 +1005,8 @@ mod tests {
             None,
             Settling {
                 before: None,
-                until: Instant::now(),
+                since: 0,
+                lasts: Duration::ZERO,
             },
             Vec::new(),
         );

@@ -5,7 +5,7 @@ use std::{
         mpsc::Sender,
     },
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use musetric_dsp::{
@@ -16,7 +16,7 @@ use musetric_dsp::{
 use crate::{
     Events, Refusal,
     calibration::{Listener, Notice},
-    output::{Started, nanos_to_frames},
+    output::{Started, nanos_to_frames, time_between},
     pages::{Data, Order},
     remote::{Follower, Heard},
     stream::Choice,
@@ -163,17 +163,18 @@ impl Messenger {
     pub fn run(mut self) {
         let mut read = Vec::with_capacity(WORDS_RESERVE);
         let mut posted = Vec::with_capacity(WORDS_RESERVE);
-        let mut clocked = Instant::now();
+        let mut clocked = (self.clock_nanos)();
         let mut last_clock = None;
         let mut lost_refusals = 0;
         while !self.shared.quit.load(Ordering::Acquire) {
             thread::sleep(PERIOD);
             read.clear();
             let failed = self.events.read(&mut read);
-            let due = clocked.elapsed() >= CLOCK_PERIOD;
+            let now = (self.clock_nanos)();
+            let due = time_between(clocked, now) >= CLOCK_PERIOD;
             self.post_clock(due, &mut last_clock);
             if due || !read.is_empty() {
-                self.tell_card(&read);
+                self.tell_card(&read, now);
             }
             posted.clear();
             if !self.split(&read, &mut posted) {
@@ -191,20 +192,17 @@ impl Messenger {
             self.listener.step();
             self.listener.step_tap(self.shared.clock().as_ref());
             if due {
-                clocked = Instant::now();
+                clocked = now;
                 self.post_refusals(&mut lost_refusals);
             }
         }
     }
 
-    fn tell_card(&mut self, events: &[f64]) {
+    fn tell_card(&mut self, events: &[f64], now: i64) {
         let heard = Heard {
             events,
             song: self.song(),
-            output_frame: self
-                .shared
-                .clock()
-                .map(|clock| clock.heard_at((self.clock_nanos)())),
+            output_frame: self.shared.clock().map(|clock| clock.heard_at(now)),
         };
         if let Some(follower) = &mut self.follower {
             follower.follow(&heard);
