@@ -49,6 +49,13 @@ describe('the one notice of a changed device', () => {
     expect(show(run, sung).text).toBe(text);
   });
 
+  it('has its button in the line too', () => {
+    const shorts = (['song', 'take', 'try'] as const).map(
+      (run) => show(run).main?.short,
+    );
+    expect(shorts).toEqual(['Play', 'Again', 'Again']);
+  });
+
   it('comes as a line whatever was stopped', () => {
     for (const run of ['song', 'take', 'try', 'timing', 'volume'] as const) {
       expect(show(run).folded).toBe(true);

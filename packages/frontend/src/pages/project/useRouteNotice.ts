@@ -36,8 +36,10 @@ const getAgain = (
   song: TakeSong,
 ): NoticeButton | undefined => {
   if (stop.run === 'song') {
+    const name = t('pages.project.player.failed.play');
     return {
-      name: t('pages.project.player.failed.play'),
+      name,
+      short: name,
       press: () => {
         void engine.player.play();
       },
