@@ -3,12 +3,15 @@ import { afterEach, beforeEach, onTestFinished, vi } from 'vitest';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
 import { createEngineCalibration } from '../../calibration/index.js';
 import { createToldRoute } from '../../route/__test__/route.fixtures.js';
-import { rate } from './player.fixtures.js';
+import { createRefusedTake } from '../refusedTake.js';
+import { rate, tryPlan } from './player.fixtures.js';
+import { losePost } from './posts.fixtures.js';
 import { createSeam, flush } from './seam.fixtures.js';
 
 const quantaOfSeconds = (seconds: number) => Math.round((seconds * rate) / 128);
 export const listSettleMs = 300;
 export const readLimitMs = 1000;
+const line = { fromFrame: rate, toFrame: 3 * rate };
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 const fake = <Type>(value: object): Type => value as Type;
@@ -72,6 +75,14 @@ export const openLossStage = async (engine = 'browser') => {
   onTestFinished(() => {
     seam.close();
   });
+  let played: unknown = undefined;
+  const followPlay = (payload: unknown) => {
+    if (payload instanceof Object && 'command' in payload) {
+      played = payload.command;
+    }
+    seam.onPostToWorklet('play', followPlay);
+  };
+  seam.onPostToWorklet('play', followPlay);
   createEngineCalibration({
     engine: engine === 'native' ? 'native' : 'browser',
     sampleRate: rate,
@@ -83,6 +94,18 @@ export const openLossStage = async (engine = 'browser') => {
   });
   seam.route.start(seam.player.leaveRoute);
   await flush();
+  const refuse = createRefusedTake({
+    store: seam.store,
+    getPlayer: () => seam.player,
+  });
+  const holdEnd = () => {
+    seam.onPostToWorklet('flushRecording', losePost);
+    return async () =>
+      seam.deliverFromWorklet({
+        type: 'recordingFlushed',
+        payload: { sequence: 0 },
+      });
+  };
   return {
     ...seam,
     tell,
@@ -102,9 +125,37 @@ export const openLossStage = async (engine = 'browser') => {
         listener();
       }
     },
+    holdEnd,
+    stopByItself: async () => {
+      const end = holdEnd();
+      await seam.deliverFromWorklet({
+        type: 'setPlaying',
+        payload: {
+          command: played,
+          playing: false,
+          motion: 'stopped',
+          frameIndex: seam.position.readClock(),
+          revision: seam.seeks.read().revision,
+          pauses: 0,
+        },
+      });
+      await seam.run(quantaOfSeconds(0.2));
+      return async () => {
+        refuse('output', true);
+        await end();
+      };
+    },
     pass: async (ms: number) => {
       await vi.advanceTimersByTimeAsync(ms);
       await seam.run(quantaOfSeconds(0.2));
+    },
+    singTry: async (seconds: number) => {
+      seam.player.openLoop(line);
+      const recording = seam.player.recordTry(1, tryPlan);
+      await flush();
+      seam.microphone.open();
+      await recording;
+      await seam.run(quantaOfSeconds(seconds));
     },
     record: async () => {
       const recording = seam.player.record(1);
