@@ -58,6 +58,7 @@ export type MonitoringBridge = {
     outputCorrectionFrames: number | undefined,
   ) => Promise<MonitoringOpening>;
   closeMonitoring: () => Promise<void>;
+  setAppLeft: (left: boolean) => Promise<void>;
   setMonitorLevel: (level: number) => Promise<void>;
   setMonitorReverb: (reverb: MonitorReverb) => Promise<void>;
   listenMonitoring: (

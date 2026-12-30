@@ -383,6 +383,70 @@ fn lets_the_output_rest_while_the_voice_waits_for_headphones() {
 }
 
 #[test]
+fn closes_the_voice_and_lets_the_output_rest_while_the_app_is_left() {
+    let studio = Studio::<153>::open();
+    let (lost, gone) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    let monitoring = studio.native.monitoring();
+    let opened = monitoring.open::<Mouth<153>>(request(2_000.0, lost, changed));
+    assert!(
+        matches!(opened, Ok(OpenedMonitoring::Heard { .. })),
+        "{opened:?}"
+    );
+    wait_for_sound::<153>();
+    monitoring.leave_app(true);
+    let left = told.recv_timeout(Duration::from_secs(5));
+    assert_eq!(left, Ok(Err(Refusal::Left)));
+    assert_eq!(mouths::<153>(), (1, 1));
+    wait_for("the rest of the output", || {
+        (rests::<153>() == 1).then_some(())
+    });
+    thread::sleep(SOME_ROUTE_READS);
+    assert_eq!(held(&STAGE[153].openings).len(), 1, "the output opened");
+    monitoring.leave_app(false);
+    let heard = told.recv_timeout(Duration::from_secs(5));
+    assert!(
+        matches!(heard, Ok(Ok(found)) if (found - NUMBER).abs() < 1.0),
+        "{heard:?}"
+    );
+    wait_for_sound::<153>();
+    assert_eq!(mouths::<153>(), (2, 1));
+    monitoring.leave_app(true);
+    let left_again = told.recv_timeout(Duration::from_secs(5));
+    assert_eq!(left_again, Ok(Err(Refusal::Left)));
+    STAGE[153]
+        .output_device
+        .store(SPEAKER.parse().expect("a number"), SeqCst);
+    wait_for("the second rest of the output", || {
+        (rests::<153>() == 2).then_some(())
+    });
+    monitoring.leave_app(false);
+    let without_headphones = told.recv_timeout(Duration::from_secs(5));
+    assert_eq!(
+        without_headphones,
+        Ok(Err(Refusal::Output(OutputKind::Speaker)))
+    );
+    assert_eq!(mouths::<153>(), (2, 2));
+    assert!(gone.try_recv().is_err(), "a left app lost the voice");
+}
+
+#[test]
+fn opens_a_voice_asked_for_in_a_left_app_once_the_app_is_back() {
+    let studio = Studio::<154>::open();
+    let (changed, told) = mpsc::channel();
+    let monitoring = studio.native.monitoring();
+    monitoring.leave_app(true);
+    let opened = monitoring.open::<Mouth<154>>(request(2_000.0, mpsc::channel().0, changed));
+    assert_eq!(opened, Ok(OpenedMonitoring::Muted(Refusal::Left)));
+    thread::sleep(SOME_ROUTE_READS);
+    assert_eq!(mouths::<154>(), (0, 0));
+    monitoring.leave_app(false);
+    let heard = told.recv_timeout(Duration::from_secs(5));
+    assert!(matches!(heard, Ok(Ok(_))), "{heard:?}");
+    wait_for_sound::<154>();
+}
+
+#[test]
 fn keeps_the_output_open_for_a_muted_voice_where_no_route_is_read() {
     let studio = Studio::<104>::open();
     open_on_the_speaker(&studio, None);

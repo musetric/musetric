@@ -32,6 +32,7 @@ const ENGINE_COMMANDS: &[&str] = &[
     "set_input_gain",
     "open_monitoring",
     "close_monitoring",
+    "set_app_left",
     "set_monitor_level",
     "set_monitor_reverb",
     "monitoring_state",

@@ -37,6 +37,7 @@ const refusalSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('noise'), mostLevel: z.number() }),
   z.object({ kind: z.literal('take') }),
+  z.object({ kind: z.literal('left') }),
   z.object({ kind: z.literal('failed'), reason: z.string() }),
 ]);
 
@@ -126,6 +127,9 @@ export const createMonitoringBridge = (
     ),
   closeMonitoring: async () => {
     await request('close_monitoring');
+  },
+  setAppLeft: async (left) => {
+    await request('set_app_left', { left });
   },
   setMonitorLevel: async (level) => {
     await request('set_monitor_level', { level });
