@@ -550,10 +550,8 @@ impl<const N: usize> Output for Speaker<N> {
             }
         }
         if STAGE[N].opening_refused.load(SeqCst) {
-            for _ in 0..20 {
-                STAGE[N].written.fetch_add(BURST, SeqCst);
-                thread::sleep(Duration::from_millis(1));
-            }
+            STAGE[N].written.fetch_add(20 * BURST, SeqCst);
+            thread::sleep(Duration::from_millis(20));
             return Err("the speaker does not open".to_owned());
         }
         STAGE[N].open_unit(&failure)?;
