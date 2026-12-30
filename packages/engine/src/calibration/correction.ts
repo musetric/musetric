@@ -148,7 +148,7 @@ export type CreateLatencyCorrectionOptions = {
   sampleRate: number;
   store: Store<EngineStoreState>;
   sendLatency: () => void;
-  wakeOutput: () => Promise<boolean>;
+  wakeOutput: (rechecked: Promise<void>) => Promise<boolean>;
 };
 
 export const createLatencyCorrection = (
