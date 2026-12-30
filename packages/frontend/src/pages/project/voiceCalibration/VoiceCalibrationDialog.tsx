@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type FC, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { endpoints } from '../../../api/index.js';
-import { SheetDialog } from '../../../components/window/SheetDialog.js';
+import { SheetWindow } from '../../../components/window/SheetWindow.js';
 import { calibrationWidth } from '../calibration/frameSizes.js';
 import { useCalibrationLeaving } from '../calibration/useCalibrationOrder.js';
 import { useProjectStore } from '../store.js';
@@ -75,9 +75,9 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
   }
 
   return (
-    <SheetDialog
+    <SheetWindow
       open
-      width={calibrationWidth}
+      contentWidth={calibrationWidth}
       title={t('pages.project.audioSettings.voiceLevel.title')}
       caption={<MicrophoneCaption calibration={calibration} />}
       onClose={close}
@@ -91,6 +91,6 @@ export const VoiceCalibrationDialog: FC<VoiceCalibrationDialogProps> = (
           finish={{ ...leaving, leave: finish }}
         />
       )}
-    </SheetDialog>
+    </SheetWindow>
   );
 };

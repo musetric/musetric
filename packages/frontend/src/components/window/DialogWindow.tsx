@@ -6,7 +6,7 @@ import {
   type SubmitEventHandler,
 } from 'react';
 import { WindowHead, type WindowHeadProps } from './WindowHead.js';
-import { dialogInsets, windowHeight } from './windowSizes.js';
+import { dialogInsets, windowCross, windowHead } from './windowSizes.js';
 
 const roomForActions = '@container (min-height: 260px)';
 const noRoomForActions = '@container (height < 260px)';
@@ -15,9 +15,9 @@ const actionsHeight = 64;
 const submitInHead = {
   '& .MuiDialogActions-root': {
     position: 'absolute',
-    top: windowHeight.above,
-    right: windowHeight.head + windowHeight.above,
-    height: windowHeight.head - windowHeight.above,
+    top: windowCross.corner,
+    right: windowHead + windowCross.corner,
+    height: windowCross.size,
     p: 0,
     '& > :not([type=submit])': { display: 'none' },
   },

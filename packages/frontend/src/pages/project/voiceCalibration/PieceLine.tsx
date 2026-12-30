@@ -48,7 +48,7 @@ export const PieceLine: FC<PieceLineProps> = (props) => {
         '&[data-subtitle-segment-status="past"]': {
           color: getPastWordColor(theme),
         },
-        [lowFrame]: { fontSize: 'clamp(14px, 2.4vw, 17px)' },
+        [lowFrame]: { fontSize: 'clamp(14px, 2.5cqw, 17px)' },
       })}
     >
       {words.map((word, wordIndex) => (

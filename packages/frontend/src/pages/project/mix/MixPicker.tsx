@@ -1,7 +1,7 @@
 import { Stack } from '@mui/material';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PickerWindow } from '../../../components/window/PickerWindow.js';
+import { SheetWindow } from '../../../components/window/SheetWindow.js';
 import { pickerPlacements } from '../pickerPlacement.js';
 import { useProjectStore } from '../store.js';
 import { volumeBarWidth } from './barParts.js';
@@ -17,8 +17,9 @@ export const MixPicker: FC = () => {
   const pickerSide = useProjectStore((state) => state.pickerSide);
 
   return (
-    <PickerWindow
+    <SheetWindow
       title={t('pages.project.mix.title')}
+      open={mixAnchorEl !== undefined}
       anchorEl={mixAnchorEl}
       placement={pickerPlacements[pickerSide]}
       contentWidth={volumeBarWidth}
@@ -32,6 +33,6 @@ export const MixPicker: FC = () => {
         ))}
         <OwnVoiceRows />
       </Stack>
-    </PickerWindow>
+    </SheetWindow>
   );
 };

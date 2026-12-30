@@ -14,10 +14,11 @@ export type NoticeBook = {
 
 export const emptyBook: NoticeBook = { busy: false, all: false, pages: {} };
 
-const comesOpen = (kind: NoticeKind) => kind !== 'now' && kind !== 'done';
+const comesOpen = (notice: Notice) =>
+  !notice.folded && (notice.kind === 'trouble' || notice.kind === 'tip');
 
 const openPage = (notice: Notice, busy: boolean): Page => ({
-  open: !busy && comesOpen(notice.kind),
+  open: !busy && comesOpen(notice),
   closed: false,
   unread: busy && notice.kind === 'trouble',
 });

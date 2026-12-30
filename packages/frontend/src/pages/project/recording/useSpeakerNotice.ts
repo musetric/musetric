@@ -28,6 +28,7 @@ export const useSpeakerNotice = (): Notice | undefined => {
   return {
     id: 'speaker',
     kind: 'tip',
+    folded: true,
     Icon: SpeakerIcon,
     title: t('pages.project.take.speaker.title'),
     text: t('pages.project.take.speaker.text'),

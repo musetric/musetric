@@ -1,6 +1,6 @@
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SheetDialog } from '../../../components/window/SheetDialog.js';
+import { SheetWindow } from '../../../components/window/SheetWindow.js';
 import { calibrationWidth } from '../calibration/frameSizes.js';
 import { useCalibrationLeaving } from '../calibration/useCalibrationOrder.js';
 import { useProjectStore } from '../store.js';
@@ -29,9 +29,9 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
   };
 
   return (
-    <SheetDialog
+    <SheetWindow
       open
-      width={calibrationWidth}
+      contentWidth={calibrationWidth}
       title={t('pages.project.audioSettings.voiceLevel.title')}
       caption={<MicrophoneCaption />}
       onClose={close}
@@ -46,6 +46,6 @@ export const VoiceLevelDialog: FC<VoiceLevelDialogProps> = (props) => {
           },
         }}
       />
-    </SheetDialog>
+    </SheetWindow>
   );
 };
