@@ -437,7 +437,7 @@ engine a `take::TakeStore`; `command` refuses those words. It asks for the store
 with whether the song reaches the microphone: the device's own microphone
 (`Input::is_built_in`, or a phone's, which the page names), under the built-in
 speaker that the output opened on (`Output::is_built_in_speaker`, which Android
-answers through `know_speakers` and Windows by the kind of the endpoint). The
+answers through `know_outputs` and Windows by the kind of the endpoint). The
 output and the microphone stay the pair they were through the take, since any
 change of either cuts it,
 so the answer holds for every piece of the take
@@ -630,6 +630,14 @@ They are not read more often: since no position goes back, each early one read h
 next. For `SETTLES` after an opening, a position that puts the sound over 5 ms sooner
 than the last stream of the same path and device did is not told, and the song takes its
 turn by that stream's delay.
+On Bluetooth headphones Android knows the place of the sound only later. When they
+connected while a song played on the 9RT, it told the place in its own mixer for the
+first 0.28 s, 11 ms from the ear. Then it held that place for 0.17 s more, until the
+sound, 235 ms from the ear, came up to it. So on an output that `Output::is_bluetooth`
+names, the cursor starts by a supposed delay: the one the last Bluetooth output had, or
+250 ms before there was any. What the output tells is taken once it has not moved for
+0.1 s and is at least half the supposed delay, and after `BLUETOOTH_SETTLES` whatever
+it is, for headphones that really are that quick.
 Since a data callback can come after `AAudioStream_close` returned, what it reads
 is never freed and gives silence from then on.
 AAudio disconnects a stream both when its device goes and when another output takes
