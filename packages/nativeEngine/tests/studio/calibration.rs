@@ -10,9 +10,12 @@ use musetric_native_engine::{
     voice_level::VoiceHeard,
 };
 
-use crate::fake::{
-    BUILT_IN_SPEAKER, MARGIN, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, TAKEN_OVER, held,
-    move_the_output_by, wait_for, wait_in_song,
+use crate::{
+    covered::cover_until,
+    fake::{
+        BUILT_IN_SPEAKER, MARGIN, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, TAKEN_OVER, held,
+        move_the_output_by, wait_for, wait_in_song,
+    },
 };
 
 const ROOM: i64 = 432;
@@ -106,6 +109,25 @@ fn measures_how_far_behind_the_song_the_microphone_hears_it() {
         held(&studio.page.notices).last(),
         Some(Notice::Done { .. })
     ));
+}
+
+#[test]
+fn touches_no_calibration_under_a_cover() {
+    let studio = Studio::<184>::open();
+    STAGE[184].echo.store(ROOM, SeqCst);
+    let opened = studio.listen().expect("the microphone opens");
+    studio.native.set_input_gain(0.0).expect("the engine runs");
+    let plan = studio
+        .native
+        .calibrate(opened.latency_frames - SEARCH_LEAD)
+        .expect("the microphone hears");
+    studio.answering(|| {
+        cover_until(&studio, || {
+            let notices = held(&studio.page.notices);
+            matches!(notices.last(), Some(Notice::Done { .. })).then_some(())
+        });
+    });
+    measure_clear_clicks(&studio, plan.click_count);
 }
 
 #[test]

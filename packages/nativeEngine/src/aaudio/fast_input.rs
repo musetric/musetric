@@ -1,4 +1,4 @@
-use std::{num::NonZeroI32, sync::Arc};
+use std::{num::NonZeroI32, sync::Arc, time::Instant};
 
 use ndk_sys as sys;
 
@@ -71,6 +71,10 @@ impl FastInput for AAudioFastInput {
     type Awaited = ();
 
     fn await_output(_: Option<&str>, _: bool) {}
+
+    fn refused_at() -> Option<Instant> {
+        None
+    }
 
     fn open(
         device_id: Option<&str>,
