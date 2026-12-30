@@ -346,7 +346,7 @@ impl Joined {
         let latency_nanos = input_latency(session);
         let buffer_frames = buffer_frames(unsafe { session.IOBufferDuration() });
         let mut slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
-        let hearing = match slot.input.open(&port.id, kind_of(port), failure) {
+        let hearing = match slot.input.open(kind_of(port), failure) {
             Wanted::Nothing => None,
             Wanted::Voice | Wanted::Take => {
                 for heard in slot.input.heard() {
@@ -396,9 +396,9 @@ pub(super) fn stream_has_turn() -> bool {
 pub struct AwaitedVoice;
 
 impl AwaitedVoice {
-    pub(super) fn new(device_id: Option<&str>) -> Self {
+    pub(super) fn new(device_id: Option<&str>, usb_headphones: bool) -> Self {
         if let Ok(mut slot) = SLOT.lock() {
-            slot.input.await_voice(device_id);
+            slot.input.await_voice(device_id, usb_headphones);
         }
         Self
     }
@@ -626,7 +626,7 @@ fn take_rested(buffer_frames: u32) -> Option<Rested> {
     rested.keeps_session = true;
     let port = &rested.port;
     let hears = SLOT.lock().map_or(true, |slot| {
-        slot.input.wanted_on(&port.id, kind_of(port)) != Wanted::Nothing
+        slot.input.wanted_on(kind_of(port)) != Wanted::Nothing
     });
     let kept =
         rested.buffer_frames == buffer_frames && !hears && !rested.spoiled.load(Ordering::Acquire);
@@ -789,7 +789,7 @@ fn move_input(session: &AVAudioSession, device_id: Option<&str>) -> Result<Port,
 fn move_to_awaited_input(session: &AVAudioSession) -> Result<(), AudioError> {
     let port = OUTPUT.now(session)?;
     let slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
-    if slot.input.wanted_on(&port.id, kind_of(&port)) != Wanted::Voice {
+    if slot.input.wanted_on(kind_of(&port)) != Wanted::Voice {
         return Ok(());
     }
     let device_id = slot.input.voice_device().map(ToOwned::to_owned);

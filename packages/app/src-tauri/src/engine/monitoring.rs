@@ -302,6 +302,7 @@ fn open<R: Runtime>(
         )),
         #[cfg(target_os = "android")]
         current: None,
+        usb_headphones: true,
         most_frames: MOST_DELAY_MS * FRAMES_PER_MS,
         output_correction_frames,
         lost: Box::new(move |reason| {

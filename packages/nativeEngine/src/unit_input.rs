@@ -25,10 +25,10 @@ struct Listener<H> {
 
 struct Awaited {
     device_id: Option<String>,
+    usb_headphones: bool,
 }
 
 struct Opened {
-    port: String,
     kind: OutputKind,
     failure: Failure,
     wanted: Wanted,
@@ -38,7 +38,6 @@ struct Opened {
 pub struct UnitInput<H> {
     listeners: [Option<Listener<H>>; LISTENERS],
     awaited: Option<Awaited>,
-    voice_port: Option<String>,
     opened: Option<Opened>,
     refuses_voice: bool,
     hears: NonZeroI32,
@@ -51,7 +50,6 @@ impl<H> UnitInput<H> {
         Self {
             listeners: [None, None],
             awaited: None,
-            voice_port: None,
             opened: None,
             refuses_voice: false,
             hears,
@@ -63,15 +61,15 @@ impl<H> UnitInput<H> {
         self.listeners.iter().flatten().map(|found| &found.heard)
     }
 
-    pub fn await_voice(&mut self, device_id: Option<&str>) {
+    pub fn await_voice(&mut self, device_id: Option<&str>, usb_headphones: bool) {
         self.awaited = Some(Awaited {
             device_id: device_id.map(ToOwned::to_owned),
+            usb_headphones,
         });
     }
 
     pub fn forget_voice(&mut self) {
         self.awaited = None;
-        self.voice_port = None;
     }
 
     #[must_use]
@@ -79,34 +77,35 @@ impl<H> UnitInput<H> {
         self.awaited.as_ref()?.device_id.as_deref()
     }
 
+    fn plays_voice_on(&self, kind: OutputKind) -> bool {
+        self.awaited
+            .as_ref()
+            .is_some_and(|voice| kind.is_headphones(voice.usb_headphones))
+    }
+
     #[must_use]
-    pub fn wanted_on(&self, port: &str, kind: OutputKind) -> Wanted {
+    pub fn wanted_on(&self, kind: OutputKind) -> Wanted {
         let mut ears = self.listeners.iter().flatten().map(|found| &found.ear);
         if ears.any(|ear| matches!(ear, Ear::Take)) {
             return Wanted::Take;
         }
-        let sounds = match kind {
-            OutputKind::Usb => self.voice_port.as_deref() == Some(port),
-            other => other.is_headphones(),
-        };
-        if self.awaited.is_some() && sounds {
+        if self.plays_voice_on(kind) {
             Wanted::Voice
         } else {
             Wanted::Nothing
         }
     }
 
-    pub fn open(&mut self, port: &str, kind: OutputKind, failure: Failure) -> Wanted {
+    pub fn open(&mut self, kind: OutputKind, failure: Failure) -> Wanted {
         let refuses_voice = mem::take(&mut self.refuses_voice);
-        let wanted = match self.wanted_on(port, kind) {
+        let wanted = match self.wanted_on(kind) {
             Wanted::Voice if refuses_voice => Wanted::Nothing,
             found => found,
         };
-        if wanted == Wanted::Nothing && kind.is_headphones() {
+        if wanted == Wanted::Nothing && self.plays_voice_on(kind) {
             self.tell_voice_unheard();
         }
         self.opened = Some(Opened {
-            port: port.to_owned(),
             kind,
             failure,
             wanted,
@@ -134,6 +133,10 @@ impl<H> UnitInput<H> {
     }
 
     pub fn join(&mut self, heard: Arc<H>, ear: Ear) -> Result<(), &'static str> {
+        let plays_voice = self
+            .opened
+            .as_ref()
+            .is_some_and(|opened| self.plays_voice_on(opened.kind));
         let place = self
             .listeners
             .iter_mut()
@@ -143,11 +146,7 @@ impl<H> UnitInput<H> {
             let asks = match ear {
                 Ear::Take => true,
                 Ear::Voice(_) if opened.refuses_voice => return Err(NOT_STARTED),
-                Ear::Voice(_) if opened.kind.is_headphones() => {
-                    self.voice_port = Some(opened.port.clone());
-                    true
-                }
-                Ear::Voice(_) => false,
+                Ear::Voice(_) => plays_voice,
             };
             if asks && opened.wanted == Wanted::Nothing {
                 opened.failure.report(self.hears);
@@ -179,9 +178,9 @@ mod tests {
 
     fn next_after_a_failed(unit_is_new: bool) -> [Wanted; 3] {
         let mut input = UnitInput::<()>::new(HEARS, UNHEARD);
-        input.await_voice(None);
+        input.await_voice(None, false);
         [true, false, false].map(|fails| {
-            let wanted = input.open("wired", OutputKind::Wired, Failure::of_this_thread());
+            let wanted = input.open(OutputKind::Wired, Failure::of_this_thread());
             if fails {
                 input.fail_opening(unit_is_new);
             } else {

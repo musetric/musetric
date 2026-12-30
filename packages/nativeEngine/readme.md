@@ -865,9 +865,9 @@ before the unit starts:
   (`FastInput::await_output`) and only on headphones, so headphones that are plugged
   in open with the microphone at once and the song has one gap, and the speaker or
   Bluetooth never opens with it. The session moves to the chosen microphone first,
-  so that no input changes under a running unit. What a USB port is, the system does not say, so one
-  counts only once the voice was heard on that port; before that the output opens
-  twice.
+  so that no input changes under a running unit. The system does not say whether a
+  USB port is headphones or loudspeakers, so one counts as headphones only where
+  `request.usb_headphones` says that the user confirmed them.
 - A unit that does not start with the microphone of the voice alone opens once more
   without it: the song plays on, and monitoring ends with the reason.
 
@@ -901,9 +901,12 @@ delay, `OpenedMonitoring::Muted` while it waits for headphones, or a
 an output of no known kind, a delay later than the rule, a delay that is unknown, or
 any other failure with its reason, so that the page can say each in its own words:
 
-- It waits up to 3 s for an output that plays, and asks `request.route` the kind of
-  the output's device (`Granted::device_id`). Only wired and USB headphones pass: the
-  speaker, Bluetooth, HDMI, an output of another kind, one that does not tell its
+- Where `request.current` tells an output that is not headphones, it answers `Muted`
+  at once, opens no output for that and waits for headphones as below.
+- Else it waits up to 3 s for an output that plays, and asks `request.route` the kind of
+  the output's device (`Granted::device_id`). Only wired and USB headphones pass, a
+  bare USB device only with `request.usb_headphones`, since it may drive
+  loudspeakers: the speaker, Bluetooth, HDMI, an output of another kind, one that does not tell its
   device and one whose kind cannot be asked, as when `request.route` panics, answer
   `Muted` with the reason, open no input and wait for the next opening of the
   output. Each new output is asked again: a new kind of refusal is told to
@@ -1076,9 +1079,11 @@ any other as another kind.
   rests rest while `current` reads the speaker, and opens it and is heard once it
   reads wired headphones, while with no `current` the output stays open, an output
   whose unit has the microphone opens once for headphones and an awaited voice, with
-  no microphone on the speaker or Bluetooth, twice for a USB interface where no voice
-  was heard yet, and once without the voice when it does not start with the
-  microphone, a route
+  no microphone on the speaker or Bluetooth, once with no microphone and no voice for a
+  USB interface not confirmed as headphones, and once without the voice when it does
+  not start with the microphone, a voice asked for while `current` reads the speaker
+  opens no output there, and one asked for anew in playing headphones opens none
+  either, a route
   that cannot be asked mutes it, an input a call of the output and 4 bursts behind is no lag, an input opened
   again is muted until its delay is known and heard once it is, a thread that
   panics mutes the voice and tells it, an input that cannot come back is told

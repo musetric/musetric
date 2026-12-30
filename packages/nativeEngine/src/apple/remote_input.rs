@@ -96,8 +96,8 @@ impl FastInput for RemoteIoVoice {
     type Reader = CoreAudioReader;
     type Awaited = AwaitedVoice;
 
-    fn await_output(device_id: Option<&str>) -> AwaitedVoice {
-        AwaitedVoice::new(device_id)
+    fn await_output(device_id: Option<&str>, usb_headphones: bool) -> AwaitedVoice {
+        AwaitedVoice::new(device_id, usb_headphones)
     }
 
     fn behind_frames(&self) -> i64 {

@@ -33,7 +33,7 @@ use musetric_native_engine::{
 
 use crate::monitoring::kind_of;
 
-const STAGES: usize = 173;
+const STAGES: usize = 175;
 const SLOW_REOPENING: usize = 107;
 const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
@@ -44,7 +44,7 @@ const LONGEST_CATCH_UP: Duration = Duration::from_millis(50);
 const fn rest_of(stage: usize) -> Option<Duration> {
     match stage {
         89 | 113 | 157 | 159 | 161 => Some(Duration::from_millis(200)),
-        90 | 102 | 103 | 104 | 154 | 156 | 158 | 160 | 162 | 163 | 165 | 166 => {
+        90 | 102 | 103 | 104 | 154 | 156 | 158 | 160 | 162 | 163 | 165 | 166 | 173 => {
             Some(Duration::ZERO)
         }
         _ => None,
@@ -290,7 +290,7 @@ impl Stage {
         let device = self.output_device.load(SeqCst).to_string();
         let kind = kind_of(&device).expect("a unit plays to an output of a known kind");
         let mut unit = held(&self.unit);
-        let hears = unit.open(&device, kind, failure.clone()) != Wanted::Nothing;
+        let hears = unit.open(kind, failure.clone()) != Wanted::Nothing;
         if hears && self.unit_refuses_input.load(SeqCst) {
             unit.fail_opening(true);
             return Err("the unit does not start with its input".to_owned());
