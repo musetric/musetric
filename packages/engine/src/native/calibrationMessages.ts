@@ -13,6 +13,7 @@ const clickSchema = z.object({
     onsetFrame: z.number(),
     peakValue: z.number(),
     noiseValue: z.number(),
+    tone: z.number(),
   }),
   verdict: verdictSchema,
 });

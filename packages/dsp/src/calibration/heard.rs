@@ -4,6 +4,7 @@ use super::{
     clicks::mix,
     detector::click_band,
     frames::{to_f64, to_index, to_sample},
+    purity::{is_click, tone_share},
     schedule::{
         CLICK_COUNT, CLICK_FREQUENCY, click, click_offset, first_click_frames, seconds, tone,
     },
@@ -163,7 +164,7 @@ impl Recorded {
         }
     }
 
-    pub(super) fn guess(&self) -> f64 {
+    pub(super) fn guess(&self) -> Option<f64> {
         let mut sum = vec![0.0_f32; to_index(js_round(WINDOW_SECONDS * self.sample_rate))];
         for index in 0..CLICK_COUNT {
             for (all, sample) in sum.iter_mut().zip(self.after_click(index, 0.0)) {
@@ -172,10 +173,13 @@ impl Recorded {
         }
         let mut band = click_band(self.sample_rate);
         let latest = to_index(js_round(LATEST_ONSET_SECONDS * self.sample_rate));
+        for sample in &mut sum {
+            *sample = to_sample(band.filter(f64::from(*sample)));
+        }
         let levels: Vec<f64> = sum
             .iter()
             .take(latest)
-            .map(|sample| band.filter(f64::from(*sample)).abs())
+            .map(|sample| f64::from(*sample).abs())
             .collect();
         let most = levels.iter().copied().fold(0.0, f64::max);
         let loudest = levels.iter().position(|level| *level >= most).unwrap_or(0);
@@ -189,6 +193,6 @@ impl Recorded {
                 first = index;
             }
         }
-        to_f64(first)
+        is_click(tone_share(&sum[first..], self.sample_rate)).then(|| to_f64(first))
     }
 }

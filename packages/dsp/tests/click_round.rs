@@ -271,10 +271,12 @@ mod tests {
     }
 
     #[test]
-    fn keeps_nothing_of_an_empty_room() {
-        let calibrated = calibrate(0.0, 0.0005, STEADY);
-        assert_eq!(calibrated.outcome, Outcome::Silent);
-        assert_eq!(calibrated.guess, None);
-        assert_eq!(calibrated.heard, None);
+    fn keeps_nothing_of_a_room_without_clicks() {
+        for (room, outcome) in [(0.0005, Outcome::Silent), (0.25, Outcome::Noisy)] {
+            let calibrated = calibrate(0.0, room, STEADY);
+            assert_eq!(calibrated.outcome, outcome);
+            assert_eq!(calibrated.guess, None);
+            assert_eq!(calibrated.heard, None);
+        }
     }
 }

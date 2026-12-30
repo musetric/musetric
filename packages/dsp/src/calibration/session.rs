@@ -52,7 +52,7 @@ fn done(
         .collect();
     let outcome = outcome(&played, sample_rate);
     let guess = match &outcome {
-        Outcome::Unsteady | Outcome::Noisy => Some(recorded.guess() + search_offset),
+        Outcome::Unsteady | Outcome::Noisy => recorded.guess().map(|frames| frames + search_offset),
         Outcome::Measured { .. } | Outcome::Quiet | Outcome::Silent => None,
     };
     let late = match &outcome {
