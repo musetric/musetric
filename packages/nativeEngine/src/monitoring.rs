@@ -26,7 +26,7 @@ use crate::{
     input::{GrantedInput, Phone, output_frames},
     messenger::{Clock, Shared},
     monitor::{Gate, MonitorCounts, MonitorOptions, MonitorWatch, monitor},
-    output::{Failure, SAMPLE_RATE, Started},
+    output::{Failure, SAMPLE_RATE, Sounding, Started},
     pages::Data,
     worker::{self, Report, Worker},
 };
@@ -37,7 +37,9 @@ use crate::monitor::VoiceLevels;
 const PERIOD: Duration = Duration::from_millis(20);
 const MOST_LEVEL: f32 = 4_096.0;
 const PATIENCE: Duration = Duration::from_secs(3);
+const LATE_PATIENCE: Duration = Duration::from_secs(2);
 const ROUTE_PERIOD: Duration = Duration::from_millis(100);
+const UNCOVERED: Duration = Duration::from_millis(200);
 const SETTLE: Duration = Duration::from_millis(150);
 const SETTLE_POLL: Duration = Duration::from_millis(5);
 const STANDSTILL: Duration = Duration::from_millis(100);
@@ -127,6 +129,10 @@ impl Refusal {
         matches!(self, Self::Output(_) | Self::UnknownOutput(_))
     }
 
+    const fn is_of_delay(&self) -> bool {
+        matches!(self, Self::Late { .. } | Self::Untimed)
+    }
+
     fn is_like(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Output(mine), Self::Output(theirs)) => mine == theirs,
@@ -195,6 +201,8 @@ pub trait FastInput: Sized {
 
     fn await_output(device_id: Option<&str>, usb_headphones: bool) -> Self::Awaited;
 
+    fn refused_at() -> Option<Instant>;
+
     fn open(
         device_id: Option<&str>,
         mode: InputMode,
@@ -262,10 +270,36 @@ struct Simulated {
     stall: Arc<Mutex<Option<u64>>>,
 }
 
+#[derive(Default)]
+struct Cover {
+    since: Option<Instant>,
+    until: Option<Instant>,
+}
+
+impl Cover {
+    fn change(&mut self, covered: bool) {
+        let now = Instant::now();
+        if !covered {
+            self.until.get_or_insert(now);
+            return;
+        }
+        if !self.holds(now, UNCOVERED) {
+            self.since = Some(now);
+        }
+        self.until = None;
+    }
+
+    fn holds(&self, at: Instant, after: Duration) -> bool {
+        self.since.is_some_and(|since| since <= at)
+            && self.until.is_none_or(|until| at < until + after)
+    }
+}
+
 struct Asked {
     level: AtomicU32,
     wet: AtomicU32,
     left: AtomicBool,
+    cover: Mutex<Cover>,
 }
 
 impl Asked {
@@ -274,6 +308,7 @@ impl Asked {
             level: AtomicU32::new(1.0_f32.to_bits()),
             wet: AtomicU32::new(0.0_f32.to_bits()),
             left: AtomicBool::new(false),
+            cover: Mutex::default(),
         }
     }
 
@@ -293,6 +328,7 @@ impl Asked {
 pub struct Monitoring {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
+    sounding: Sounding,
     asked: Arc<Asked>,
     state: Arc<Mutex<MonitoringState>>,
     worker: Worker,
@@ -301,10 +337,11 @@ pub struct Monitoring {
 }
 
 impl Monitoring {
-    pub(crate) fn new(data: Arc<Mutex<Data>>, shared: Arc<Shared>) -> Self {
+    pub(crate) fn new(data: Arc<Mutex<Data>>, shared: Arc<Shared>, sounding: Sounding) -> Self {
         Self {
             data,
             shared,
+            sounding,
             asked: Arc::new(Asked::new()),
             state: Arc::default(),
             worker: Worker::default(),
@@ -340,6 +377,7 @@ impl Monitoring {
     ) -> Result<OpenedMonitoring, Refusal> {
         let data = Arc::clone(&self.data);
         let shared = Arc::clone(&self.shared);
+        let sounding = self.sounding.clone();
         let asked = Arc::clone(&self.asked);
         let state = Arc::clone(&self.state);
         #[cfg(feature = "measure")]
@@ -350,6 +388,7 @@ impl Monitoring {
                     data,
                     gate: Arc::new(Gate::new(Arc::clone(&shared))),
                     shared,
+                    sounding,
                     asked,
                     state,
                     closing,
@@ -369,6 +408,15 @@ impl Monitoring {
 
     pub fn leave_app(&self, left: bool) {
         self.asked.left.store(left, Ordering::Release);
+    }
+
+    pub fn cover_app(&self, covered: bool) {
+        let mut cover = self
+            .asked
+            .cover
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        cover.change(covered);
     }
 
     pub fn set_level(&self, level: f32) -> Result<(), String> {
@@ -463,6 +511,18 @@ struct Ask {
     changed: Changed,
     #[cfg(feature = "measure")]
     simulated_route: Arc<Mutex<Option<OutputKind>>>,
+    #[cfg(feature = "measure")]
+    simulated_limit: Arc<Mutex<Option<f64>>>,
+}
+
+impl Ask {
+    fn most_frames(&self) -> f64 {
+        #[cfg(feature = "measure")]
+        if let Some(most) = self.simulated_limit.lock().ok().and_then(|held| *held) {
+            return most;
+        }
+        self.most_frames
+    }
 }
 
 struct Began<F> {
@@ -500,7 +560,7 @@ impl Probed {
 
 struct Followed {
     started: Option<Started>,
-    routed: Option<(u64, Result<OutputKind, Refusal>)>,
+    judged: Option<(u64, Result<OutputKind, Refusal>)>,
     probed: Option<Probed>,
     written: f64,
     moved_at: Instant,
@@ -548,9 +608,9 @@ impl Silence {
 }
 
 impl Followed {
-    fn muted_by_route(&self) -> Option<Started> {
-        match (&self.routed, &self.started) {
-            (Some((_, Err(refusal))), Some(now)) if refusal.waits_for_output() => Some(now.clone()),
+    fn muted_by_output(&self) -> Option<Started> {
+        match (&self.judged, &self.started) {
+            (Some((_, Err(_))), Some(now)) => Some(now.clone()),
             _ => None,
         }
     }
@@ -566,12 +626,13 @@ impl Followed {
 
 enum Parted {
     Ended(Option<String>),
-    Muted(Started),
+    Muted(Option<Started>),
 }
 
 struct MonitorThread {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
+    sounding: Sounding,
     asked: Arc<Asked>,
     state: Arc<Mutex<MonitoringState>>,
     gate: Arc<Gate>,
@@ -624,13 +685,6 @@ impl MonitorThread {
             lost,
             changed,
         } = request;
-        #[cfg(feature = "measure")]
-        let simulated_limit = self
-            .simulated
-            .most_frames
-            .lock()
-            .ok()
-            .and_then(|held| *held);
         let mut ending = Ending {
             monitor: &self,
             lost: Some(lost),
@@ -641,26 +695,35 @@ impl MonitorThread {
             route,
             current,
             usb_headphones,
-            #[cfg(feature = "measure")]
-            most_frames: simulated_limit.unwrap_or(most_frames),
-            #[cfg(not(feature = "measure"))]
             most_frames,
             output_correction_frames,
             changed,
             #[cfg(feature = "measure")]
             simulated_route: Arc::clone(&self.simulated.route),
+            #[cfg(feature = "measure")]
+            simulated_limit: Arc::clone(&self.simulated.most_frames),
         };
         self.shared.voice_waits.store(true, Ordering::Release);
         self.shared.monitoring.store(true, Ordering::Release);
         let mut answered = false;
         let ended = loop {
+            let awaited = F::await_output(ask.device_id.as_deref(), ask.usb_headphones);
             let reason = self.hear::<F>(&ask, &mut answered);
-            if !self.left.get() {
+            let refused_at = F::refused_at();
+            drop(awaited);
+            if self.left.get() {
+                self.tell_opened(&ask, OpenedMonitoring::Muted(Refusal::Left), answered);
+                answered = true;
+            } else if reason.is_some()
+                && refused_at.is_some_and(|at| self.covers(at, Duration::ZERO))
+            {
+                log::info!(
+                    "the microphone was refused under a cover, the voice waits for the front"
+                );
+            } else {
                 break reason;
             }
-            self.tell_opened(&ask, OpenedMonitoring::Muted(Refusal::Left), answered);
-            answered = true;
-            if !self.wait_front() {
+            if !self.wait_front(&ask) {
                 break None;
             }
         };
@@ -669,9 +732,20 @@ impl MonitorThread {
         }
     }
 
-    fn wait_front(&self) -> bool {
+    fn wait_front(&self, ask: &Ask) -> bool {
         self.shared.voice_waits.store(true, Ordering::Release);
-        while self.asked.left.load(Ordering::Acquire) && !self.is_closing() {
+        let mut asks_at = Instant::now();
+        while !self.is_closing() {
+            let left = self.asked.left.load(Ordering::Acquire);
+            if !left && !self.covers(Instant::now(), Duration::ZERO) {
+                break;
+            }
+            if left {
+                self.tell_heard(ask, None, Some(Refusal::Left));
+            } else if Instant::now() >= asks_at {
+                self.waits_for_headphones(ask);
+                asks_at = Instant::now() + ROUTE_PERIOD;
+            }
             thread::park_timeout(PERIOD);
         }
         self.left.set(false);
@@ -679,7 +753,6 @@ impl MonitorThread {
     }
 
     fn hear<F: FastInput>(&self, ask: &Ask, answered: &mut bool) -> Option<String> {
-        let _awaited = F::await_output(ask.device_id.as_deref(), ask.usb_headphones);
         if !*answered && let Some(kind) = silent_route(ask) {
             self.tell_opened(ask, OpenedMonitoring::Muted(Refusal::Output(kind)), false);
             *answered = true;
@@ -697,6 +770,7 @@ impl MonitorThread {
             }
         };
         loop {
+            let mut before = Some(started.clone());
             let muted = match self.begin::<F>(ask, &started) {
                 Ok(began) => {
                     let opened = match &began.verdict {
@@ -710,12 +784,15 @@ impl MonitorThread {
                     *answered = true;
                     match self.follow(began, ask, started) {
                         Parted::Ended(reason) => return reason,
-                        Parted::Muted(now) => started = now,
+                        Parted::Muted(last) => before = last,
                     }
                     true
                 }
                 Err(_) if self.left.get() || (*answered && self.stops()) => return None,
                 Err(Refusal::Failed(reason)) if *answered => return Some(reason),
+                Err(refusal) if *answered && refusal.is_of_delay() && self.has_left(&started) => {
+                    false
+                }
                 Err(refusal) if *answered => {
                     let muted = refusal.waits_for_output();
                     self.tell_heard(ask, None, Some(refusal));
@@ -734,7 +811,7 @@ impl MonitorThread {
                     return None;
                 }
             };
-            started = self.wait_new_output(Some(&started), ask, muted)?;
+            started = self.wait_new_output(before.as_ref(), ask, muted)?;
         }
     }
 
@@ -770,16 +847,20 @@ impl MonitorThread {
         let mut waits = muted;
         let mut asks_at = Instant::now();
         let found = loop {
-            if waits && Instant::now() >= asks_at {
+            let covered = self.rests_covered(UNCOVERED);
+            if (waits || covered) && Instant::now() >= asks_at {
                 waits = self.waits_for_headphones(ask);
                 asks_at = Instant::now() + ROUTE_PERIOD;
             }
-            self.shared.voice_waits.store(waits, Ordering::Release);
+            self.shared
+                .voice_waits
+                .store(waits || covered, Ordering::Release);
             thread::park_timeout(PERIOD);
             if self.stops() {
                 break None;
             }
-            if let Some(now) = self.started()
+            if !covered
+                && let Some(now) = self.started()
                 && Some(&now) != before
                 && self.clock().is_some()
             {
@@ -803,12 +884,29 @@ impl MonitorThread {
         self.left.get() || self.is_closing()
     }
 
+    fn covers(&self, at: Instant, after: Duration) -> bool {
+        self.asked
+            .cover
+            .lock()
+            .is_ok_and(|cover| cover.holds(at, after))
+    }
+
+    fn rests_covered(&self, after: Duration) -> bool {
+        self.covers(Instant::now(), after)
+            && !self.shared.listening.load(Ordering::Acquire)
+            && !self.sounding.plays()
+    }
+
     fn started(&self) -> Option<Started> {
         self.shared
             .started
             .lock()
             .ok()
             .and_then(|held| held.clone())
+    }
+
+    fn has_left(&self, output: &Started) -> bool {
+        self.started().as_ref() != Some(output)
     }
 
     fn clock(&self) -> Option<Clock> {
@@ -831,14 +929,19 @@ impl MonitorThread {
     }
 
     fn wait_output(&self) -> Result<Started, String> {
-        let began = Instant::now();
-        let stops = self.stops();
-        self.shared.voice_waits.store(stops, Ordering::Release);
+        let mut began = Instant::now();
+        let mut covered = true;
         while !self.stops() {
             if let Some(started) = self.started()
                 && self.clock().is_some()
             {
+                self.shared.voice_waits.store(false, Ordering::Release);
                 return Ok(started);
+            }
+            covered = covered && self.rests_covered(UNCOVERED);
+            self.shared.voice_waits.store(covered, Ordering::Release);
+            if covered {
+                began = Instant::now();
             }
             if began.elapsed() >= PATIENCE {
                 return Err(SILENT.to_owned());
@@ -879,7 +982,7 @@ impl MonitorThread {
     fn begin<F: FastInput>(&self, ask: &Ask, started: &Started) -> Result<Began<F>, Refusal> {
         let kind = route_of(ask, started)?;
         let mut voice = self.open_timed::<F>(ask).map_err(Refusal::Failed)?;
-        let latency_frames = match self.latency_of(&voice, ask, started) {
+        let latency_frames = match self.settled_latency_of(&voice, ask, started) {
             Ok(found) => found,
             Err(reason) => {
                 self.take_back(voice);
@@ -1162,6 +1265,25 @@ impl MonitorThread {
         })
     }
 
+    fn settled_latency_of<F: FastInput>(
+        &self,
+        voice: &Voice<F>,
+        ask: &Ask,
+        started: &Started,
+    ) -> Result<f64, Refusal> {
+        let began = Instant::now();
+        loop {
+            let found = self.latency_of(voice, ask, started);
+            let waits = matches!(found, Err(Refusal::Late { .. }))
+                && began.elapsed() < LATE_PATIENCE
+                && !self.has_left(started);
+            if !waits {
+                return found;
+            }
+            self.wait(PERIOD).map_err(Refusal::Failed)?;
+        }
+    }
+
     #[expect(
         clippy::cast_precision_loss,
         reason = "a cushion is a few bursts, far below the f64 mantissa"
@@ -1179,10 +1301,11 @@ impl MonitorThread {
             .unwrap_or_else(|| f64::from(started.granted.untold_frames));
         let output = output_frames(&clock) + beyond;
         let found = input + voice.cushion_frames as f64 + output;
-        if found > ask.most_frames {
+        let most_frames = ask.most_frames();
+        if found > most_frames {
             return Err(Refusal::Late {
                 latency_frames: found,
-                most_frames: ask.most_frames,
+                most_frames,
             });
         }
         Ok(found)
@@ -1198,7 +1321,7 @@ impl MonitorThread {
         } = began;
         let mut voice = first;
         let mut followed = Followed {
-            routed: Some((started.opening, Ok(kind))),
+            judged: Some((started.opening, Ok(kind))),
             probed,
             started: Some(started),
             written: self.written(),
@@ -1216,6 +1339,10 @@ impl MonitorThread {
                 self.take_back(voice);
                 return Parted::Ended(None);
             }
+            if self.rests_covered(Duration::ZERO) {
+                self.take_back(voice);
+                return Parted::Muted(None);
+            }
             self.note(|state| {
                 state.counts = voice.watch.counts();
                 #[cfg(feature = "measure")]
@@ -1228,9 +1355,9 @@ impl MonitorThread {
             #[cfg(feature = "measure")]
             self.stall(&voice);
             self.follow_output(&mut voice, ask, &mut followed);
-            if let Some(now) = followed.muted_by_route() {
+            if let Some(now) = followed.muted_by_output() {
                 self.take_back(voice);
-                return Parted::Muted(now);
+                return Parted::Muted(Some(now));
             }
             if !followed.heard || self.loops(&followed) {
                 self.judge(&mut voice, ask, &mut followed);
@@ -1327,11 +1454,11 @@ impl MonitorThread {
         let Some(now) = followed.started.clone() else {
             return;
         };
-        let routed = match followed.routed.take() {
+        let routed = match followed.judged.take() {
             Some((opening, verdict)) if opening == now.opening => verdict,
             _ => route_of(ask, &now),
         };
-        followed.routed = Some((now.opening, routed.clone()));
+        followed.judged = Some((now.opening, routed.clone()));
         let verdict = routed.and_then(|kind| {
             followed.probed = if kind.is_probed() {
                 Some(self.probed_for(voice, now.opening, followed.probed.clone())?)
@@ -1341,7 +1468,7 @@ impl MonitorThread {
             if let Some(probed) = &followed.probed {
                 self.loop_of(probed)?;
             }
-            self.latency_of(voice, ask, &now)
+            self.settled_latency_of(voice, ask, &now)
         });
         followed.heard = verdict.is_ok();
         match verdict {
@@ -1351,6 +1478,12 @@ impl MonitorThread {
             }
             Err(refusal) => {
                 self.gate.close();
+                if self.stops() || (refusal.is_of_delay() && self.has_left(&now)) {
+                    return;
+                }
+                if matches!(refusal, Refusal::Late { .. }) {
+                    followed.judged = Some((now.opening, Err(refusal.clone())));
+                }
                 self.tell_heard(ask, None, Some(refusal));
             }
         }

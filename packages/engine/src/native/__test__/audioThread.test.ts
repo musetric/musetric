@@ -56,7 +56,6 @@ it('answers a command without a task of the event loop, which a frozen page does
       open: () => undefined,
       close: () => undefined,
       update: () => undefined,
-      reopen: () => undefined,
     },
     sampleRate: 48_000,
   })();

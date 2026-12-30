@@ -218,6 +218,7 @@ export type EngineState = PlacesState & {
   calibrationClicks: CalibrationClick[];
   calibrationClickIndex: number;
   calibrationHeard: (number | undefined)[];
+  calibrationTones: number[];
   calibrationError?: CalibrationErrorCode;
   calibrationSkippedPairKeys: string[];
   heardClick?: HeardClick;

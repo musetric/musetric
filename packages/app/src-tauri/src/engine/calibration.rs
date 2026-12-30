@@ -24,6 +24,7 @@ fn click_message(kind: &str, click_index: usize, (peak, verdict): (&Peak, Verdic
             "onsetFrame": peak.onset_frame,
             "peakValue": peak.peak_value,
             "noiseValue": peak.noise_value,
+            "tone": peak.tone,
         },
         "verdict": name_verdict(verdict),
     })

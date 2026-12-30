@@ -57,6 +57,9 @@ mod tests {
     const CLOCK_PERIOD_MS: f64 = 100.0;
     const STARTS_EARLY_MS: f64 = 35.0;
     const EARLY: f64 = 21.0 * FRAMES_PER_MS;
+    const BLUETOOTH_DELAY: f64 = 235.0 * FRAMES_PER_MS;
+    const MIXER_DELAY: f64 = 11.0 * FRAMES_PER_MS;
+    const MIXER_TOLD: f64 = 220.0 * FRAMES_PER_MS;
     const MESSAGES_LATE: [f64; 6] = [0.0, 5.0, 10.0, 20.0, 40.0, 80.0];
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -264,6 +267,7 @@ mod tests {
         early: Mutex<f64>,
         starts_early: Mutex<f64>,
         uneven: Mutex<f64>,
+        bluetooth: AtomicBool,
         change: Mutex<DeviceChange>,
         failure: Mutex<Option<Failure>>,
         streams: Mutex<Vec<Arc<Mutex<Heard>>>>,
@@ -281,6 +285,7 @@ mod tests {
                 early: Mutex::new(0.0),
                 starts_early: Mutex::new(0.0),
                 uneven: Mutex::new(0.0),
+                bluetooth: AtomicBool::new(false),
                 change: Mutex::new(DeviceChange::Unknown),
                 failure: Mutex::new(None),
                 streams: Mutex::new(Vec::new()),
@@ -536,6 +541,10 @@ mod tests {
             &self.granted
         }
 
+        fn is_bluetooth(&self) -> bool {
+            S::stage().bluetooth.load(Ordering::SeqCst)
+        }
+
         #[expect(
             clippy::cast_possible_truncation,
             reason = "the frames of a test are few"
@@ -545,7 +554,10 @@ mod tests {
             let time = S::stage().time.now();
             let time_ms = milliseconds_of(time);
             let now = heard.stood.unwrap_or(time);
-            let ahead = S::REST.map_or(0.0, |_| heard.delay / FRAMES_PER_MS * 1_000_000.0);
+            let bluetooth = S::stage().bluetooth.load(Ordering::SeqCst);
+            let ahead = S::REST
+                .filter(|_| !bluetooth)
+                .map_or(0.0, |_| heard.delay / FRAMES_PER_MS * 1_000_000.0);
             let nanos = now + ahead as i64;
             let opened = heard.opened * 1_000_000.0;
             let starts = time_ms - heard.opened < STARTS_EARLY_MS;
@@ -561,7 +573,12 @@ mod tests {
                 -uneven
             };
             let early = first + aside + *locked(&S::stage().early) - heard.delay;
-            let frame = (float(nanos) - opened) / 1_000_000.0 * FRAMES_PER_MS + early;
+            let passed = (float(nanos) - opened) / 1_000_000.0 * FRAMES_PER_MS;
+            let frame = if bluetooth {
+                (passed - heard.delay).max(passed.min(MIXER_TOLD) - MIXER_DELAY)
+            } else {
+                passed + early
+            };
             let written = i64::try_from(heard.samples.len()).ok()?;
             let placed = matches!(heard.kind, Kind::Placed | Kind::Brief) && frame >= 0.0;
             let meanwhile = S::stage().plays_meanwhile.load(Ordering::SeqCst);
@@ -940,7 +957,11 @@ mod tests {
     }
 
     fn is_heard(sample: f32, cursor: f64) -> bool {
-        sample == 0.0 || (cursor - nearest_turn(sample, cursor)).abs() < CLOSE
+        is_heard_within(CLOSE, sample, cursor)
+    }
+
+    fn is_heard_within(close: f64, sample: f32, cursor: f64) -> bool {
+        sample == 0.0 || (cursor - nearest_turn(sample, cursor)).abs() < close
     }
 
     macro_rules! scene {
@@ -968,6 +989,7 @@ mod tests {
 
     struct Return {
         stage: &'static Stage,
+        close: f64,
         delay: f64,
         lost: f64,
         back: f64,
@@ -978,7 +1000,7 @@ mod tests {
             let first = self.back + 8.0;
             let sample = self.stage.at(time);
             if time <= self.lost || time >= first {
-                return is_heard(sample, cursor);
+                return is_heard_within(self.close, sample, cursor);
             }
             let start = nearest_turn(self.stage.meant(first), cursor) - 8.0 * FRAMES_PER_MS;
             (cursor - start).abs() < CLOSE + self.delay + AHEAD
@@ -1054,12 +1076,21 @@ mod tests {
         next_delay: f64,
         end_output: fn(&Stage) -> f64,
     ) -> f64 {
+        follow_the_cursor_within::<S>(CLOSE, delay, next_delay, end_output)
+    }
+
+    fn follow_the_cursor_within<S: Scene>(
+        close: f64,
+        delay: f64,
+        next_delay: f64,
+        end_output: fn(&Stage) -> f64,
+    ) -> f64 {
         let stage = S::stage();
         let (native, seen) = start::<S>(delay);
         *locked(&stage.delay) = next_delay;
         let lost = end_output(stage);
         seen.wait_reopened();
-        stage.pass(Duration::from_millis(500));
+        stage.pass(Duration::from_millis(900));
         let until = stage.now_ms() - 100.0;
         drop(native);
         seen.hears_of_the_return_first(stage);
@@ -1069,6 +1100,7 @@ mod tests {
             .expect("the sound is back");
         let found = Return {
             stage,
+            close,
             delay,
             lost,
             back,
@@ -1108,6 +1140,66 @@ mod tests {
     #[test]
     fn keeps_the_cursor_with_the_sound_on_an_output_of_a_greater_delay() {
         follow_the_cursor::<Later>(DELAY, 9.0 * DELAY);
+    }
+
+    fn connect_bluetooth(stage: &Stage) -> f64 {
+        stage.bluetooth.store(true, Ordering::SeqCst);
+        stage.lose()
+    }
+
+    scene!(
+        Connected,
+        Some(Duration::from_secs(1)),
+        Duration::from_millis(200)
+    );
+
+    #[test]
+    fn starts_the_cursor_once_with_the_sound_on_bluetooth_headphones_that_take_over() {
+        *locked(&Connected::stage().change) = DeviceChange::TakenOver;
+        follow_the_cursor_within::<Connected>(
+            2.0 * CLOSE,
+            DELAY,
+            BLUETOOTH_DELAY,
+            connect_bluetooth,
+        );
+    }
+
+    scene!(
+        Reconnected,
+        Some(Duration::from_secs(1)),
+        Duration::from_millis(200)
+    );
+
+    #[test]
+    fn starts_the_cursor_by_the_delay_the_last_bluetooth_headphones_had() {
+        let stage = Reconnected::stage();
+        *locked(&stage.change) = DeviceChange::TakenOver;
+        stage.bluetooth.store(true, Ordering::SeqCst);
+        follow_the_cursor::<Reconnected>(BLUETOOTH_DELAY, BLUETOOTH_DELAY);
+    }
+
+    scene!(
+        Quick,
+        Some(Duration::from_secs(1)),
+        Duration::from_millis(200)
+    );
+
+    #[test]
+    fn follows_bluetooth_headphones_of_a_short_delay_in_the_end() {
+        let stage = Quick::stage();
+        let (native, seen) = start::<Quick>(DELAY);
+        *locked(&stage.delay) = 2.0 * DELAY;
+        connect_bluetooth(stage);
+        seen.wait_reopened();
+        stage.pass(Duration::from_millis(1_400));
+        let until = stage.now_ms() - 100.0;
+        drop(native);
+        let from = until - 200.0;
+        let sounds = milliseconds(from, until).any(|time| stage.at(time) != 0.0);
+        assert!(sounds, "the song is silent on the headphones");
+        let judged = Cursors::read(&seen, from, until)
+            .judge(until, |time, cursor| is_heard(stage.at(time), cursor));
+        assert_eq!(judged, Ok(()), "the song from -200");
     }
 
     scene!(Sooner);

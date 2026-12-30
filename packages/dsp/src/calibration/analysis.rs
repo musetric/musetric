@@ -1,3 +1,5 @@
+use super::{purity::is_click, schedule::CLICK_COUNT};
+
 const CLEAR_CLICK_RATIO: f64 = 10.0;
 const FAINT_CLICK_RATIO: f64 = 7.0;
 const NOISY_ROOM_LEVEL: f64 = 0.01;
@@ -11,6 +13,7 @@ pub struct Peak {
     pub onset_frame: f64,
     pub peak_value: f64,
     pub noise_value: f64,
+    pub tone: f64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,7 +76,15 @@ fn delay(peak: &Peak) -> f64 {
 fn click_frame_counts(peaks: &[Peak], ratio: f64) -> Vec<f64> {
     peaks
         .iter()
-        .filter(|peak| stands_above(peak, ratio))
+        .filter(|peak| stands_above(peak, ratio) && is_click(peak.tone))
+        .map(delay)
+        .collect()
+}
+
+fn sound_frame_counts(peaks: &[Peak]) -> Vec<f64> {
+    peaks
+        .iter()
+        .filter(|peak| stands_above(peak, CLEAR_CLICK_RATIO))
         .map(delay)
         .collect()
 }
@@ -103,8 +114,7 @@ fn agreeing(frame_counts: &[f64], sample_rate: f64) -> Vec<f64> {
         .collect()
 }
 
-#[must_use]
-pub fn verdict(peak: &Peak) -> Verdict {
+fn loudness(peak: &Peak) -> Verdict {
     if stands_above(peak, CLEAR_CLICK_RATIO) {
         return Verdict::Clear;
     }
@@ -116,7 +126,27 @@ pub fn verdict(peak: &Peak) -> Verdict {
 }
 
 #[must_use]
+pub fn verdict(peak: &Peak) -> Verdict {
+    if is_click(peak.tone) {
+        loudness(peak)
+    } else {
+        Verdict::Missed
+    }
+}
+
+fn every_sound_agrees(peaks: &[Peak], sample_rate: f64) -> bool {
+    agreeing(&sound_frame_counts(peaks), sample_rate).len() == CLICK_COUNT
+}
+
+fn is_click_heard(peaks: &[Peak]) -> bool {
+    peaks.iter().any(|peak| verdict(peak) != Verdict::Missed)
+}
+
+#[must_use]
 pub fn verdicts(peaks: &[Peak], sample_rate: f64) -> Vec<Verdict> {
+    if every_sound_agrees(peaks, sample_rate) {
+        return peaks.iter().map(loudness).collect();
+    }
     let judged: Vec<Verdict> = peaks.iter().map(verdict).collect();
     let clear = click_frame_counts(peaks, CLEAR_CLICK_RATIO);
     if clear.len() < MINIMUM_CLICK_COUNT {
@@ -140,7 +170,12 @@ pub fn verdicts(peaks: &[Peak], sample_rate: f64) -> Vec<Verdict> {
 
 #[must_use]
 pub fn outcome(peaks: &[Peak], sample_rate: f64) -> Outcome {
-    let clear = click_frame_counts(peaks, CLEAR_CLICK_RATIO);
+    let sounds = sound_frame_counts(peaks);
+    let clear = if every_sound_agrees(peaks, sample_rate) {
+        sounds.clone()
+    } else {
+        click_frame_counts(peaks, CLEAR_CLICK_RATIO)
+    };
     let measured = agreeing(&clear, sample_rate);
     if measured.len() >= MINIMUM_CLICK_COUNT
         && let Some(latency) = median(&measured)
@@ -154,7 +189,7 @@ pub fn outcome(peaks: &[Peak], sample_rate: f64) -> Outcome {
     if faint.len() >= MINIMUM_CLICK_COUNT {
         return Outcome::Quiet;
     }
-    if clear.len() >= MINIMUM_CLICK_COUNT {
+    if sounds.len() >= MINIMUM_CLICK_COUNT && is_click_heard(peaks) {
         return Outcome::Unsteady;
     }
     let noise: Vec<f64> = peaks.iter().map(|peak| peak.noise_value).collect();

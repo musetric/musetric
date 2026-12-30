@@ -9,11 +9,18 @@ mod tests {
     const MILLISECOND: usize = RATE / 1_000;
     const DELAY: usize = 40 * MILLISECOND;
     const ECHO: f32 = 0.25;
+    const FAINT_ECHO: f32 = 0.015;
+    const CUT_SHORT_FRAMES: f32 = 240.0;
     const HISS: f32 = 0.002;
     const KNOCK: f32 = 0.0016;
     const KNOCK_FROM: usize = 260 * MILLISECOND;
     const KNOCK_LENGTH: usize = 5 * MILLISECOND;
     const KNOCK_PERIOD: f32 = 80.0 / 3.0;
+    const RATTLE: f32 = 0.08;
+    const RATTLE_FROM: usize = 350 * MILLISECOND;
+    const RATTLE_LENGTH: usize = 20 * MILLISECOND;
+    const EARLY_RATTLE: usize = 98 * MILLISECOND;
+    const LEAST_CLEAN_TONE: f64 = 0.75;
     const LEVEL_MS: usize = 10;
     const WARM_UP_NOTICES: usize = 3;
     const LAST_CLICK: usize = 4;
@@ -27,6 +34,14 @@ mod tests {
         click_index: Option<usize>,
         level: f64,
         quiet: Option<f64>,
+    }
+
+    struct Run {
+        levels: Vec<Reading>,
+        told: Vec<(usize, Verdict)>,
+        tones: Vec<f64>,
+        verdicts: Vec<Verdict>,
+        outcome: Outcome,
     }
 
     struct Heard {
@@ -46,13 +61,18 @@ mod tests {
         unit * HISS
     }
 
-    fn calibrate(room: impl Fn(usize, f32) -> f32) -> Heard {
+    fn run(loudness: f32, room: impl Fn(usize, f32) -> f32) -> Run {
+        run_through(|_| loudness, room)
+    }
+
+    fn run_through(speaker: impl Fn(usize) -> f32, room: impl Fn(usize, f32) -> f32) -> Run {
         let mut session = Session::new(at(RATE));
         session.start(0.0, 0.0);
         let mut seed = 7;
         let mut played = Vec::new();
         let mut levels = Vec::new();
         let mut told = Vec::new();
+        let mut tones = Vec::new();
         let mut done = None;
         while at(played.len()) < seconds() * at(RATE) + at(QUANTUM) {
             let start = played.len();
@@ -61,7 +81,7 @@ mod tests {
                     let echo = frame
                         .checked_sub(DELAY)
                         .and_then(|before| played.get(before))
-                        .map_or(0.0, |sample| sample * ECHO);
+                        .map_or(0.0, |sample| sample * speaker(frame - DELAY));
                     echo + room(frame, next_hiss(&mut seed))
                 })
                 .collect();
@@ -80,14 +100,17 @@ mod tests {
                 }),
                 Notice::Heard {
                     click_index,
+                    peak,
                     verdict,
-                    ..
                 }
                 | Notice::Closed {
                     click_index,
+                    peak,
                     verdict,
-                    ..
-                } => told.push((*click_index, *verdict)),
+                } => {
+                    told.push((*click_index, *verdict));
+                    tones.push(peak.tone);
+                }
                 Notice::Done {
                     verdicts, outcome, ..
                 } => {
@@ -97,15 +120,46 @@ mod tests {
             });
         }
         let (verdicts, outcome) = done.expect("the calibration ends");
-        assert_eq!(verdicts, vec![Verdict::Clear; LAST_CLICK + 1]);
+        Run {
+            levels,
+            told,
+            tones,
+            verdicts,
+            outcome,
+        }
+    }
+
+    fn measured(outcome: &Outcome) -> f64 {
         let Outcome::Measured { latency, .. } = outcome else {
             panic!("the clicks were not measured: {outcome:?}");
         };
+        *latency
+    }
+
+    fn calibrate(room: impl Fn(usize, f32) -> f32) -> Heard {
+        let run = run(ECHO, room);
+        assert_eq!(run.verdicts, vec![Verdict::Clear; LAST_CLICK + 1]);
+        assert!(
+            run.tones.iter().all(|tone| *tone > LEAST_CLEAN_TONE),
+            "{:?}",
+            run.tones
+        );
         Heard {
-            levels,
-            told,
-            latency,
+            latency: measured(&run.outcome),
+            levels: run.levels,
+            told: run.told,
         }
+    }
+
+    fn rattle(frame: usize, hiss: f32, clicks: usize) -> f32 {
+        let rattles = frame
+            .checked_sub(RATTLE_FROM)
+            .is_some_and(|after| after / RATE < clicks && after % RATE < RATTLE_LENGTH);
+        if rattles { hiss / HISS * RATTLE } else { hiss }
+    }
+
+    fn missed(told: &[(usize, Verdict)]) -> bool {
+        told.iter().all(|(_, verdict)| *verdict == Verdict::Missed)
     }
 
     fn knock(frame: usize) -> f32 {
@@ -209,5 +263,45 @@ mod tests {
             .collect();
         assert_eq!(heard.told, clear);
         assert!((heard.latency - known.latency).abs() < 1.0);
+    }
+
+    #[test]
+    fn does_not_take_a_sound_of_the_room_for_a_click() {
+        let heard = run(0.0, |frame, hiss| rattle(frame, hiss, LAST_CLICK));
+        assert!(missed(&heard.told), "{:?} {:?}", heard.told, heard.tones);
+        assert_eq!(heard.verdicts, vec![Verdict::Missed; LAST_CLICK + 1]);
+        assert_eq!(heard.outcome, Outcome::Silent);
+    }
+
+    #[test]
+    fn hears_a_click_after_a_sound_of_the_room() {
+        let known = calibrate(|_, hiss| hiss);
+        let heard = calibrate(|frame, hiss| rattle(frame + EARLY_RATTLE, hiss, LAST_CLICK + 1));
+        assert_eq!(heard.told, known.told);
+        assert!((heard.latency - known.latency).abs() < 1.0);
+    }
+
+    #[test]
+    fn hears_the_clicks_that_a_speaker_cuts_short_in_a_room_with_sounds() {
+        let speaker = |played: usize| {
+            let frames = (played + RATE - 250 * MILLISECOND) % RATE;
+            let since = f32::from(u16::try_from(frames).expect("16 bits"));
+            FAINT_ECHO * libm::expf(-since / CUT_SHORT_FRAMES)
+        };
+        let heard = run_through(speaker, |frame, hiss| rattle(frame, hiss, 1));
+        let mut clicks = vec![Verdict::Clear; LAST_CLICK + 1];
+        clicks[0] = Verdict::Missed;
+        assert_eq!(heard.verdicts, clicks, "{:?}", heard.tones);
+        let late = measured(&heard.outcome) - at(DELAY);
+        assert!((0.0..at(3 * MILLISECOND)).contains(&late), "{late}");
+    }
+
+    #[test]
+    fn measures_five_clicks_that_agree_where_a_device_blurs_their_tone() {
+        let heard = run(0.0, |frame, hiss| rattle(frame, hiss, LAST_CLICK + 1));
+        assert!(missed(&heard.told), "{:?} {:?}", heard.told, heard.tones);
+        assert_eq!(heard.verdicts, vec![Verdict::Clear; LAST_CLICK + 1]);
+        let late = measured(&heard.outcome) - at(100 * MILLISECOND);
+        assert!((0.0..at(3 * MILLISECOND)).contains(&late), "{late}");
     }
 }

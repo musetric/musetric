@@ -397,6 +397,13 @@ impl AudioThread {
         self.held_callback().take_changes();
     }
 
+    pub(crate) fn take_waiting_changes(&self) {
+        let mut callback = self.held_callback();
+        if callback.has_changes() {
+            callback.take_changes();
+        }
+    }
+
     pub(crate) fn has_turn(&self) -> bool {
         self.turn.taken.load(Ordering::Acquire)
     }
@@ -687,6 +694,11 @@ pub trait Output: Sized {
         false
     }
 
+    #[must_use]
+    fn is_bluetooth(&self) -> bool {
+        false
+    }
+
     fn position(&self) -> Option<Position>;
 
     fn underruns(&self) -> i32;
@@ -719,6 +731,7 @@ mod tests {
         nanos: 2_000_000_000,
         written: 98_000.0,
         read_nanos: 2_010_000_000,
+        ahead: 0.0,
         xruns: 0,
         allocations: 0,
         buffer_frames: 0,

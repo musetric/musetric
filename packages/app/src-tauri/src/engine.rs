@@ -159,10 +159,8 @@ impl Page for PageChannel {
             "type": "clock",
             "frame": clock.frame,
             "nanos": clock.nanos,
-            "written": clock.written,
-            "readNanos": clock.read_nanos,
+            "aheadFrames": clock.ahead,
             "xruns": clock.xruns,
-            "bufferFrames": clock.buffer_frames,
             "burstFrames": clock.burst_frames,
             "processed": clock.processed,
         });
@@ -443,7 +441,10 @@ fn open_engine<R: Runtime>(
     #[cfg(target_os = "android")]
     remote::follow(app, native.remote())?;
     #[cfg(target_os = "ios")]
-    engine.follow(Some(SystemWatch::follow(&native.remote())))?;
+    engine.follow(Some(SystemWatch::follow(
+        &native.remote(),
+        &native.monitoring(),
+    )))?;
     #[cfg(target_os = "macos")]
     engine.follow(Some(SystemWatch::follow(
         &native.remote(),

@@ -7,6 +7,7 @@
 )]
 
 mod calibration;
+mod covered;
 mod fake;
 mod loop_tries;
 mod microphone;

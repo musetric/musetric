@@ -1,5 +1,5 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     num::NonZeroI32,
     sync::{Arc, Mutex, atomic::Ordering, mpsc::Sender},
     thread,
@@ -29,6 +29,8 @@ const REOPEN_WAIT: Duration = Duration::from_secs(2);
 const REOPEN_PAUSE: Duration = Duration::from_millis(20);
 const EARLY_FRAMES: f64 = 240.0;
 const STAND_FRAMES: f64 = 480.0;
+pub(crate) const BLUETOOTH_DELAY_FRAMES: f64 = 12_000.0;
+const BLUETOOTH_SETTLES: Duration = Duration::from_secs(1);
 const CLOSED: &str = "the output was closed";
 const CHOSEN: &str = "another output was chosen";
 
@@ -53,14 +55,20 @@ impl Heard {
 #[derive(Clone, Copy)]
 struct Settling {
     before: Option<f64>,
+    supposed: Option<Heard>,
     since: i64,
     lasts: Duration,
 }
 
 impl Settling {
-    fn expected(&self, delay: f64, now: i64) -> Option<f64> {
+    fn expected(&self, delay: f64, calm: bool, now: i64) -> Option<f64> {
         self.before.filter(|before| {
-            delay < before - EARLY_FRAMES && time_between(self.since, now) < self.lasts
+            let early = if self.supposed.is_some() {
+                !calm || delay < before / 2.0
+            } else {
+                delay < before - EARLY_FRAMES
+            };
+            early && time_between(self.since, now) < self.lasts
         })
     }
 
@@ -68,7 +76,7 @@ impl Settling {
         let known = self
             .before
             .is_some_and(|before| delay >= before - EARLY_FRAMES);
-        self.expected(delay, now).is_some() || (climbs && !known)
+        self.expected(delay, !climbs, now).is_some() || (climbs && !known)
     }
 }
 
@@ -242,6 +250,10 @@ impl Asked {
     }
 }
 
+fn delay_at(position: &Position, at: f64) -> f64 {
+    frames_to_f64(position.written) - at - nanos_to_frames(position.written_nanos - position.nanos)
+}
+
 fn stand_frames(granted: &Granted) -> f64 {
     STAND_FRAMES.max(f64::from(granted.buffer_frames + granted.burst_frames))
 }
@@ -306,6 +318,18 @@ impl<O: Output> Stream<O> {
             .is_some_and(|(silence, time)| silence.lasted(time, O::clock_nanos()))
     }
 
+    fn base(&self) -> f64 {
+        self.base - self.audio.silent_without_turn()
+    }
+
+    fn suppose(&self, position: &Position, steadied: f64, now: i64) -> Option<f64> {
+        let settling = self.settling?;
+        let supposed = settling.supposed?;
+        let calm = self.steady.calm(position.written_nanos);
+        settling.expected(delay_at(position, steadied), calm, now)?;
+        Some(supposed.at(position.nanos) - self.base())
+    }
+
     fn follow_stand(&mut self, found: Asked, plays: bool, now: i64) -> Option<f64> {
         let path = &self.output.granted().path;
         let asked = Asked::follow(self.asked, found, path, now);
@@ -337,7 +361,7 @@ fn find_entry<O: Output>(
     let delay = position.map(|found| {
         let sounds = frames_to_f64(found.frame) + nanos_to_frames(now - found.nanos);
         let told = (silent - sounds).max(0.0);
-        settling.expected(told, now).unwrap_or(told)
+        settling.expected(told, false, now).unwrap_or(told)
     });
     let known = delay.unwrap_or(0.0);
     Entry {
@@ -425,6 +449,7 @@ pub(crate) struct OutputThread {
     pub(crate) data: Arc<Mutex<Data>>,
     pub(crate) device_id: RefCell<Option<String>>,
     pub(crate) heard_through: RefCell<Option<Granted>>,
+    pub(crate) bluetooth_delay: Cell<f64>,
 }
 
 impl OutputThread {
@@ -492,7 +517,7 @@ impl OutputThread {
                     let built_in = opened.output.is_built_in_speaker();
                     let met = self.meet_output(granted, built_in, loss.met.told);
                     loss.met.stopped |= met.stopped;
-                    let settling = self.settle::<O>(granted, heard);
+                    let settling = self.settle(&opened.output, heard);
                     return Ok(opened.start(heard, settling, passed));
                 }
                 Err(failed) => failed,
@@ -514,14 +539,25 @@ impl OutputThread {
         Err(passed.join("; "))
     }
 
-    fn settle<O: Output>(&self, granted: &Granted, heard: Option<Heard>) -> Settling {
+    fn settle<O: Output>(&self, output: &O, heard: Option<Heard>) -> Settling {
+        let since = O::clock_nanos();
+        if output.is_bluetooth() && heard.is_some() {
+            return Settling {
+                before: Some(self.bluetooth_delay.get()),
+                supposed: heard,
+                since,
+                lasts: BLUETOOTH_SETTLES,
+            };
+        }
+        let granted = output.granted();
         let same =
             self.heard_through.borrow().as_ref().is_some_and(|last| {
                 last.path == granted.path && last.device_id == granted.device_id
             });
         Settling {
             before: heard.filter(|_| same).map(|last| last.delay),
-            since: O::clock_nanos(),
+            supposed: None,
+            since,
             lasts: O::SETTLES,
         }
     }
@@ -826,7 +862,9 @@ impl OutputThread {
     }
 
     fn pass_time<O: Output>(&self, heard: Option<Heard>) {
-        if let Some(last) = heard {
+        if self.audio.records() {
+            self.audio.take_waiting_changes();
+        } else if let Some(last) = heard {
             self.audio.pass_until(last.at(O::clock_nanos()));
         }
     }
@@ -882,7 +920,9 @@ impl OutputThread {
         };
         stream.silence = Silence::follow(stream.silence, plays, &position, now);
         let burst = f64::from(stream.output.granted().burst_frames);
-        let at = stream.steady.follow(&position, burst);
+        let steadied = stream.steady.follow(&position, burst);
+        let supposed = stream.suppose(&position, steadied, now);
+        let at = supposed.unwrap_or(steadied);
         let stand = stream.follow_stand(Asked::of(&position, at), plays, now);
         let Some((busy, recovery)) = stream.audio.clock_busy() else {
             return;
@@ -895,13 +935,14 @@ impl OutputThread {
         let heard = stream.unheard.place(at, stand);
         let asked = stream.asked.map_or(at, |last| last.heard);
         stream.unheard.forget_until(at.min(asked));
-        let base = stream.base - stream.audio.silent_without_turn();
+        let base = stream.base();
         let frame = base + heard.frame;
         let written = base - busy.frames + frames_to_f64(position.written);
         let nanos = position.nanos;
-        let ahead = frames_to_f64(position.written) - at;
-        let delay = ahead - nanos_to_frames(position.written_nanos - nanos);
-        if let Some(settling) = stream.settling {
+        let delay = delay_at(&position, at);
+        if supposed.is_none()
+            && let Some(settling) = stream.settling
+        {
             let climbs = stream.steady.climbs(position.written_nanos, burst);
             if settling.waits(delay, climbs, now) {
                 return;
@@ -910,6 +951,9 @@ impl OutputThread {
             let granted = stream.output.granted().clone();
             self.heard_through.replace(Some(granted));
         }
+        if stream.settling.is_none() && stream.output.is_bluetooth() {
+            self.bluetooth_delay.set(delay);
+        }
         stream.heard = Some(Heard {
             frame,
             nanos,
@@ -917,11 +961,15 @@ impl OutputThread {
         });
         stream.clocked = true;
         let granted = stream.output.granted();
+        if heard.told.is_none() {
+            stream.steady.fill(&position);
+        }
         let clock = Clock {
             frame,
             nanos,
             written,
             read_nanos: position.written_nanos,
+            ahead: stream.steady.ahead(at, nanos),
             xruns: stream.all_underruns(),
             allocations: self.audio.allocations(),
             buffer_frames: granted.buffer_frames,
@@ -950,7 +998,7 @@ mod tests {
 
     use musetric_dsp::player::{Command, PlayerCommandKind};
 
-    use super::{Opened, OutputThread, Settling, Stream};
+    use super::{BLUETOOTH_DELAY_FRAMES, Opened, OutputThread, Settling, Stream};
     use crate::{
         messenger::{Noted, Page, Shared},
         output::{AudioThread, Failure, Granted, Output, Position},
@@ -1043,6 +1091,7 @@ mod tests {
             data,
             device_id: RefCell::new(None),
             heard_through: RefCell::new(None),
+            bluetooth_delay: Cell::new(BLUETOOTH_DELAY_FRAMES),
         };
         let opened = Opened {
             output,
@@ -1054,6 +1103,7 @@ mod tests {
             None,
             Settling {
                 before: None,
+                supposed: None,
                 since: 0,
                 lasts: Duration::ZERO,
             },

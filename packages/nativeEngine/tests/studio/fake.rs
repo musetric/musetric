@@ -33,7 +33,7 @@ use musetric_native_engine::{
 
 use crate::monitoring::kind_of;
 
-const STAGES: usize = 175;
+const STAGES: usize = 201;
 const SLOW_REOPENING: usize = 107;
 const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
@@ -44,7 +44,7 @@ const LONGEST_CATCH_UP: Duration = Duration::from_millis(50);
 const fn rest_of(stage: usize) -> Option<Duration> {
     match stage {
         89 | 113 | 157 | 159 | 161 => Some(Duration::from_millis(200)),
-        90 | 102 | 103 | 104 | 154 | 156 | 158 | 160 | 162 | 163 | 165 | 166 | 173 => {
+        90 | 102..=104 | 154 | 156 | 158 | 160 | 162 | 163 | 165 | 166 | 173 | 175..=195 | 197 => {
             Some(Duration::ZERO)
         }
         _ => None,
@@ -113,6 +113,7 @@ pub(crate) struct Stage {
     pub(crate) opening_held: AtomicBool,
     pub(crate) clock_runs_while_held: AtomicBool,
     pub(crate) stalls_after_closing: AtomicBool,
+    pub(crate) frames_to_close: AtomicI64,
     pub(crate) late_at_turn: AtomicU64,
     pub(crate) opening_refused: AtomicBool,
     pub(crate) plays_meanwhile: AtomicBool,
@@ -132,6 +133,8 @@ pub(crate) struct Stage {
     pub(crate) unit: Mutex<UnitInput<()>>,
     pub(crate) unit_hears: AtomicBool,
     pub(crate) unit_refuses_input: AtomicBool,
+    pub(crate) refusal_held: AtomicBool,
+    pub(crate) refusing: AtomicBool,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -172,6 +175,7 @@ impl Stage {
             opening_held: AtomicBool::new(false),
             clock_runs_while_held: AtomicBool::new(false),
             stalls_after_closing: AtomicBool::new(false),
+            frames_to_close: AtomicI64::new(0),
             late_at_turn: AtomicU64::new(0),
             opening_refused: AtomicBool::new(false),
             plays_meanwhile: AtomicBool::new(false),
@@ -191,6 +195,8 @@ impl Stage {
             unit: Mutex::new(UnitInput::new(HEARS, UNHEARD)),
             unit_hears: AtomicBool::new(false),
             unit_refuses_input: AtomicBool::new(false),
+            refusal_held: AtomicBool::new(false),
+            refusing: AtomicBool::new(false),
         }
     }
 
@@ -291,11 +297,16 @@ impl Stage {
         let kind = kind_of(&device).expect("a unit plays to an output of a known kind");
         let mut unit = held(&self.unit);
         let hears = unit.open(kind, failure.clone()) != Wanted::Nothing;
+        drop(unit);
         if hears && self.unit_refuses_input.load(SeqCst) {
-            unit.fail_opening(true);
+            let held_since = Instant::now();
+            self.refusing.store(true, SeqCst);
+            while self.refusal_held.load(SeqCst) && held_since.elapsed() < LONGEST_HOLD {
+                thread::sleep(Duration::from_millis(1));
+            }
+            held(&self.unit).fail_opening(true);
             return Err("the unit does not start with its input".to_owned());
         }
-        drop(unit);
         self.unit_hears.store(hears, SeqCst);
         Ok(())
     }
@@ -636,6 +647,8 @@ impl<const N: usize> Drop for Speaker<N> {
             thread.join().ok();
         }
         STAGE[N].close_unit();
+        let passed = STAGE[N].frames_to_close.load(SeqCst);
+        STAGE[N].written.fetch_add(passed, SeqCst);
         STAGE[N].note("speaker closed");
         let stalled = Instant::now();
         while STAGE[N].stalls_after_closing.load(SeqCst)

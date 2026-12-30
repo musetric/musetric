@@ -2,7 +2,7 @@ use std::{
     num::NonZeroI32,
     sync::{Arc, Mutex, atomic::Ordering::SeqCst, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use musetric_dsp::player::PlayerCommandKind;
@@ -29,7 +29,7 @@ const TIMED_BURST: i64 = 480;
 const TIMED_LATENCY: f64 = 960.0;
 const TIMED_NUMBER: f64 = TIMED_LATENCY + TIMED_BURST as f64 + OUTPUT_LAG as f64 + UNTOLD as f64;
 const HEADPHONES: &str = "3";
-const SPEAKER: &str = "4";
+pub(crate) const SPEAKER: &str = "4";
 const INTERFACE: &str = "8";
 const LOOP: i64 = 480;
 const EARBUDS: f32 = 0.003_16;
@@ -37,13 +37,15 @@ const LOUD_ROOM: f32 = 0.001_41;
 const DEFAULT_LEVEL: f32 = 8.0;
 const PHONE_LEVEL: f32 = 28.0;
 const LONGER_THAN_A_PAUSE: Duration = Duration::from_secs(4);
-const SOME_ROUTE_READS: Duration = Duration::from_millis(500);
+pub(crate) const SOME_ROUTE_READS: Duration = Duration::from_millis(500);
+const STALL: Duration = Duration::from_secs(1);
+const STALLED_OUTPUT: i64 = 3_000;
 const PROBES_FRAMES: usize = 960_000;
 const SETTLING_FRAMES: usize = 4_800;
 
 const STALLED_FRAMES: i64 = 3_120;
 
-struct Lips<const N: usize> {
+pub(crate) struct Lips<const N: usize> {
     next: i64,
     mouth: i64,
 }
@@ -74,7 +76,7 @@ impl<const N: usize> Drop for Lips<N> {
     }
 }
 
-struct Mouth<const N: usize> {
+pub(crate) struct Mouth<const N: usize> {
     granted: GrantedInput,
     behind: bool,
     mode: InputMode,
@@ -82,7 +84,7 @@ struct Mouth<const N: usize> {
     joined: Option<Arc<()>>,
 }
 
-struct AwaitedMouth<const N: usize>;
+pub(crate) struct AwaitedMouth<const N: usize>;
 
 impl<const N: usize> Drop for AwaitedMouth<N> {
     fn drop(&mut self) {
@@ -97,6 +99,10 @@ impl<const N: usize> FastInput for Mouth<N> {
     fn await_output(device_id: Option<&str>, usb_headphones: bool) -> AwaitedMouth<N> {
         held(&STAGE[N].unit).await_voice(device_id, usb_headphones);
         AwaitedMouth
+    }
+
+    fn refused_at() -> Option<Instant> {
+        held(&STAGE[N].unit).refused_at()
     }
 
     fn open(
@@ -197,9 +203,9 @@ pub(crate) fn kind_of(device_id: &str) -> Option<OutputKind> {
     }
 }
 
-type Heard = Result<f64, Refusal>;
+pub(crate) type Heard = Result<f64, Refusal>;
 
-fn request(
+pub(crate) fn request(
     most_frames: f64,
     lost: mpsc::Sender<String>,
     changed: mpsc::Sender<Heard>,
@@ -244,18 +250,18 @@ fn sounds<const N: usize>(from: usize) -> bool {
         .any(|sample| *sample != 0.0)
 }
 
-fn wait_for_sound<const N: usize>() {
+pub(crate) fn wait_for_sound<const N: usize>() {
     let from = STAGE[N].played_frames();
     wait_for("the voice", || sounds::<N>(from).then_some(()));
 }
 
-fn mouths<const N: usize>() -> (usize, usize) {
+pub(crate) fn mouths<const N: usize>() -> (usize, usize) {
     let log = STAGE[N].log();
     let count = |note: &str| log.iter().filter(|line| **line == note).count();
     (count("mouth opened"), count("mouth closed"))
 }
 
-fn rests<const N: usize>() -> usize {
+pub(crate) fn rests<const N: usize>() -> usize {
     STAGE[N]
         .log()
         .iter()
@@ -566,6 +572,40 @@ fn refuses_a_voice_later_than_its_rule() {
         (3, 1, 4)
     );
     assert!(!sounds::<45>(0), "a refused voice played");
+}
+
+fn stall_the_output<const N: usize>() {
+    STAGE[N].slower.store(STALLED_OUTPUT, SeqCst);
+    thread::spawn(|| {
+        thread::sleep(STALL);
+        STAGE[N].slower.store(0, SeqCst);
+    });
+}
+
+#[test]
+fn hears_a_voice_whose_output_was_late_only_for_a_stall() {
+    let studio = Studio::<196>::open();
+    let (changed, told) = mpsc::channel();
+    let monitoring = studio.native.monitoring();
+    stall_the_output::<196>();
+    let opened = monitoring.open::<Mouth<196>>(request(2_000.0, mpsc::channel().0, changed));
+    assert!(
+        matches!(opened, Ok(OpenedMonitoring::Heard { .. })),
+        "{opened:?}"
+    );
+    monitoring.leave_app(true);
+    let left = told.recv_timeout(Duration::from_secs(5));
+    assert_eq!(left, Ok(Err(Refusal::Left)));
+    stall_the_output::<196>();
+    monitoring.leave_app(false);
+    let back = told.recv_timeout(Duration::from_secs(5));
+    assert!(matches!(back, Ok(Ok(_))), "{back:?}");
+    wait_for_sound::<196>();
+    stall_the_output::<196>();
+    reopen_output(&studio, "6");
+    wait_for_sound::<196>();
+    let moved: Vec<_> = told.try_iter().filter_map(Result::err).collect();
+    assert_eq!(moved, [], "a stall was told");
 }
 
 #[test]
@@ -1101,10 +1141,10 @@ fn plays_the_voice_in_usb_headphones_without_a_probe_at_any_level() {
 }
 
 const EARBUDS_BY_AIR: &str = "5";
-const WIRED: &str = "6";
+pub(crate) const WIRED: &str = "6";
 const CHOSEN_MICROPHONE: &str = "the chosen microphone";
 
-fn put_on<const N: usize>(device: &str) {
+pub(crate) fn put_on<const N: usize>(device: &str) {
     let number = device.parse().expect("a number");
     STAGE[N].output_device.store(number, SeqCst);
 }
@@ -1113,11 +1153,11 @@ fn change_output<const N: usize>(code: NonZeroI32, device: &str) {
     move_the_output_by::<N>(code, device.parse().expect("a number"));
 }
 
-fn openings<const N: usize>() -> usize {
+pub(crate) fn openings<const N: usize>() -> usize {
     held(&STAGE[N].openings).len()
 }
 
-fn hears<const N: usize>() -> bool {
+pub(crate) fn hears<const N: usize>() -> bool {
     STAGE[N].unit_hears.load(SeqCst)
 }
 

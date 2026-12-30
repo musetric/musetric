@@ -404,6 +404,10 @@ impl AwaitedVoice {
     }
 }
 
+pub(super) fn voice_refused_at() -> Option<Instant> {
+    SLOT.lock().ok()?.input.refused_at()
+}
+
 impl Drop for AwaitedVoice {
     fn drop(&mut self) {
         if let Ok(mut slot) = SLOT.lock() {

@@ -30,12 +30,13 @@ export const createClickListeners = (
       }
     },
     onPeak: (message, latencyFrameCount) => {
-      const { clickIndex, verdict } = message;
+      const { clickIndex, peak, verdict } = message;
       if (verdict !== 'missed') {
         latencies.set(clickIndex, latencyFrameCount);
       }
       store.update((draft) => {
         draft.calibrationClicks[clickIndex] = verdict;
+        draft.calibrationTones[clickIndex] = peak.tone;
         if (latencies.size > 0) {
           const share = getMicrophoneShare(draft, [...latencies.values()]);
           draft.calibrationHeard = draft.calibrationClicks.map((_, index) => {

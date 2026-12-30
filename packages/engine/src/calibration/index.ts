@@ -151,6 +151,7 @@ export const createEngineCalibration = (
       );
       draft.calibrationClickIndex = -1;
       draft.calibrationHeard = [];
+      draft.calibrationTones = [];
       draft.calibrationError = undefined;
       draft.heardClick = draft.heardClick?.sure
         ? { ...draft.heardClick, recorded: false }
