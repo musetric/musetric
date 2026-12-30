@@ -45,22 +45,17 @@ class OutputVolumeArgs {
 }
 
 @TauriPlugin
-class EnginePlugin(private val activity: Activity) : Plugin(activity) {
+class EnginePlugin(activity: Activity) : Plugin(activity) {
+  private var host = activity as AppCompatActivity
   private val audioManager = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
   private val devices = AudioDevices(audioManager)
   private val mainHandler = Handler(Looper.getMainLooper())
-  private val losses = OutputLosses(activity, devices)
-  private val volume = OutputVolume(activity, audioManager)
+  private val losses = OutputLosses(activity.applicationContext, devices)
+  private val volume = OutputVolume(activity.applicationContext, audioManager)
   private val waitingForAccess = mutableListOf<Invoke>()
   private val accessAnswers = activity.getSharedPreferences(ACCESS_KEY, Context.MODE_PRIVATE)
   private var changes: Channel? = null
-  private val permission: ActivityResultLauncher<String> =
-    (activity as AppCompatActivity).activityResultRegistry.register(
-      PERMISSION_KEY,
-      ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-      answerAccess(granted)
-    }
+  private var permission = askThrough(host)
 
   private val deviceCallback =
     object : AudioDeviceCallback() {
@@ -83,11 +78,21 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     volume.follow()
   }
 
+  override fun onResume(activity: AppCompatActivity) {
+    if (host != activity) {
+      host = activity
+      permission = askThrough(activity)
+    }
+  }
+
   override fun onDestroy(activity: AppCompatActivity) {
+    permission.unregister()
+    if (activity.isChangingConfigurations) {
+      return
+    }
     audioManager.unregisterAudioDeviceCallback(deviceCallback)
     losses.release()
     volume.release()
-    permission.unregister()
   }
 
   @Command
@@ -114,7 +119,7 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     }
     waitingForAccess.add(invoke)
     if (waitingForAccess.size == 1) {
-      activity.runOnUiThread { permission.launch(Manifest.permission.RECORD_AUDIO) }
+      host.runOnUiThread { permission.launch(Manifest.permission.RECORD_AUDIO) }
     }
   }
 
@@ -130,11 +135,11 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun openMicrophoneSettings(invoke: Invoke) {
     accessAnswers.edit().remove(REFUSED).apply()
-    activity.runOnUiThread {
-      activity.startActivity(
+    host.runOnUiThread {
+      host.startActivity(
         Intent(
           Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-          Uri.fromParts("package", activity.packageName, null),
+          Uri.fromParts("package", host.packageName, null),
         ),
       )
     }
@@ -172,8 +177,16 @@ class EnginePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().put("stays", losses.stays(args.deviceId)))
   }
 
+  private fun askThrough(activity: AppCompatActivity): ActivityResultLauncher<String> =
+    activity.activityResultRegistry.register(
+      PERMISSION_KEY,
+      ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+      answerAccess(granted)
+    }
+
   private fun hasAccess() =
-    ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
+    ContextCompat.checkSelfPermission(host, Manifest.permission.RECORD_AUDIO) ==
       PackageManager.PERMISSION_GRANTED
 
   private fun access(): String {

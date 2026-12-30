@@ -21,9 +21,14 @@ const describeClicks = (state: EngineState) =>
   state.calibrationClicks
     .map((click, index) => {
       const late = state.calibrationHeard[index];
-      return late === undefined
-        ? click
-        : `${click} ${Math.round(toSeconds(late) * 1000)} ms`;
+      const tone = state.calibrationTones.at(index);
+      return [
+        click,
+        late !== undefined && `${Math.round(toSeconds(late) * 1000)} ms`,
+        tone !== undefined && `tone ${tone.toFixed(2)}`,
+      ]
+        .filter(Boolean)
+        .join(' ');
     })
     .join(', ');
 
