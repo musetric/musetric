@@ -6,8 +6,6 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   private var mainWebView: WebView? = null
@@ -43,7 +41,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     mainWebView = webView
-    applyWebViewInsets(webView)
+    attachPageInsets(this, webView)
     shareDownloads(this, webView)
     attachMediaSession(this, webView)
     attachPlaybackRefreshRate(this, webView)
@@ -53,19 +51,5 @@ class MainActivity : TauriActivity() {
     attachSystemBack(this, webView)
     attachSystemGestures(webView)
     receivedSongs.attach(webView)
-  }
-
-  private fun applyWebViewInsets(webView: WebView) {
-    val insetTypes =
-      WindowInsetsCompat.Type.systemBars() or
-        WindowInsetsCompat.Type.displayCutout() or
-        WindowInsetsCompat.Type.ime()
-    ViewCompat.setOnApplyWindowInsetsListener(webView) { view, windowInsets ->
-      val insets = windowInsets.getInsets(insetTypes)
-      val container = view.parent as? ViewGroup ?: view
-      container.setPadding(insets.left, insets.top, insets.right, insets.bottom)
-      WindowInsetsCompat.CONSUMED
-    }
-    ViewCompat.requestApplyInsets(webView)
   }
 }
