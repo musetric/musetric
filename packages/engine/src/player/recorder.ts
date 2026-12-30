@@ -1,13 +1,11 @@
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
-import {
-  type EngineAudioSession,
-  type EngineMicrophone,
-} from '../audioSession/engineAudioSession.js';
+import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { applyInputLatencyEstimate } from '../calibration/estimate.js';
-import { whenOutputChosen } from '../calibration/outputChosen.js';
 import { watchSungTake } from '../calibration/sungTake.js';
 import { type Store } from '../common/store.js';
 import { type EngineProject } from '../project/index.js';
+import { type EngineRouteRuns } from '../route/index.js';
+import { whenOutputChosen } from '../route/outputChosen.js';
 import {
   type EngineState,
   getActiveRecording,
@@ -16,42 +14,24 @@ import {
   isPlaying,
 } from '../state.js';
 import { takeHeadroomDb, writtenGainOf } from '../voiceLevel/level.js';
-import { type AudioThreadInput, type ConnectedMicrophone } from './input.js';
+import { type AudioThreadInput } from './input.js';
 import { settleLoopTry } from './loopTry.js';
 import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
-import { watchTakePreparation } from './preparation.js';
-import { playPressed, type Press } from './pressPlay.js';
+import { playPressed } from './pressPlay.js';
 import { type EngineSeeks } from './seeks.js';
 import {
   closeTakeMicrophone,
   isStopRequested,
   prepareTakeMicrophone,
 } from './takeMicrophone.js';
+import {
+  keepSungPass,
+  openTakeSession,
+  type RecordingSession,
+  type TakeRequest,
+} from './takeSession.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
-
-export type TakeRequest = {
-  projectId: number;
-  takeId: string;
-  startPlayback: Press | false;
-  pass?: { fromFrame: number; sungFrame: number; withoutSong?: boolean };
-};
-
-type RecordingSession = TakeRequest & {
-  passKept: boolean;
-  tempoRatio: number;
-  initializePromise: Promise<void>;
-  stopPromise?: Promise<void>;
-  playsOn?: boolean;
-  stopRequested: boolean;
-  stopped: PromiseWithResolvers<void>;
-  started: boolean;
-  finishTake?: () => Promise<void>;
-  microphone?: EngineMicrophone;
-  connected?: ConnectedMicrophone;
-  unsubscribeRecordingGain?: () => void;
-  unsubscribePlayback?: () => void;
-};
 
 export type EngineRecorder = {
   isCurrentTake: (takeId: string) => boolean;
@@ -68,6 +48,7 @@ export type CreateEngineRecorderOptions = {
   sampleRate: number;
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
+  route: EngineRouteRuns;
   store: Store<EngineState>;
   position: EnginePosition;
   seeks: EngineSeeks;
@@ -81,10 +62,11 @@ export const createEngineRecorder = (
   options: CreateEngineRecorderOptions,
 ): EngineRecorder => {
   const { input, outputClock, audioSession, store, getProject } = options;
-  const { getEnginePlayback, seeks } = options;
+  const { route, position, getEnginePlayback, seeks } = options;
   let currentSession: RecordingSession | undefined = undefined;
 
   const requestStop = (session: RecordingSession) => {
+    session.onRoute.end();
     session.stopRequested = true;
     session.stopped.resolve();
   };
@@ -93,16 +75,19 @@ export const createEngineRecorder = (
     if (!session.pass) {
       return;
     }
+    const keep = session.passKept && !session.isDropped();
+    session.onRoute.tellKept(keep);
     await settleLoopTry({
       store,
       project: getProject(),
       settled: session.started,
-      keep: session.passKept,
+      keep,
       tempoRatio: session.tempoRatio,
     });
   };
 
   const cleanupSession = (session: RecordingSession) => {
+    session.onRoute.end();
     session.connected?.disconnect();
     session.connected = undefined;
     session.unsubscribeRecordingGain?.();
@@ -137,10 +122,7 @@ export const createEngineRecorder = (
 
     const frameIndex = await getEnginePlayback().stop();
     const { revision } = seeks.read();
-    session.passKept ||=
-      store.get().loopTryPhase === 'writing' &&
-      session.pass !== undefined &&
-      frameIndex >= session.pass.sungFrame;
+    keepSungPass(session, store.get(), frameIndex);
 
     if (!session.started) {
       return;
@@ -207,12 +189,7 @@ export const createEngineRecorder = (
   };
 
   const initializeSession = async (session: RecordingSession) => {
-    const preparation = watchTakePreparation(store, () => {
-      if (!session.started && !isStopRequested(session)) {
-        requestStop(session);
-        tellUnrecordedTake(store, 'unstarted');
-      }
-    });
+    let unwatchLevel: (() => void) | undefined = undefined;
     try {
       const opened = await prepareTakeMicrophone({
         store,
@@ -236,7 +213,15 @@ export const createEngineRecorder = (
         return;
       }
 
-      preparation.watchLevel();
+      unwatchLevel = store.subscribe(
+        (current) => current.voiceLevel.gainDb,
+        () => {
+          if (!session.started && !isStopRequested(session)) {
+            requestStop(session);
+            tellUnrecordedTake(store, 'unstarted');
+          }
+        },
+      );
       const state = store.get();
       const keepSung = watchSungTake(store, options.sampleRate, session);
       const connected = input.connect(
@@ -255,7 +240,7 @@ export const createEngineRecorder = (
           recordingId: getActiveRecording(state)?.id,
           sampleRate: options.sampleRate,
           frameCount: state.frameCount ?? 0,
-          frameIndex: options.position.readClock(),
+          frameIndex: position.readClock(),
           revision: seeks.read().revision,
           latencyFrameCount: getRecordingLatencyFrameCount(state),
           inputLatencyFrameCount: getInputShareFrameCount(state),
@@ -266,7 +251,17 @@ export const createEngineRecorder = (
           pass: session.pass !== undefined,
           withoutSong: session.pass?.withoutSong,
         },
-        { project: getProject(), playback: getEnginePlayback(), microphone },
+        {
+          project: getProject(),
+          playback: getEnginePlayback(),
+          followMicrophone: (failed) => {
+            void microphone.whenLost?.().then(async () => {
+              if (!(await session.onRoute.askStopped())) {
+                failed();
+              }
+            });
+          },
+        },
       );
       session.finishTake = keepSung(finish);
       session.started = true;
@@ -300,7 +295,7 @@ export const createEngineRecorder = (
       }
       throw error;
     } finally {
-      preparation.unwatch();
+      unwatchLevel?.();
     }
   };
 
@@ -311,15 +306,13 @@ export const createEngineRecorder = (
     }
   };
 
-  const createSession = (request: TakeRequest): RecordingSession => ({
-    ...request,
-    passKept: false,
-    tempoRatio: store.get().tempoRatio,
-    initializePromise: Promise.resolve(),
-    stopRequested: false,
-    stopped: Promise.withResolvers<void>(),
-    started: false,
-  });
+  const openSession = (request: TakeRequest) =>
+    openTakeSession(request, {
+      store,
+      begin: route.begin,
+      isSounding: () => getEnginePlayback().readPlaying(),
+      readClock: position.readClock,
+    });
 
   const endCurrentTake = async (keepPlaying: boolean) => {
     if (currentSession) {
@@ -344,7 +337,7 @@ export const createEngineRecorder = (
         await running.initializePromise;
         return running.started;
       }
-      const session = createSession(request);
+      const session = openSession(request);
       currentSession = session;
       session.initializePromise = beginSession(session);
 

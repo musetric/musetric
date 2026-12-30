@@ -542,7 +542,7 @@ call into the platform's interface, and `lib.rs` names it `System`:
   took over. A code that `reopens` names, as when the iPhone's microphone joins
   its unit, opens the same attempt again rather than the next.
 - `change` tells by the code of a loss what became of the output:
-  `OutputChange::Gone` when it is no more, `TakenOver` when another took its
+  `DeviceChange::Gone` when it is no more, `TakenOver` when another took its
   place while it is still there, as when the user or the system chose another,
   and `Unknown`, which every platform answers until it tells more. The song stops
   for the first and follows the others. `change_unopened` tells the same by the

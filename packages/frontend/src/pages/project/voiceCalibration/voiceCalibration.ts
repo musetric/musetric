@@ -21,7 +21,7 @@ import {
   type VoiceName,
 } from './playPiece.js';
 import { type RecordedSong, recordPiece } from './recordPiece.js';
-import { isRouteLeft, logSinging, type Singing } from './singing.js';
+import { logSinging, type Singing } from './singing.js';
 import { getSongWords } from './songWords.js';
 import {
   initialState,
@@ -113,6 +113,7 @@ export const createVoiceCalibration = (
     ended: Partial<VoiceCalibrationState>,
   ) => {
     singing?.letGo();
+    singing?.onRoute.end();
     singing = undefined;
     store.setState({
       ...ended,
@@ -135,14 +136,20 @@ export const createVoiceCalibration = (
 
   const goBack = (missed?: UnheardVoice) => {
     const { piece, hand } = store.getState();
-    if (piece && singing) {
-      const { listening, ending } = singing;
-      endSinging(piece, {
-        missed: ending === 'stopped' ? undefined : missed,
-        listening,
-        hand: hand ?? singing.hand,
-      });
+    if (!piece || !singing) {
+      return;
     }
+    const { listening, ending } = singing;
+    if (ending === 'left') {
+      dropHeard();
+      endSinging(piece, { listening, hand: undefined });
+      return;
+    }
+    endSinging(piece, {
+      missed: ending === 'stopped' ? undefined : missed,
+      listening,
+      hand: hand ?? singing.hand,
+    });
   };
 
   const findSungTry = (state: EngineState) => {
@@ -157,9 +164,22 @@ export const createVoiceCalibration = (
     }
     store.setState({ step: 'measuring' });
     await engine.player.stop();
-    if (singing === ended && !findSungTry(engine.store.get())) {
-      logSinging(ended, undefined, readLevel().gainDb);
-      goBack();
+    const sungTry = findSungTry(engine.store.get());
+    const left = ended.ending === 'left';
+    if (singing !== ended || (sungTry && !left)) {
+      return;
+    }
+    if (sungTry) {
+      engine.player.deleteTry(sungTry.id);
+    }
+    logSinging(ended, undefined, readLevel().gainDb);
+    goBack();
+  };
+
+  const leaveRoute = () => {
+    if (singing) {
+      singing.ending = 'left';
+      void stopSinging();
     }
   };
 
@@ -174,29 +194,25 @@ export const createVoiceCalibration = (
     store.setState({ ...found, doubt });
   };
 
-  const hear = (state: EngineState) => {
-    const { heardTake, voiceLevel } = state;
-    const { piece } = store.getState();
-    const sungTry = findSungTry(state);
-    if (!piece || !singing || !sungTry || heardTake?.takeId !== sungTry.id) {
+  const hear = async (heardTake: EngineState['heardTake']) => {
+    const run = singing;
+    if (!run || !heardTake || (await run.onRoute.askStopped())) {
       return;
     }
-    const miss = (missed?: UnheardVoice) => {
-      engine.player.deleteTry(sungTry.id);
-      goBack(missed);
-    };
-    const { gainDb } = voiceLevel;
-    if (isRouteLeft(singing, voiceLevel)) {
-      logSinging(singing, undefined, gainDb);
-      miss();
+    const { piece } = store.getState();
+    const state = engine.store.get();
+    const sungTry = findSungTry(state);
+    if (!piece || singing !== run || heardTake.takeId !== sungTry?.id) {
       return;
     }
     const { runs } = heardTake;
-    const onSpeaker = singing.route.songReachesMicrophone;
+    const { gainDb } = state.voiceLevel;
+    const { onSpeaker } = run;
     const found = findVoice(song, runs, { gainDb, onSpeaker });
-    logSinging(singing, found, gainDb);
+    logSinging(run, found, gainDb);
     if ('missed' in found) {
-      miss(found.missed);
+      engine.player.deleteTry(sungTry.id);
+      goBack(found.missed);
       return;
     }
     dropHeard();
@@ -243,20 +259,10 @@ export const createVoiceCalibration = (
           void stopSinging();
         },
         voiceCame: followVoice,
-        takeHeard: hear,
-        levelChanged: () => {
-          const { step } = store.getState();
-          if (
-            step === 'singing' &&
-            singing &&
-            isRouteLeft(singing, readLevel())
-          ) {
-            singing.ending = 'left';
-            void stopSinging();
-          } else {
-            followLevel();
-          }
+        takeHeard: (state) => {
+          void hear(state.heardTake);
         },
+        levelChanged: followLevel,
       });
       return () => {
         closed = true;
@@ -265,6 +271,7 @@ export const createVoiceCalibration = (
           singing.ending = 'closed';
           logSinging(singing, undefined, readLevel().gainDb);
           singing.letGo();
+          singing.onRoute.end();
           singing = undefined;
         }
         dropWaitingTake();
@@ -293,10 +300,11 @@ export const createVoiceCalibration = (
         return;
       }
       placePiece(piece);
-      const { inputKey: key, songReachesMicrophone, ...level } = readLevel();
-      const presetDb = hand ?? level.gainDb;
+      const { songReachesMicrophone, gainDb, singerGainDb } = readLevel();
+      const presetDb = hand ?? gainDb;
       const run: Singing = {
-        route: { inputKey: key, songReachesMicrophone },
+        onRoute: engine.route.begin('volume', { stop: leaveRoute }),
+        onSpeaker: songReachesMicrophone,
         presetDb,
         hand,
         listening,
@@ -308,7 +316,7 @@ export const createVoiceCalibration = (
         step: 'singing',
         missed: undefined,
         hand: undefined,
-        finding: { gainDb: presetDb, markDb: level.singerGainDb },
+        finding: { gainDb: presetDb, markDb: singerGainDb },
         listening: 'both',
       });
       mix();

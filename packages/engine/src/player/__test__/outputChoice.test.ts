@@ -111,7 +111,7 @@ describe('a command while the browser switches to a chosen output', () => {
     'records a take pressed while the output still switches, the engine %s, its microphone open %s the switch, failed %s',
     async (engine, opened, failed) => {
       const used = failed ? undefined : 'usb';
-      const stage = await openLossStage(engine === 'native');
+      const stage = await openLossStage(engine);
       stage.list(without());
       await flush();
       const switches = holdSwitches(stage);

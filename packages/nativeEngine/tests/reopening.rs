@@ -23,8 +23,9 @@ mod tests {
         calibration::Notice,
         messenger::{Clock, Page},
         native::{Mount, Native, Piece, StemLayout, Take},
-        output::{AudioThread, Failure, Granted, Output, OutputChange, Position},
+        output::{AudioThread, Failure, Granted, Output, Position},
         pages::{Blob, Masters, Sound},
+        route::{DeviceChange, RouteChange},
     };
 
     const FRAMES_PER_MS: f64 = 48.0;
@@ -263,7 +264,7 @@ mod tests {
         early: Mutex<f64>,
         starts_early: Mutex<f64>,
         uneven: Mutex<f64>,
-        change: Mutex<OutputChange>,
+        change: Mutex<DeviceChange>,
         failure: Mutex<Option<Failure>>,
         streams: Mutex<Vec<Arc<Mutex<Heard>>>>,
         plays_meanwhile: AtomicBool,
@@ -280,7 +281,7 @@ mod tests {
                 early: Mutex::new(0.0),
                 starts_early: Mutex::new(0.0),
                 uneven: Mutex::new(0.0),
-                change: Mutex::new(OutputChange::Unknown),
+                change: Mutex::new(DeviceChange::Unknown),
                 failure: Mutex::new(None),
                 streams: Mutex::new(Vec::new()),
                 plays_meanwhile: AtomicBool::new(false),
@@ -511,23 +512,24 @@ mod tests {
             format!("lost with {code}")
         }
 
-        fn change(&self, code: NonZeroI32) -> OutputChange {
+        fn change(&self, code: NonZeroI32) -> DeviceChange {
             if code == GONE {
-                return OutputChange::Gone;
+                return DeviceChange::Gone;
             }
             *locked(&S::stage().change)
         }
 
-        fn change_unopened(code: NonZeroI32) -> OutputChange {
+        fn change_unopened(code: NonZeroI32) -> DeviceChange {
             if code == GONE {
-                OutputChange::Gone
+                DeviceChange::Gone
             } else {
-                OutputChange::Unknown
+                DeviceChange::Unknown
             }
         }
 
-        fn moved(&self) -> Option<String> {
-            locked(&self.heard).moved.then(|| "moved".to_owned())
+        fn moved(&self) -> Option<(String, DeviceChange)> {
+            let moved = locked(&self.heard).moved;
+            moved.then(|| ("moved".to_owned(), DeviceChange::TakenOver))
         }
 
         fn granted(&self) -> &Granted {
@@ -733,6 +735,8 @@ mod tests {
         fn closed(&self, reason: &str) {
             locked(&self.closures).push(reason.to_owned());
         }
+
+        fn route_changed(&self, _change: RouteChange) {}
 
         fn ask(&self, _number: u64) {}
 
@@ -1095,7 +1099,7 @@ mod tests {
 
     #[test]
     fn keeps_the_cursor_with_the_sound_on_an_output_that_took_over() {
-        *locked(&Switched::stage().change) = OutputChange::TakenOver;
+        *locked(&Switched::stage().change) = DeviceChange::TakenOver;
         follow_the_cursor::<Switched>(DELAY, DELAY);
     }
 
@@ -1117,7 +1121,7 @@ mod tests {
 
     #[test]
     fn keeps_the_cursor_with_the_sound_on_an_output_that_stood_untold_before_another_took_over() {
-        *locked(&Untold::stage().change) = OutputChange::TakenOver;
+        *locked(&Untold::stage().change) = DeviceChange::TakenOver;
         follow_the_cursor_over::<Untold>(DELAY, 9.0 * DELAY, Stage::stand_untold);
     }
 
@@ -1348,7 +1352,7 @@ mod tests {
     #[test]
     fn stops_where_it_was_heard_for_an_output_that_is_gone_and_plays_on_from_there() {
         let stage = Unplugged::stage();
-        *locked(&stage.change) = OutputChange::Gone;
+        *locked(&stage.change) = DeviceChange::Gone;
         let (native, seen) = start::<Unplugged>(9.0 * DELAY);
         let opened = stage.opened();
         stage.lose();
@@ -1393,7 +1397,7 @@ mod tests {
     #[test]
     fn stops_a_gone_output_where_the_sound_stopped_after_it_took_more_ahead() {
         let stage = Deeper::stage();
-        *locked(&stage.change) = OutputChange::Gone;
+        *locked(&stage.change) = DeviceChange::Gone;
         let (native, seen) = start::<Deeper>(9.0 * DELAY);
         let opened = stage.opened();
         locked(&stage.last_stream()).ahead += 20.0 * FRAMES_PER_MS;
@@ -1413,7 +1417,7 @@ mod tests {
 
     fn stop_where_the_sound_stood<S: Scene>(stand: impl Fn(&Stage) -> f64, judged_before: f64) {
         let stage = S::stage();
-        *locked(&stage.change) = OutputChange::Gone;
+        *locked(&stage.change) = DeviceChange::Gone;
         let (native, seen) = start::<S>(9.0 * DELAY);
         let opened = stage.opened();
         let lost = stand(stage);
@@ -1533,7 +1537,7 @@ mod tests {
     #[test]
     fn tells_the_page_of_the_stop_before_another_output_opens() {
         let stage = Pulled::stage();
-        *locked(&stage.change) = OutputChange::Gone;
+        *locked(&stage.change) = DeviceChange::Gone;
         let (native, seen) = start::<Pulled>(DELAY);
         let opened = stage.opened();
         let lost = stage.lose();
@@ -1619,7 +1623,7 @@ mod tests {
     #[test]
     fn follows_an_output_that_took_over_while_a_play_opened_the_other() {
         let stage = Chosen::stage();
-        *locked(&stage.change) = OutputChange::TakenOver;
+        *locked(&stage.change) = DeviceChange::TakenOver;
         let (native, _, opened) = rest_then_play::<Chosen>(Kind::Dies);
         stage.wait_sound();
         drop(native);
@@ -1631,7 +1635,7 @@ mod tests {
     #[test]
     fn stops_when_the_output_that_took_over_vanishes_while_it_opens() {
         let stage = Handed::stage();
-        *locked(&stage.change) = OutputChange::TakenOver;
+        *locked(&stage.change) = DeviceChange::TakenOver;
         let (native, seen) = start::<Handed>(DELAY);
         let opened = stage.opened();
         locked(&stage.script).push_back(Kind::Vanishes);

@@ -11,9 +11,9 @@ import {
   type EngineAudioSession,
   type NativePhone,
 } from '../audioSession/engineAudioSession.js';
-import { watchRoute } from '../common/routeWatch.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
+import { type EngineRoute } from '../route/index.js';
 import { type VoiceLevelState } from '../state.js';
 import { type VoiceLevelAudio } from './audio.js';
 import { readLeadOffsetDb } from './lead.js';
@@ -29,6 +29,7 @@ import {
 import { createVoiceLevelStore } from './store.js';
 
 const unrecorded = 'This engine records no voice';
+const routeChanged = 'The audio route changed during the voice level';
 const heardSong =
   'Through the built-in speaker the built-in microphone hears the song';
 
@@ -74,6 +75,7 @@ export type EngineVoiceListening = {
   sing: () => void;
   finish: () => Promise<VoiceLevelMeasure>;
   keep: () => boolean;
+  whenStopped: Promise<void>;
 };
 
 export type HeardBesideSinger = {
@@ -96,6 +98,7 @@ export type EngineVoiceLevel = {
 
 export type CreateEngineVoiceLevelOptions = {
   store: Store<EngineStoreState>;
+  route: Pick<EngineRoute, 'begin'>;
   audioSession: EngineAudioSession;
   audio: VoiceLevelAudio | undefined;
   sampleRate: number;
@@ -106,6 +109,7 @@ export const createEngineVoiceLevel = (
   options: CreateEngineVoiceLevelOptions,
 ): EngineVoiceLevel => {
   const { store, audioSession, audio, sampleRate, readPosition } = options;
+  const { route } = options;
   const kept = createVoiceLevelStore();
   let phone = noPhone;
   let skipped = false;
@@ -239,15 +243,11 @@ export const createEngineVoiceLevel = (
       if (store.get().voiceLevel.refused) {
         throw new Error(heardSong);
       }
-      let changed = false;
-      const routeChanged = () => changed;
-      const unwatch = watchRoute(store, () => {
-        changed = true;
-      });
+      const onRoute = route.begin('volume');
       const audioDevices = await audioSession
         .enumerateDevices()
         .catch((error: unknown) => {
-          unwatch();
+          onRoute.end();
           throw error;
         });
       const input = inputOf({ ...store.get(), audioDevices });
@@ -256,24 +256,24 @@ export const createEngineVoiceLevel = (
       const microphone = await audioSession
         .openMicrophone({ deviceId: input?.deviceId })
         .catch((error: unknown) => {
-          unwatch();
+          onRoute.end();
           throw error;
         });
       try {
         const openedId = microphone.getSettings().deviceId;
         if (
-          routeChanged() ||
+          onRoute.isStopped() ||
           (inputId !== undefined &&
             openedId &&
             openedId !== '0' &&
             openedId !== inputId)
         ) {
-          throw new Error('The audio route changed during the voice level');
+          throw new Error(routeChanged);
         }
         const listening = await audio.listen(microphone);
-        if (routeChanged()) {
+        if (onRoute.isStopped()) {
           await listening.finish();
-          throw new Error('The audio route changed during the voice level');
+          throw new Error(routeChanged);
         }
         let measured: VoiceLevelMeasure | undefined = undefined;
         let fromSeconds = 0;
@@ -292,10 +292,8 @@ export const createEngineVoiceLevel = (
           finish: async () => {
             try {
               const heard = await listening.finish();
-              if (routeChanged()) {
-                throw new Error(
-                  'The audio route changed during the voice level',
-                );
+              if (await onRoute.askStopped()) {
+                throw new Error(routeChanged);
               }
               measured = measureVoiceLevel(
                 heard,
@@ -303,7 +301,7 @@ export const createEngineVoiceLevel = (
               );
               return measured;
             } finally {
-              unwatch();
+              onRoute.end();
               audioSession.closeMicrophone(microphone);
             }
           },
@@ -318,9 +316,10 @@ export const createEngineVoiceLevel = (
             refresh();
             return true;
           },
+          whenStopped: onRoute.whenStopped,
         };
       } catch (error) {
-        unwatch();
+        onRoute.end();
         audioSession.closeMicrophone(microphone);
         throw error;
       }

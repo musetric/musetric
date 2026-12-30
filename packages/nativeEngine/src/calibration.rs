@@ -154,6 +154,7 @@ pub(crate) enum ListenOrder {
     Calibrate { search_offset: f64 },
     Round { gap: f64, lead: f64, heard: bool },
     Stop,
+    Cut,
     TapInput(bool),
     Microphone { phone: Option<String> },
     Voice(VoiceOrder),
@@ -361,6 +362,13 @@ impl Listener {
                 self.listen();
             }
             ListenOrder::Stop => self.stop(),
+            ListenOrder::Cut => {
+                self.calibrating = None;
+                self.rounding = None;
+                self.kept = None;
+                self.voice = None;
+                self.listen();
+            }
             ListenOrder::TapInput(tapped) => {
                 self.tapped = tapped;
                 self.begin_processing();

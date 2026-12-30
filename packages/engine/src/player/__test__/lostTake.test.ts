@@ -13,7 +13,11 @@ const open = async () => {
   const lose = () => {
     const from = seam.toWorklet.length;
     const answer = Promise.withResolvers<boolean>();
-    const answered = seam.player.answerBreak(0, async () => answer.promise);
+    const answered = seam.player.holdForAnswer(async () => {
+      if (await answer.promise) {
+        await seam.player.leaveRoute();
+      }
+    });
     return {
       readOrders: () =>
         seam.toWorklet.filter(

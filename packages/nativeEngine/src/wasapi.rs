@@ -35,10 +35,11 @@ pub use volume::SystemVolume;
 
 use crate::{
     output::{
-        AudioThread, CHANNELS, DEFAULT_OUTPUT_CHANGED, Failure, Granted, Output, OutputChange,
-        Position, SAMPLE_RATE, VolumeTurn,
+        AudioThread, CHANNELS, DEFAULT_OUTPUT_CHANGED, Failure, Granted, Output, Position,
+        SAMPLE_RATE, VolumeTurn,
     },
     periods::{Calm, Gaps, Lead, frames_in, frames_of, kept_frames, nanos_of, period_of},
+    route::DeviceChange,
     win32::{ProAudio, counter_nanos},
 };
 
@@ -146,19 +147,19 @@ impl Output for Wasapi {
         describe("output", code)
     }
 
-    fn change(&self, code: NonZeroI32) -> OutputChange {
+    fn change(&self, code: NonZeroI32) -> DeviceChange {
         let _apartment = Apartment::enter();
         if self.granted.device_id.as_deref().is_some_and(is_gone) {
-            return OutputChange::Gone;
+            return DeviceChange::Gone;
         }
         Self::change_unopened(code)
     }
 
-    fn change_unopened(code: NonZeroI32) -> OutputChange {
+    fn change_unopened(code: NonZeroI32) -> DeviceChange {
         match code {
-            GONE => OutputChange::Gone,
-            DEFAULT_CHANGED => OutputChange::TakenOver,
-            _ => OutputChange::Unknown,
+            GONE => DeviceChange::Gone,
+            DEFAULT_CHANGED => DeviceChange::TakenOver,
+            _ => DeviceChange::Unknown,
         }
     }
 

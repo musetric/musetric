@@ -48,11 +48,18 @@ const measureAlong = async (
   tell: (step: SingAlongStep) => void,
   signal: AbortSignal,
 ): Promise<SingAlongStep> => {
+  const left = new AbortController();
+  void listening.whenStopped.then(() => {
+    left.abort();
+  });
   try {
-    await singThrough(() => {
-      listening.sing();
-      tell({ kind: 'singing' });
-    }, signal);
+    await singThrough(
+      () => {
+        listening.sing();
+        tell({ kind: 'singing' });
+      },
+      AbortSignal.any([signal, left.signal]),
+    );
   } catch (error) {
     await listening.finish();
     throw error;
@@ -118,6 +125,11 @@ export const useSingAlong = (
     });
   };
 
+  const drop = () => {
+    handRef.current = undefined;
+    store.setState({ hand: undefined, finding: undefined });
+  };
+
   const letGo = (found: boolean) => {
     const hand = store.getState().hand ?? (found ? undefined : handRef.current);
     if (engine.store.get().voiceLevel.singerGainDb !== undefined) {
@@ -149,7 +161,12 @@ export const useSingAlong = (
       end(await measureAlong(listening, tell, signal));
     } catch (error) {
       console.error('The voice level was not measured', error);
-      end({ kind: 'failed' });
+      if (engine.store.get().routeStop) {
+        drop();
+        tell({ kind: 'ready' });
+      } else {
+        end({ kind: 'failed' });
+      }
     }
   };
 

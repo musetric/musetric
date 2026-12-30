@@ -18,7 +18,10 @@ use super::{
     timeline::{Call, Stamp, Timeline, WIDEST_BUFFER, same_size},
     unit::PlayingUnit,
 };
-use crate::output::{AudioThread, CHANNELS, Failure, Granted, Output, OutputChange, Position};
+use crate::{
+    output::{AudioThread, CHANNELS, Failure, Granted, Output, Position},
+    route::DeviceChange,
+};
 use route::{BUFFERS, MAKES_UP_CYCLES, PATH, REST, Route, describe_loss};
 
 const WARM_UP: Duration = Duration::from_millis(30);
@@ -187,16 +190,16 @@ impl Output for CoreAudio {
     }
 
     #[cfg(target_os = "macos")]
-    fn change(&self, code: NonZeroI32) -> OutputChange {
+    fn change(&self, code: NonZeroI32) -> DeviceChange {
         self.route.change(code)
     }
 
     #[cfg(target_os = "ios")]
-    fn change(&self, code: NonZeroI32) -> OutputChange {
+    fn change(&self, code: NonZeroI32) -> DeviceChange {
         route::change_unopened(code)
     }
 
-    fn change_unopened(code: NonZeroI32) -> OutputChange {
+    fn change_unopened(code: NonZeroI32) -> DeviceChange {
         route::change_unopened(code)
     }
 

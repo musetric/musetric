@@ -7,6 +7,7 @@ import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { CalibrationSongLine } from '../calibration/CalibrationSongLine.js';
 import { HandleFrame } from '../calibration/HandleFrame.js';
 import { HandleSentence } from '../calibration/HandleSentence.js';
+import { useBrokenCalibration } from '../calibration/useBrokenCalibration.js';
 import { GainHandle } from './GainHandle.js';
 import { PieceWords } from './PieceWords.js';
 import { useVoiceActions, type VoiceFinish } from './useVoiceActions.js';
@@ -15,7 +16,11 @@ import { type VoiceCalibration } from './voiceCalibration.js';
 import { type VoiceCalibrationState } from './voiceCalibrationState.js';
 import { getVoiceHandle } from './voiceHandle.js';
 import { VoicePicture } from './VoicePicture.js';
-import { describeRefusal, describeVoice } from './voiceWords.js';
+import {
+  describeBroken,
+  describeRefusal,
+  describeVoice,
+} from './voiceWords.js';
 
 type VoicePieceProps = {
   calibration: VoiceCalibration;
@@ -33,7 +38,8 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
   const voiceLevel = useEngineStore((song) => song.voiceLevel);
   const playing = useEngineStore(isPlaying);
   const phase = useVoicePhase(state);
-  const open = phase === 'open';
+  const broken = useBrokenCalibration('voice');
+  const open = phase === 'open' || broken;
   const onSpeaker = voiceLevel.songReachesMicrophone;
   const live = useEngineStore((song) =>
     !onSpeaker && (phase === 'singing' || phase === 'measuring')
@@ -42,17 +48,24 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
   );
   const writing = live !== undefined || (onSpeaker && phase === 'singing');
   const handle = getVoiceHandle(state, voiceLevel);
-  const words = voiceLevel.refused
-    ? describeRefusal(t)
-    : describeVoice(t, state, {
-        phase,
-        handle,
-        heardSeconds: (live?.lufs.length ?? 0) * heardBlockSeconds,
-        onSpeaker,
-      });
+  const getWords = () => {
+    if (voiceLevel.refused) {
+      return describeRefusal(t);
+    }
+    return broken
+      ? describeBroken(t)
+      : describeVoice(t, state, {
+          phase,
+          handle,
+          heardSeconds: (live?.lufs.length ?? 0) * heardBlockSeconds,
+          onSpeaker,
+        });
+  };
+  const words = getWords();
   const actions = useVoiceActions(
     {
       running: !open,
+      broken,
       missed: missed !== undefined,
       again: heard !== undefined || missed !== undefined,
       turned: hand !== undefined,
@@ -78,6 +91,7 @@ const VoicePiece: FC<VoicePieceProps> = (props) => {
           handle={handle}
           markLabel={t('pages.project.voiceCalibration.number.singer')}
           good={words.tone === 'good'}
+          broken={broken}
           onTurn={calibration.turn}
         />
       }

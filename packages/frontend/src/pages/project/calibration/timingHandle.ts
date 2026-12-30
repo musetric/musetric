@@ -6,7 +6,7 @@ import {
   type TimingFlow,
 } from './useTimingFlow.js';
 
-const untold = '\u2013';
+export const untold = '\u2013';
 
 const delayScale: HandleScale = {
   min: 0,
@@ -46,13 +46,13 @@ export const getTimingHandle = (
   flow: TimingFlow,
   flies: boolean,
 ): TimingHandleView => {
-  const { scene, delay, arriving } = flow;
+  const { scene, broken, delay, arriving } = flow;
   const { valueMs, heard } = delay;
   const awaited = scene === 'run' || (arriving && !flies);
   const value = awaited ? 0 : Math.min(mostDelayMs, valueMs);
   const laid = getLaidWaves(delay);
   if (scene === 'ask' || !heard) {
-    const text = scene === 'run' ? untold : String(valueMs);
+    const text = scene === 'run' || broken ? untold : String(valueMs);
     return { scale: delayScale, value, text, met: false, laid };
   }
   if (scene === 'run') {

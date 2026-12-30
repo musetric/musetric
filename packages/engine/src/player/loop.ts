@@ -8,7 +8,8 @@ import { type EngineRange } from '../protocol.cross.js';
 import { isPlaying, isRecording, type LoopTryPlan } from '../state.js';
 import { type EngineCommandQueue } from './commandQueue.js';
 import { type PressPlay, type PressRecord } from './pressPlay.js';
-import { type EngineRecorder, type TakeRequest } from './recorder.js';
+import { type EngineRecorder } from './recorder.js';
+import { type TakeRequest } from './takeSession.js';
 
 export type EnginePlayerLoop = {
   openLoop: (range: EngineRange, walk?: PlaceWalk) => void;

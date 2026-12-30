@@ -26,7 +26,12 @@ export const createNativeAudioOutput = (
         }
       : undefined,
     supportsDeviceSelection: findNativeOutput !== undefined,
-    decidesOutputChanges: true,
+    listenRoute: (listener) =>
+      bridge.listen((event) => {
+        if (event.type === 'routeChanged') {
+          listener({ device: event.device, became: event.became });
+        }
+      }),
     getDeviceId: () => deviceId,
     setDeviceId: async (next) => {
       await bridge.chooseOutput(

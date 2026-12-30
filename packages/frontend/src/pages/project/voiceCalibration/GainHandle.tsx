@@ -3,6 +3,7 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type HandleScale } from '../calibration/handleScale.js';
 import { ScaleHandle } from '../calibration/ScaleHandle.js';
+import { untold } from '../calibration/timingHandle.js';
 import { getMark, type VoiceHandle, wholeDb } from './voiceHandle.js';
 import { signGain } from './voiceWords.js';
 
@@ -17,13 +18,15 @@ export type GainHandleProps = {
   handle: VoiceHandle;
   markLabel: string;
   good: boolean;
+  broken: boolean;
   onTurn: (gainDb: number) => void;
 };
 
 export const GainHandle: FC<GainHandleProps> = (props) => {
-  const { handle, markLabel, good, onTurn } = props;
+  const { markLabel, good, broken, onTurn } = props;
   const { t } = useTranslation();
-  const mark = getMark(handle.markDb);
+  const { gainDb, markDb } = broken ? { gainDb: 0 } : props.handle;
+  const mark = getMark(markDb);
 
   return (
     <ScaleHandle
@@ -33,13 +36,13 @@ export const GainHandle: FC<GainHandleProps> = (props) => {
         mark:
           mark === undefined ? undefined : { value: mark, label: markLabel },
       }}
-      value={wholeDb(handle.gainDb)}
+      value={wholeDb(gainDb)}
       shown={{
-        text: signGain(handle.gainDb),
+        text: broken ? untold : signGain(gainDb),
         unit: t('pages.project.voiceCalibration.number.unit'),
       }}
       good={good}
-      onTurn={onTurn}
+      onTurn={broken ? undefined : onTurn}
     />
   );
 };

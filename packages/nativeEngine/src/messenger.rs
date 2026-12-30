@@ -19,6 +19,7 @@ use crate::{
     output::{Started, nanos_to_frames, time_between},
     pages::{Data, Order},
     remote::{Follower, Heard},
+    route::RouteChange,
     stream::Choice,
     take::Recorder,
 };
@@ -77,6 +78,7 @@ pub trait Page: Send + Sync {
     fn clock(&self, clock: &Clock);
     fn reopened(&self, report: &str);
     fn closed(&self, reason: &str);
+    fn route_changed(&self, change: RouteChange);
     fn ask(&self, number: u64);
     fn input_level(&self, level: f64);
     fn calibrated(&self, notice: &Notice, latency_frames: Option<f64>);
@@ -101,6 +103,8 @@ impl Page for Noted {
     fn reopened(&self, _: &str) {}
 
     fn closed(&self, _: &str) {}
+
+    fn route_changed(&self, _: RouteChange) {}
 
     fn ask(&self, _: u64) {}
 

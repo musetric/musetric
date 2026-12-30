@@ -35,7 +35,8 @@ use super::{
 };
 use crate::{
     capture::Captured,
-    output::{AudioThread, Failure, OutputChange, SAMPLE_RATE, hear_counted},
+    output::{AudioThread, Failure, SAMPLE_RATE, hear_counted},
+    route::DeviceChange,
 };
 
 pub(super) const PATH: &str = "RemoteIO";
@@ -94,11 +95,11 @@ pub(super) fn reopens(code: NonZeroI32) -> bool {
     code == HEARS
 }
 
-pub(super) const fn change_unopened(code: NonZeroI32) -> OutputChange {
+pub(super) const fn change_unopened(code: NonZeroI32) -> DeviceChange {
     match code {
-        GONE => OutputChange::Gone,
-        TAKEN_OVER => OutputChange::TakenOver,
-        _ => OutputChange::Unknown,
+        GONE => DeviceChange::Gone,
+        TAKEN_OVER => DeviceChange::TakenOver,
+        _ => DeviceChange::Unknown,
     }
 }
 
@@ -118,6 +119,13 @@ fn output_loss(reason: Option<AVAudioSessionRouteChangeReason>) -> NonZeroI32 {
 
 pub(super) fn is_gone(reason: Option<AVAudioSessionRouteChangeReason>) -> bool {
     output_loss(reason) == GONE
+}
+
+pub(super) const fn input_change(code: NonZeroI32) -> DeviceChange {
+    match code {
+        REROUTED => DeviceChange::TakenOver,
+        _ => DeviceChange::Unknown,
+    }
 }
 
 pub(super) const fn describe_input_loss(code: NonZeroI32) -> &'static str {

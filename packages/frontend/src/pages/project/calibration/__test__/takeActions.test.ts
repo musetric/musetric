@@ -61,7 +61,8 @@ const open = (state: object) => {
     store: { get: store.getState, subscribe: store.subscribe },
     microphoneAccess: { use, closeBox: vi.fn() },
     voiceOctave: { open: () => vi.fn() },
-    calibration: { recheckDelay, refreshDevices },
+    calibration: { recheckDelay },
+    route: { refresh: refreshDevices },
     opened: { sampleRate: 48000 },
     player,
   };

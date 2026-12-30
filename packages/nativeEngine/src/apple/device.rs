@@ -26,7 +26,10 @@ use super::{
     kind::Side,
     unit::Unit,
 };
-use crate::output::{DEFAULT_OUTPUT_CHANGED, Failure, OutputChange, SAMPLE_RATE};
+use crate::{
+    output::{DEFAULT_OUTPUT_CHANGED, Failure, SAMPLE_RATE},
+    route::DeviceChange,
+};
 
 pub(super) const PATH: &str = "AUHAL";
 pub(super) const BUFFERS: &[u32] = &[256, 512];
@@ -55,11 +58,11 @@ pub(super) const fn describe_loss(code: NonZeroI32) -> &'static str {
     }
 }
 
-pub(super) const fn change_unopened(code: NonZeroI32) -> OutputChange {
+pub(super) const fn change_unopened(code: NonZeroI32) -> DeviceChange {
     match code {
-        GONE => OutputChange::Gone,
-        DEFAULT_CHANGED | OTHER_SOURCE => OutputChange::TakenOver,
-        _ => OutputChange::Unknown,
+        GONE => DeviceChange::Gone,
+        DEFAULT_CHANGED | OTHER_SOURCE => DeviceChange::TakenOver,
+        _ => DeviceChange::Unknown,
     }
 }
 
@@ -69,6 +72,13 @@ pub(super) const fn describe_microphone_loss(code: NonZeroI32) -> &'static str {
             "the microphone changed its sample rate, and the new rate or its latency cannot be read"
         }
         _ => "the microphone is gone",
+    }
+}
+
+pub(super) const fn microphone_change(code: NonZeroI32) -> DeviceChange {
+    match code {
+        GONE => DeviceChange::Gone,
+        _ => DeviceChange::Unknown,
     }
 }
 
@@ -341,14 +351,14 @@ impl Route {
         Ok((route, unit))
     }
 
-    pub(super) fn change(&self, code: NonZeroI32) -> OutputChange {
+    pub(super) fn change(&self, code: NonZeroI32) -> DeviceChange {
         let device = self.device;
         let change = change_unopened(code);
-        if change != OutputChange::TakenOver {
+        if change != DeviceChange::TakenOver {
             return change;
         }
         if is_gone(device) {
-            return OutputChange::Gone;
+            return DeviceChange::Gone;
         }
         log::info!("the device {device} is still there, so another output took over");
         change
@@ -388,7 +398,7 @@ mod tests {
         assert!(opened.is_err());
         assert_eq!(
             failure.code().map(change_unopened),
-            Some(OutputChange::Gone)
+            Some(DeviceChange::Gone)
         );
     }
 

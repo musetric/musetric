@@ -77,14 +77,11 @@ const describeSilence = (t: TFunction, setup: TimingSetup): HandleWords => ({
   tone: 'wrong',
 });
 
-export type ReplacedDevice = 'output' | 'microphone';
-
 export type TimingWordsOptions = {
   flow: TimingFlow;
   setup: TimingSetup;
   heard: boolean;
   outputVolume?: number;
-  replaced?: ReplacedDevice;
 };
 
 const describeError = (
@@ -103,10 +100,6 @@ const describeError = (
     unsteady: unsure ? describeUnsure(t) : describeSilence(t, setup),
     quiet: describeQuiet(t, outputVolume),
     silent: describeSilence(t, setup),
-    outputChanged: {
-      text: t('pages.project.calibration.lost.output'),
-      tone: 'wrong',
-    },
     outputLagGrew: {
       text: t('pages.project.calibration.lost.lag'),
       tone: 'wrong',
@@ -150,24 +143,19 @@ export const describeTiming = (
   t: TFunction,
   options: TimingWordsOptions,
 ): HandleWords => {
-  const { flow, setup, heard, replaced } = options;
-  const { scene, delay, error, hand, arriving, sungTake } = flow;
+  const { flow, setup, heard } = options;
+  const { scene, broken, delay, error, hand, arriving, sungTake } = flow;
   if (scene === 'run') {
     return describeListening(t, setup, heard);
+  }
+  if (broken) {
+    return { text: t('pages.project.calibration.broken'), tone: 'wrong' };
   }
   if (error) {
     return describeError(t, error, options);
   }
   if (scene === 'ask') {
-    return replaced
-      ? {
-          text:
-            replaced === 'output'
-              ? t('pages.project.calibration.lost.output')
-              : t('pages.project.calibration.lost.input'),
-          tone: 'wrong',
-        }
-      : { text: describeAsking(t, setup), tone: 'calm' };
+    return { text: describeAsking(t, setup), tone: 'calm' };
   }
   if (arriving) {
     return describeListening(t, setup, true);

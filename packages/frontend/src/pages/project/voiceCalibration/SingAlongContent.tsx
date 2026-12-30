@@ -10,12 +10,14 @@ import {
   HandleSentence,
   type HandleWords,
 } from '../calibration/HandleSentence.js';
+import { useBrokenCalibration } from '../calibration/useBrokenCalibration.js';
 import { GainHandle } from './GainHandle.js';
 import { SingAlongRing } from './SingAlongRing.js';
 import { type SingAlongStep, useSingAlong } from './useSingAlong.js';
 import { useVoiceActions, type VoiceFinish } from './useVoiceActions.js';
 import { getVoiceHandle } from './voiceHandle.js';
 import {
+  describeBroken,
   describeRefusal,
   describeSilence,
   describeStanding,
@@ -84,12 +86,20 @@ export const SingAlongContent: FC<SingAlongContentProps> = (props) => {
   const { refused } = voiceLevel;
   const hasSinger = lead !== undefined;
   const handle = getVoiceHandle(turned, voiceLevel);
-  const words = refused
-    ? describeRefusal(t)
-    : describeStep(t, step, describeStanding(t, handle, hasSinger));
+  const broken = useBrokenCalibration('voice');
+  const getWords = () => {
+    if (refused) {
+      return describeRefusal(t);
+    }
+    return broken
+      ? describeBroken(t)
+      : describeStep(t, step, describeStanding(t, handle, hasSinger));
+  };
+  const words = getWords();
   const actions = useVoiceActions(
     {
-      running: runningKinds.has(step.kind),
+      running: !broken && runningKinds.has(step.kind),
+      broken,
       missed: missedKinds.has(step.kind),
       again: step.kind !== 'ready',
       turned: turned.hand !== undefined,
@@ -112,12 +122,13 @@ export const SingAlongContent: FC<SingAlongContentProps> = (props) => {
               : t('pages.project.voiceCalibration.number.usual')
           }
           good={words.tone === 'good'}
+          broken={broken}
           onTurn={turn}
         />
       }
       picture={
         <Box sx={{ height: '100%', display: 'grid', placeItems: 'center' }}>
-          <SingAlongRing singing={step.kind === 'singing'} />
+          <SingAlongRing singing={!broken && step.kind === 'singing'} />
         </Box>
       }
       songLine={<HandleSentence words={words} />}

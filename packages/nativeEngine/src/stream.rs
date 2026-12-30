@@ -11,12 +11,13 @@ use musetric_dsp::player::Load;
 use crate::{
     messenger::{Clock, Page, Shared},
     output::{
-        AudioThread, Entry, Failure, Granted, Output, OutputChange, Position, SAMPLE_RATE, Started,
+        AudioThread, Entry, Failure, Granted, Output, Position, SAMPLE_RATE, Started,
         frames_to_f64, frames_to_nanos, nanos_to_frames, time_between,
     },
     pages::Data,
+    route::{DeviceChange, Route, RouteDevice},
     steady::Steady,
-    take::{Cut, TakeOrder},
+    take::Cut,
     unheard::Unheard,
 };
 
@@ -77,6 +78,12 @@ struct Closed {
     underruns: i32,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Met {
+    stopped: bool,
+    told: bool,
+}
+
 struct Loss {
     reason: String,
     then: Option<String>,
@@ -84,7 +91,7 @@ struct Loss {
     told: Option<i64>,
     brief_streams: u32,
     tried: bool,
-    stopped: bool,
+    met: Met,
 }
 
 impl Loss {
@@ -96,13 +103,16 @@ impl Loss {
             told: None,
             brief_streams: 0,
             tried: false,
-            stopped: false,
+            met: Met::default(),
         }
     }
 
-    fn stopping(self, stopped: bool) -> Self {
+    fn meeting(self, met: Met) -> Self {
         Self {
-            stopped: self.stopped || stopped,
+            met: Met {
+                stopped: self.met.stopped || met.stopped,
+                ..met
+            },
             ..self
         }
     }
@@ -278,19 +288,16 @@ impl<O: Output> Stream<O> {
         Some(heard.at(lost))
     }
 
-    fn told(&self) -> Option<Told> {
-        weigh(&self.failure, |code| self.output.change(code))
-    }
-
-    fn loss(&self, told: Option<&Told>) -> Option<String> {
-        if let Some(Told { code, .. }) = told {
-            return Some(O::describe_failure(*code));
+    fn loss(&self) -> Option<(String, DeviceChange)> {
+        if let Some(told) = weigh(&self.failure, |code| self.output.change(code)) {
+            return Some((O::describe_failure(told.code), told.change));
         }
         if let Some(moved) = self.output.moved() {
             return Some(moved);
         }
         let stopped = self.progress.stopped()?;
-        Some(format!("{} {stopped}", self.output.granted().path))
+        let reason = format!("{} {stopped}", self.output.granted().path);
+        Some((reason, DeviceChange::Unknown))
     }
 
     fn rested(&self) -> bool {
@@ -388,10 +395,10 @@ impl<O: Output> Opened<O> {
 
 struct Told {
     code: NonZeroI32,
-    change: OutputChange,
+    change: DeviceChange,
 }
 
-fn weigh(failure: &Failure, change_of: impl Fn(NonZeroI32) -> OutputChange) -> Option<Told> {
+fn weigh(failure: &Failure, change_of: impl Fn(NonZeroI32) -> DeviceChange) -> Option<Told> {
     let told = failure.last_first().map(|code| Told {
         code,
         change: change_of(code),
@@ -402,7 +409,7 @@ fn weigh(failure: &Failure, change_of: impl Fn(NonZeroI32) -> OutputChange) -> O
 struct Failed {
     reason: String,
     reopens: bool,
-    change: OutputChange,
+    change: DeviceChange,
 }
 
 enum Waited {
@@ -414,7 +421,7 @@ pub(crate) struct OutputThread {
     pub(crate) audio: AudioThread,
     pub(crate) shared: Arc<Shared>,
     pub(crate) page: Arc<dyn Page>,
-    pub(crate) takes: Sender<TakeOrder>,
+    pub(crate) route: Route,
     pub(crate) data: Arc<Mutex<Data>>,
     pub(crate) device_id: RefCell<Option<String>>,
     pub(crate) heard_through: RefCell<Option<Granted>>,
@@ -483,7 +490,8 @@ impl OutputThread {
                 Ok(opened) => {
                     let granted = opened.output.granted();
                     let built_in = opened.output.is_built_in_speaker();
-                    loss.stopped |= self.meet_output(granted, built_in);
+                    let met = self.meet_output(granted, built_in, loss.met.told);
+                    loss.met.stopped |= met.stopped;
                     let settling = self.settle::<O>(granted, heard);
                     return Ok(opened.start(heard, settling, passed));
                 }
@@ -492,13 +500,15 @@ impl OutputThread {
             if !failed.reopens {
                 left = rest;
             }
-            if self.meet_opening(failed.change) {
+            let met = self.meet_opening(failed.change);
+            if met.stopped {
                 log::info!(
                     "{}, so the song stopped while the output opened",
                     failed.reason
                 );
-                loss.stopped = true;
             }
+            loss.met.stopped |= met.stopped;
+            loss.met.told |= met.told;
             passed.push(failed.reason);
         }
         Err(passed.join("; "))
@@ -556,7 +566,7 @@ impl OutputThread {
             Failed {
                 reason,
                 reopens: false,
-                change: told.map_or(OutputChange::Unknown, |found| found.change),
+                change: told.map_or(DeviceChange::Unknown, |found| found.change),
             }
         })?;
         if !last || heard.is_some() {
@@ -573,7 +583,7 @@ impl OutputThread {
                     return Err(Failed {
                         reason,
                         reopens: false,
-                        change: OutputChange::Unknown,
+                        change: DeviceChange::Unknown,
                     });
                 }
                 Ok(()) | Err(Waited::Late(_)) => {}
@@ -615,11 +625,10 @@ impl OutputThread {
         if let Some(choice) = self.take_choice() {
             return self.change_device(stream, choice);
         }
-        let told = stream.told();
-        let reason = stream.loss(told.as_ref());
+        let failed = stream.loss();
         let rests =
-            reason.is_none() && stream.rested() && !self.keeps_open::<O>() && stream.audio.rest();
-        if reason.is_none() && !rests {
+            failed.is_none() && stream.rested() && !self.keeps_open::<O>() && stream.audio.rest();
+        if failed.is_none() && !rests {
             return Some(stream);
         }
         let silent = O::REST.is_some() && matches!(stream.silence, Some(Silence::Heard(_)));
@@ -627,22 +636,24 @@ impl OutputThread {
             heard: stream.heard,
             underruns: stream.all_underruns(),
         };
-        let failed = reason.is_some();
         let stood = stream.stood.or_else(|| stream.heard_when_lost());
-        let loss = reason.filter(|_| !silent).map(|found| match stream.lost {
-            Some(before) => before.again(O::clock_nanos(), found),
-            None => Loss::at(O::clock_nanos(), found),
-        });
         self.leave(&stream.audio, stood);
-        let change = told.map_or(OutputChange::Unknown, |found| found.change);
-        let stopped = failed && self.meet_change(change, stood);
+        let met = failed
+            .as_ref()
+            .map(|(_, change)| self.meet_change(*change, stood));
+        let loss = failed
+            .filter(|_| !silent)
+            .map(|(reason, _)| match stream.lost {
+                Some(before) => before.again(O::clock_nanos(), reason),
+                None => Loss::at(O::clock_nanos(), reason),
+            });
         let Some(found) = loss else {
             self.forget_started();
             stream.output.rest();
             return self.open_for_play(closed);
         };
         drop(stream.output);
-        self.open_again(closed, found.stopping(stopped))
+        self.open_again(closed, found.meeting(met.unwrap_or_default()))
     }
 
     fn leave(&self, audio: &AudioThread, stand: Option<f64>) {
@@ -652,31 +663,57 @@ impl OutputThread {
         }
     }
 
-    fn meet_output(&self, granted: &Granted, built_in: bool) -> bool {
+    fn meet_output(&self, granted: &Granted, built_in: bool, told: bool) -> Met {
         let elsewhere = self.data.lock().is_ok_and(|mut data| {
             data.control.set_output(granted.device_id.clone(), built_in);
             data.control.plays_elsewhere()
         });
-        elsewhere && self.meet_opening(OutputChange::TakenOver)
+        if !elsewhere {
+            return Met::default();
+        }
+        self.audio.take_changes();
+        if told || !self.is_another(granted) {
+            return Met {
+                stopped: self.stop_for(DeviceChange::TakenOver, None),
+                told,
+            };
+        }
+        self.meet_change(DeviceChange::TakenOver, None)
     }
 
-    fn meet_opening(&self, change: OutputChange) -> bool {
-        if change == OutputChange::Unknown {
-            return false;
+    fn is_another(&self, granted: &Granted) -> bool {
+        let last = self.heard_through.borrow();
+        last.as_ref()
+            .is_some_and(|heard| heard.device_id != granted.device_id)
+    }
+
+    fn meet_opening(&self, change: DeviceChange) -> Met {
+        if change == DeviceChange::Unknown {
+            return Met::default();
         }
         self.audio.take_changes();
         self.meet_change(change, None)
     }
 
-    fn meet_change(&self, change: OutputChange, stand: Option<f64>) -> bool {
+    fn meet_change(&self, change: DeviceChange, stand: Option<f64>) -> Met {
+        let told = self.route.tell(RouteDevice::Output, change);
+        Met {
+            stopped: self.stop_for(change, stand),
+            told,
+        }
+    }
+
+    fn stop_for(&self, change: DeviceChange, stand: Option<f64>) -> bool {
         let records = self.audio.records();
         let plays = self.audio.plays();
-        let stops = records || change == OutputChange::Gone;
+        let stops = records || change == DeviceChange::Gone;
         if stops {
             self.audio.pause(stand);
+        } else {
+            self.audio.take_changes();
         }
         if records {
-            self.takes.send(TakeOrder::Cut(Cut::Output, None)).ok();
+            self.route.cut_take(Cut::Output, None).ok();
         }
         stops && plays
     }
@@ -706,7 +743,11 @@ impl OutputThread {
             underruns: stream.all_underruns(),
         };
         self.leave(&stream.audio, None);
-        let stopped = self.meet_change(OutputChange::TakenOver, None);
+        self.route.stop_listening();
+        let met = Met {
+            stopped: self.stop_for(DeviceChange::TakenOver, None),
+            told: true,
+        };
         if self.rests::<O>() {
             self.forget_started();
             drop(stream.output);
@@ -715,7 +756,7 @@ impl OutputThread {
         }
         drop(stream.output);
         let before = self.device_id.replace(choice.device_id);
-        let mut loss = Loss::at(O::clock_nanos(), CHOSEN).stopping(stopped);
+        let mut loss = Loss::at(O::clock_nanos(), CHOSEN).meeting(met);
         let opened = self.open::<O>(closed.heard, &mut loss);
         if opened.is_err() {
             self.device_id.replace(before);
@@ -814,7 +855,7 @@ impl OutputThread {
         } else {
             ""
         };
-        let back = if lost.stopped {
+        let back = if lost.met.stopped {
             "so the song stopped, and the output opened again"
         } else if plays {
             "and the sound came back"
@@ -914,9 +955,10 @@ mod tests {
 
     use super::{Opened, OutputThread, Settling, Stream};
     use crate::{
-        messenger::{Noted, Shared},
+        messenger::{Noted, Page, Shared},
         output::{AudioThread, Failure, Granted, Output, Position},
         pages::Data,
+        route::Route,
     };
 
     const MILLISECOND: i64 = 1_000_000;
@@ -983,15 +1025,23 @@ mod tests {
         let engine = crate::open(48_000);
         let audio = AudioThread::new(engine.callback).next_turn();
         let (takes, _) = mpsc::channel();
+        let (listening, _) = mpsc::channel();
+        let page: Arc<dyn Page> = Arc::new(Noted::default());
+        let data = Arc::new(Mutex::new(Data {
+            control: engine.control,
+            layout_revision: 0,
+        }));
         let worker = OutputThread {
             audio: audio.clone(),
             shared: Arc::new(Shared::default()),
-            page: Arc::new(Noted::default()),
-            takes,
-            data: Arc::new(Mutex::new(Data {
-                control: engine.control,
-                layout_revision: 0,
-            })),
+            page: Arc::clone(&page),
+            route: Route {
+                page,
+                data: Arc::downgrade(&data),
+                takes,
+                listening,
+            },
+            data,
             device_id: RefCell::new(None),
             heard_through: RefCell::new(None),
         };

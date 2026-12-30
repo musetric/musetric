@@ -26,6 +26,7 @@ import { useSingingNotice } from './recording/whileSinging/useSingingNotice.js';
 import { useTakeSong } from './takeSong.js';
 import { useDoneNotice } from './useDoneNotice.js';
 import { useRealtimeNotice } from './useRealtimeNotice.js';
+import { useRouteNotice } from './useRouteNotice.js';
 
 const isBusy = (state: EngineState) =>
   isPlaying(state) ||
@@ -43,6 +44,7 @@ export const ProjectNotices: FC<ProjectNoticesProps> = (props) => {
   const busy = useEngineStore(isBusy);
   const notices = [
     useRealtimeNotice(),
+    useRouteNotice(song),
     ...useTakeNotices(song),
     usePlayerFailedNotice(),
     useLoopFailedNotice(project.id),

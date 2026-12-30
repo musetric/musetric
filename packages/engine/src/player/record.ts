@@ -4,7 +4,7 @@ import { type EngineStoreState } from '../ownState.js';
 import { isPlaying, isRecording } from '../state.js';
 import { bindMeasuredTake } from './measureRecord.js';
 import { type PressRecord } from './pressPlay.js';
-import { type TakeRequest } from './recorder.js';
+import { type TakeRequest } from './takeSession.js';
 
 type RecordOptions = {
   store: Store<EngineStoreState>;

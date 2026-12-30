@@ -13,6 +13,7 @@ import { createEnginePlayer } from '../../player/index.js';
 import { createEnginePosition } from '../../player/position.js';
 import { createEngineSeeks } from '../../player/seeks.js';
 import { type EngineProject } from '../../project/index.js';
+import { createStageRoute } from '../../route/__test__/route.fixtures.js';
 import { createNativeAudioThread } from '../audioThread.js';
 import { type NativeBridge, type NativeEvent } from '../bridge.js';
 import { createNativeOutputClock } from '../outputClock.js';
@@ -125,6 +126,7 @@ const createFaulted = async () => {
     audioOutput: fake<EngineAudioOutput>({ play: silent }),
     outputClock,
     audioSession: fake<EngineAudioSession>({}),
+    route: createStageRoute({ store }),
     store,
     getProject: () => fake<EngineProject>({ requestTarget: () => undefined }),
     position: createEnginePosition(),

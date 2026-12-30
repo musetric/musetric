@@ -8,6 +8,7 @@ export const tellUnrecordedTake = (
   store.update((state) => {
     const told =
       state.takeRefusal !== undefined ||
+      state.routeStop !== undefined ||
       state.outputClosed ||
       state.statuses.player === 'error';
     if (!told) {

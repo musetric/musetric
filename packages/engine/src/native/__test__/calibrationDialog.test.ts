@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type EngineAudioOutput } from '../../audioOutput/index.js';
 import { type EngineOutputClock } from '../../audioOutput/outputClock.js';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
 import { createEngineCalibration } from '../../calibration/index.js';
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
 import { type EnginePlayer } from '../../player/index.js';
+import { createStageRoute } from '../../route/__test__/route.fixtures.js';
 import { getRecordingLatencyFrameCount } from '../../state.js';
 import {
   type NativeBridge,
@@ -85,14 +85,12 @@ const openDialog = (engine: DialogEngine = {}) => {
     readMicrophoneRefusal: () => undefined,
   });
   const store = createStore(initialEngineState);
+  const route = createStageRoute({ store, audioSession: system });
   const calibration = createEngineCalibration({
     engine: 'native',
     sampleRate,
     audio: createNativeCalibration(bridge),
-    audioOutput: fake<EngineAudioOutput>({
-      supportsDeviceSelection: false,
-      setDeviceId: async () => Promise.resolve(),
-    }),
+    route,
     outputClock: fake<EngineOutputClock>({
       wake: async () => Promise.resolve(),
       whenSettled: async () => Promise.resolve(),
@@ -110,6 +108,7 @@ const openDialog = (engine: DialogEngine = {}) => {
         stop: async () => Promise.resolve(),
       }),
   });
+  route.start(async () => Promise.resolve());
   return {
     calibration,
     store,

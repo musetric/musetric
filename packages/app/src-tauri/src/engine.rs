@@ -27,6 +27,7 @@ use musetric_native_engine::{
     native::{Loop, Measured, Mount, Native, Piece, StemLayout, Take, Window},
     output::Output,
     pages::{Blob, Masters, Sound},
+    route::{Became, RouteChange, RouteDevice},
 };
 use musetric_server::{BoxedError, ByteSpan, EmbeddedServer, MasterType};
 use serde::{Deserialize, Serialize};
@@ -179,6 +180,22 @@ impl Page for PageChannel {
     fn closed(&self, reason: &str) {
         log::warn!("the native output closed: {reason}");
         self.post(&json!({ "type": "closed", "reason": reason }));
+    }
+
+    fn route_changed(&self, change: RouteChange) {
+        let RouteChange { device, became } = change;
+        log::info!("the {device:?} in use of the native engine is {became:?}");
+        self.post(&json!({
+            "type": "routeChanged",
+            "device": match device {
+                RouteDevice::Output => "output",
+                RouteDevice::Microphone => "microphone",
+            },
+            "became": match became {
+                Became::Gone => "gone",
+                Became::TakenOver => "takenOver",
+            },
+        }));
     }
 
     fn heard(&self, chunk: &[u8]) {

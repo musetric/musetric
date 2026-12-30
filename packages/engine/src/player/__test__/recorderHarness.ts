@@ -6,6 +6,8 @@ import {
 import { createStore, type Store } from '../../common/store.js';
 import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
+import { createStageRoute } from '../../route/__test__/route.fixtures.js';
+import { type EngineRouteRuns } from '../../route/index.js';
 import { type AudioThreadInput, createWorkletInput } from '../input.js';
 import { type EnginePlayback } from '../playback.js';
 import { createEnginePosition } from '../position.js';
@@ -22,6 +24,7 @@ const createNode = () => ({ connect: noop, disconnect: noop });
 
 export type RecorderHarness = {
   recorder: EngineRecorder;
+  route: EngineRouteRuns;
   finished: number[];
   inputGains: number[];
   pieceGains: number[];
@@ -96,6 +99,7 @@ export const createRecorderHarness = (
     ...createEngineStubPlayback(position),
     ...playback,
   };
+  const route = createStageRoute({ store, audioSession });
   const recorder = createEngineRecorder({
     input:
       input ??
@@ -119,6 +123,7 @@ export const createRecorderHarness = (
     sampleRate: 48000,
     outputClock,
     audioSession,
+    route,
     store,
     position,
     seeks: createEngineSeeks(),
@@ -129,6 +134,7 @@ export const createRecorderHarness = (
   });
   return {
     recorder,
+    route,
     finished,
     inputGains,
     pieceGains,

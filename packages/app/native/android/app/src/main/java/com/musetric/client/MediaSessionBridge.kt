@@ -245,22 +245,15 @@ internal class MediaSessionBridge(
   }
 
   private fun pause(reason: String) {
-    logPause(reason)
+    Log.i(LOG_TAG, "Paused: $reason")
     send(PAUSE_COMMAND)
   }
 
-  private fun logPause(reason: String) = Log.i(LOG_TAG, "Paused: $reason")
-
   private fun stopForGoneOutput() {
-    if (shown?.playing != true) {
-      return
-    }
-    val reason = "the output is becoming noisy"
     if (NativeEngine.open) {
-      logPause(reason)
       NativeEngine.loseOutput()
-    } else {
-      pause(reason)
+    } else if (shown?.playing == true) {
+      pause("the output is becoming noisy")
     }
   }
 

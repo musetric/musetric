@@ -8,6 +8,7 @@ import {
 } from '../../audioSession/engineAudioSession.js';
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
+import { createStageRoute } from '../../route/__test__/route.fixtures.js';
 import { type VoiceLevelAudio } from '../audio.js';
 import { createEngineVoiceLevel } from '../index.js';
 import { type HeardVoice } from '../level.js';
@@ -58,17 +59,11 @@ export const openStand = (options: StandOptions = {}) => {
     device('audiooutput', 'speaker', 'Speaker'),
     device('audiooutput', 'headphones', 'Headphones'),
   ];
-  const showDevices = () => {
-    store.update((state) => {
-      state.audioDevices = shownDevices;
-    });
-  };
+  const hiddenDevices = [device('audioinput', ''), device('audiooutput', '')];
+  let listed = options.hidden ? hiddenDevices : shownDevices;
   store.update((state) => {
     if (options.hidden) {
-      state.audioDevices = [
-        device('audioinput', ''),
-        device('audiooutput', ''),
-      ];
+      state.audioDevices = hiddenDevices;
       return;
     }
     state.audioDevices = shownDevices;
@@ -83,7 +78,8 @@ export const openStand = (options: StandOptions = {}) => {
         model: 'SM-S928B',
         builtInIds: options.builtInIds ?? [],
       }),
-    enumerateDevices: async () => Promise.resolve(shownDevices),
+    enumerateDevices: async () => Promise.resolve(listed),
+    subscribeDevices: () => () => undefined,
     openMicrophone: async (request: EngineMicrophoneRequest) => {
       calls.push(`open ${request.deviceId ?? 'default'}`);
       return Promise.resolve(
@@ -114,8 +110,16 @@ export const openStand = (options: StandOptions = {}) => {
     },
   };
   let position = 0;
+  const route = createStageRoute({
+    store,
+    audioOutput: { supportsDeviceSelection: true },
+    audioSession,
+  });
+  route.start(async () => Promise.resolve());
+  listed = shownDevices;
   const voiceLevel = createEngineVoiceLevel({
     store,
+    route,
     audioSession,
     audio,
     sampleRate: 48_000,
@@ -133,11 +137,6 @@ export const openStand = (options: StandOptions = {}) => {
     listening.sing();
     return listening.finish();
   };
-  const choose = (deviceId: string) => {
-    store.update((state) => {
-      state.microphoneDeviceId = deviceId;
-    });
-  };
   const keepVoice = async (voiceDb: number) => {
     heard = sung(voiceDb);
     const listening = await voiceLevel.listen(undefined);
@@ -152,8 +151,11 @@ export const openStand = (options: StandOptions = {}) => {
     voiceLevel,
     seek,
     singTake,
-    choose,
+    choose: route.chooseInput,
     keepVoice,
-    showDevices,
+    route,
+    list: (devices: AudioDevice[]) => {
+      listed = devices;
+    },
   };
 };

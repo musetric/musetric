@@ -71,7 +71,12 @@ describe('a command around the loss of an output that the browser names', () => 
     stage.microphone.open();
     await recording;
     expect(stage.store.get().take).toBe('none');
-    expect(stage.store.get().takeRefusal).toBe('unstarted');
+    expect(stage.store.get().takeRefusal).toBeUndefined();
+    expect(stage.store.get().routeStop).toEqual({
+      device: 'microphone',
+      run: 'take',
+      kept: false,
+    });
   });
 
   it.each([
@@ -82,7 +87,7 @@ describe('a command around the loss of an output that the browser names', () => 
   ])(
     'keeps a %s that waits for a take to finish when another output is chosen, the engine %s',
     async (command, engine, session) => {
-      const stage = await openLossStage(engine === 'native');
+      const stage = await openLossStage(engine);
       await stage.record();
       const stopping = stage.player.stop();
       stage.microphone.open();

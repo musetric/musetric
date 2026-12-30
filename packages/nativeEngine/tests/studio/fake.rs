@@ -23,13 +23,14 @@ use musetric_native_engine::{
     input::{GrantedInput, Input, InputRequest, OpenedInput, Phone},
     messenger::{Clock, Page},
     native::{Mount, Native, StemLayout},
-    output::{AudioThread, Failure, Granted, Output, OutputChange, Position, VolumeTurn},
+    output::{AudioThread, Failure, Granted, Output, Position, VolumeTurn},
     pages::{Blob, Masters},
     remote::Card,
+    route::{DeviceChange, RouteChange},
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 127;
+const STAGES: usize = 144;
 const SLOW_REOPENING: usize = 107;
 const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
@@ -544,11 +545,11 @@ impl<const N: usize> Output for Speaker<N> {
         format!("the speaker failed with {code}")
     }
 
-    fn change(&self, code: NonZeroI32) -> OutputChange {
+    fn change(&self, code: NonZeroI32) -> DeviceChange {
         match code {
-            GONE => OutputChange::Gone,
-            TAKEN_OVER => OutputChange::TakenOver,
-            _ => OutputChange::Unknown,
+            GONE => DeviceChange::Gone,
+            TAKEN_OVER => DeviceChange::TakenOver,
+            _ => DeviceChange::Unknown,
         }
     }
 
@@ -678,6 +679,13 @@ impl<const N: usize> Input for Plug<N> {
         format!("the microphone is gone with {code}")
     }
 
+    fn change(&self, code: NonZeroI32) -> DeviceChange {
+        match code {
+            GONE => DeviceChange::Gone,
+            _ => DeviceChange::Unknown,
+        }
+    }
+
     fn granted(&self) -> &GrantedInput {
         &self.granted
     }
@@ -744,6 +752,7 @@ pub(crate) struct Listener {
     pub(crate) failures: Mutex<Vec<String>>,
     pub(crate) reports: Mutex<Vec<String>>,
     pub(crate) closures: Mutex<Vec<String>>,
+    pub(crate) route: Mutex<Vec<RouteChange>>,
     pub(crate) levels: Mutex<Vec<f64>>,
     pub(crate) notices: Mutex<Vec<Notice>>,
     pub(crate) heard_through: Mutex<Option<f64>>,
@@ -775,6 +784,10 @@ impl Page for Listener {
 
     fn closed(&self, reason: &str) {
         held(&self.closures).push(reason.to_owned());
+    }
+
+    fn route_changed(&self, change: RouteChange) {
+        held(&self.route).push(change);
     }
 
     fn ask(&self, number: u64) {

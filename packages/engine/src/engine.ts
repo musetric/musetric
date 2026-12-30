@@ -38,6 +38,7 @@ import {
   createEnginePosition,
   type EnginePosition,
 } from './player/position.js';
+import { createRefusedTake } from './player/refusedTake.js';
 import { createEngineSeeks, type EngineSeeks } from './player/seeks.js';
 import { createStretchCompiler } from './player/stretchModule.js';
 import { createEngineProject, type EngineProject } from './project/index.js';
@@ -47,6 +48,7 @@ import {
   type EngineOpened,
   type EngineTapListener,
 } from './protocol.cross.js';
+import { createEngineRoute, type EngineRoute } from './route/index.js';
 import {
   createEngineSpectrogram,
   type EngineSpectrogram,
@@ -106,6 +108,7 @@ export type Engine = {
   supports: (feature: EngineFeature) => boolean;
   measurePoints?: EngineMeasurePoints;
   store: ReadonlyStore<EngineState>;
+  route: EngineRoute;
   calibration: EngineCalibration;
   microphoneAccess: EngineMicrophoneAccess;
   monitoring: EngineMonitoring;
@@ -191,6 +194,8 @@ export const createEngine = (sound?: EngineSound): Engine => {
     audioSession.previewTake?.(recording);
   });
 
+  const route = createEngineRoute({ store, audioOutput, audioSession });
+
   const ref: Engine = {
     opened: { engine: parts.kind, card: parts.card, sampleRate },
     supports: (feature) => features[feature],
@@ -216,6 +221,7 @@ export const createEngine = (sound?: EngineSound): Engine => {
           }
         : undefined,
     store,
+    route,
     microphoneAccess: createEngineMicrophoneAccess({ store, audioSession }),
     monitoring: createEngineMonitoring({
       store,
@@ -224,6 +230,7 @@ export const createEngine = (sound?: EngineSound): Engine => {
     }),
     voiceLevel: createEngineVoiceLevel({
       store,
+      route,
       audioSession,
       audio: whenRecording(features.recording, () =>
         parts.createVoiceLevel(audioOutput),
@@ -238,7 +245,7 @@ export const createEngine = (sound?: EngineSound): Engine => {
       audio: whenRecording(features.recording, () =>
         parts.createCalibration(audioOutput),
       ),
-      audioOutput,
+      route,
       outputClock,
       audioSession,
       store,
@@ -275,19 +282,10 @@ export const createEngine = (sound?: EngineSound): Engine => {
             ref.waveform.refreshRecording();
           }
         },
-        onTakeRefused: (reason, streaming) => {
-          store.update((state) => {
-            state.takeRefusal = reason;
-          });
-          if (!streaming) {
-            return;
-          }
-          if (reason === 'microphone') {
-            void ref.player.stop();
-          } else {
-            void ref.player.finishRecording();
-          }
-        },
+        onTakeRefused: createRefusedTake({
+          store,
+          getPlayer: () => ref.player,
+        }),
         onRunMoved: (run, shift) => {
           ref.player.moveRun(run, shift);
         },
@@ -305,6 +303,7 @@ export const createEngine = (sound?: EngineSound): Engine => {
       audioOutput,
       outputClock,
       audioSession,
+      route,
       store,
       getProject: () => ref.project,
       position,
@@ -351,7 +350,7 @@ export const createEngine = (sound?: EngineSound): Engine => {
         if (outputHalt.haltedSince(sinceMs)) {
           ref.player.unmute();
         } else {
-          void ref.player.answerBreak(sinceMs, ref.calibration.stopsAtBreak);
+          void ref.player.holdForAnswer(async () => route.answerBreak(sinceMs));
         }
       },
       tap: protocolTap,
@@ -368,6 +367,7 @@ export const createEngine = (sound?: EngineSound): Engine => {
       ]);
     },
   };
+  route.start(ref.player.leaveRoute);
   captured.previewInto(ref.project.previewLiveTake);
   spectrogram.listenToSinger(view.hearSinger);
   spectrogram.listenToSinger(ref.voiceOctave.hear);

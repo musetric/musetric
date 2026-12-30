@@ -19,9 +19,10 @@ mod tests {
         calibration::Notice,
         messenger::{Clock, Page},
         native::{Mount, Native, StemLayout},
-        output::{AudioThread, Failure, Granted, Output, OutputChange, Position},
+        output::{AudioThread, Failure, Granted, Output, Position},
         pages::{Blob, Masters},
         remote::{Card, NowPlaying},
+        route::{DeviceChange, RouteChange},
     };
 
     const BEGINNING_NANOS: i64 = 1_000_000_000;
@@ -299,11 +300,11 @@ mod tests {
             format!("lost with {code}")
         }
 
-        fn change(&self, code: NonZeroI32) -> OutputChange {
+        fn change(&self, code: NonZeroI32) -> DeviceChange {
             if code == GONE {
-                OutputChange::Gone
+                DeviceChange::Gone
             } else {
-                OutputChange::Unknown
+                DeviceChange::Unknown
             }
         }
 
@@ -388,6 +389,8 @@ mod tests {
         fn reopened(&self, report: &str) {
             locked(&self.reports).push(report.to_owned());
         }
+
+        fn route_changed(&self, _change: RouteChange) {}
 
         fn ask(&self, _number: u64) {}
 

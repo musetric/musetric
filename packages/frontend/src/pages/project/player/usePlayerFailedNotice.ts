@@ -10,6 +10,7 @@ export const usePlayerFailedNotice = (): Notice | undefined => {
   const failed = useEngineStore(
     (state) =>
       (state.statuses.player === 'error' || state.outputClosed) &&
+      !state.routeStop &&
       !isPlaying(state) &&
       !isRecording(state),
   );

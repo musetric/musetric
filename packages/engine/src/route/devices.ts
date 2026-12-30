@@ -7,10 +7,10 @@ import {
   resolveAudioOutputDevice,
 } from '@musetric/audio/recording';
 import { waitWithTimeout } from '@musetric/utils/cross/waitWithTimeout';
-import { type EngineAudioOutput } from '../audioOutput/index.js';
 import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
 import { type EngineState } from '../state.js';
+import { type RouteChange } from './table.js';
 
 type DeviceAvailability = {
   inputDeviceAvailable: boolean;
@@ -105,75 +105,64 @@ const resetLostDevices = async (
 const isShownDeviceId = (deviceId: string | undefined): deviceId is string =>
   deviceId !== undefined && deviceId !== '';
 
-export type OutputChange = 'gone' | 'takenOver';
+type Became = RouteChange['became'];
 
-const readOutputChange = (
-  previousOutputDeviceId: string,
-  devices: AudioDevice[],
-): OutputChange => {
-  const stays = getRealAudioOutputDevices(devices).some(
-    (device) => device.deviceId === previousOutputDeviceId,
-  );
-  return stays ? 'takenOver' : 'gone';
-};
+const readBecame = (deviceId: string, devices: AudioDevice[]): Became =>
+  devices.some((device) => device.deviceId === deviceId) ? 'takenOver' : 'gone';
+
+const readOutputBecame = (deviceId: string, devices: AudioDevice[]): Became =>
+  readBecame(deviceId, getRealAudioOutputDevices(devices));
 
 const listSettleMs = 300;
-const listReadLimitMs = 1000;
+export const listReadLimitMs = 1000;
 
-const readDeviceChanges = (
+type FoundChanges = {
+  input?: Became;
+  output?: Became;
+};
+
+const readChanges = (
   previous: ShownDevices | undefined,
   next: ShownDevices,
   devices: AudioDevice[],
-) => {
-  const previousInputDeviceId = previous?.inputDeviceId;
-  const previousOutputDeviceId = previous?.outputDeviceId;
-  const inputChanged =
-    isShownDeviceId(previousInputDeviceId) &&
-    previousInputDeviceId !== next.inputDeviceId;
-  const outputChange =
-    isShownDeviceId(previousOutputDeviceId) &&
-    previousOutputDeviceId !== next.outputDeviceId
-      ? readOutputChange(previousOutputDeviceId, devices)
-      : undefined;
-  const pairShown =
-    previous === undefined ||
-    (!inputChanged &&
-      outputChange === undefined &&
-      next.devicePairKey !== previous.devicePairKey);
-  return { inputChanged, outputChange, pairShown };
+  inputAvailable: boolean,
+): FoundChanges => {
+  const { inputDeviceId, outputDeviceId } = previous ?? {};
+  const inputs = getRealAudioInputDevices(devices);
+  const inputLeft =
+    isShownDeviceId(inputDeviceId) && inputDeviceId !== next.inputDeviceId;
+  const outputLeft =
+    isShownDeviceId(outputDeviceId) && outputDeviceId !== next.outputDeviceId;
+  const forgottenInput = inputAvailable ? undefined : 'gone';
+  return {
+    input: inputLeft ? readBecame(inputDeviceId, inputs) : forgottenInput,
+    output: outputLeft ? readOutputBecame(outputDeviceId, devices) : undefined,
+  };
 };
 
-export type CalibrationDevicesOptions = {
+export type RouteDevicesOptions = {
   store: Store<EngineState>;
-  audioOutput: EngineAudioOutput;
   audioSession: EngineAudioSession;
+  supportsDeviceSelection: boolean;
+  outputTellsItself: boolean;
   resetOutput: () => Promise<void>;
-  onDevicePairShown: (devicePairKey: string) => void;
-  onDeviceLost: (devicePairKey: string) => void;
-  onActiveDeviceChanged: (
-    devicePairKey: string,
-    outputChange: OutputChange | undefined,
-  ) => void;
+  onChanged: (change: RouteChange) => void;
+  onPairShown: (devicePairKey: string) => void;
 };
 
-export type CalibrationDevices = {
+export type RouteDevices = {
   refresh: () => Promise<AudioDevice[]>;
-  followChoice: () => void;
-  readOutputBreak: (sinceMs: number) => Promise<OutputChange | 'hidden'>;
+  followInputChoice: () => void;
+  followOutputChoice: () => void;
+  forgetInput: () => void;
+  readOutputBreak: (sinceMs: number) => Promise<Became | 'hidden'>;
   start: () => () => void;
 };
 
-export const createCalibrationDevices = (
-  options: CalibrationDevicesOptions,
-): CalibrationDevices => {
-  const {
-    store,
-    audioOutput,
-    audioSession,
-    onDevicePairShown,
-    onDeviceLost,
-    onActiveDeviceChanged,
-  } = options;
+export const createRouteDevices = (
+  options: RouteDevicesOptions,
+): RouteDevices => {
+  const { store, audioSession, onChanged, onPairShown } = options;
   let shown: ShownDevices | undefined = undefined;
   let left: { devices: ShownDevices | undefined; untilMs: number }[] = [];
   let reads = 0;
@@ -190,7 +179,7 @@ export const createCalibrationDevices = (
     const availability = getDeviceAvailability(
       state,
       devices,
-      audioOutput.supportsDeviceSelection,
+      options.supportsDeviceSelection,
     );
     const next = resolveNextDevices(state, devices, availability);
     return { availability, next };
@@ -204,25 +193,29 @@ export const createCalibrationDevices = (
       return devices;
     }
     const { availability, next } = resolveDevices(devices);
-    const { inputChanged, outputChange, pairShown } = readDeviceChanges(
-      shown,
+    const previous = shown;
+    const { input, output } = readChanges(
+      previous,
       next,
       devices,
+      availability.inputDeviceAvailable,
     );
-    if (outputChange === 'gone') {
+    if (output === 'gone') {
       left = [];
-    } else if (!shown || outputChange) {
-      left = [...left, { devices: shown, untilMs: Date.now() }];
+    } else if (!previous || output) {
+      left = [...left, { devices: previous, untilMs: Date.now() }];
     }
     shown = next;
-    listDevices(devices);
 
-    if (pairShown) {
-      onDevicePairShown(next.devicePairKey);
+    if (output && !options.outputTellsItself) {
+      onChanged({ device: 'output', became: output });
     }
-
-    if (inputChanged || outputChange) {
-      onActiveDeviceChanged(next.devicePairKey, outputChange);
+    if (input) {
+      onChanged({ device: 'microphone', became: input });
+    }
+    listDevices(devices);
+    if (input || output || previous?.devicePairKey !== next.devicePairKey) {
+      onPairShown(next.devicePairKey);
     }
 
     const deviceLost =
@@ -230,9 +223,7 @@ export const createCalibrationDevices = (
       !availability.outputDeviceAvailable ||
       !availability.outputSelectionAvailable;
     if (deviceLost) {
-      const reset = resetLostDevices(store, options.resetOutput, availability);
-      onDeviceLost(next.devicePairKey);
-      await reset;
+      await resetLostDevices(store, options.resetOutput, availability);
     }
     return devices;
   };
@@ -255,20 +246,36 @@ export const createCalibrationDevices = (
     }
   };
 
+  const followChoice = (
+    choose: (previous: ShownDevices, next: ShownDevices) => ShownDevices,
+  ) => {
+    const { next } = resolveDevices(store.get().audioDevices);
+    shown &&= choose(shown, next);
+    onPairShown(next.devicePairKey);
+  };
+
   return {
     refresh,
-    followChoice: () => {
-      if (!shown) {
-        return;
-      }
-      const { audioDevices, audioOutputDeviceId } = store.get();
-      const { next } = resolveDevices(audioDevices);
-      left = [...left, { devices: shown, untilMs: Date.now() }];
-      shown = {
-        inputDeviceId: shown.inputDeviceId,
-        outputDeviceId: audioOutputDeviceId ?? next.outputDeviceId,
-        devicePairKey: next.devicePairKey,
-      };
+    followInputChoice: () => {
+      followChoice((previous, next) => ({
+        ...next,
+        inputDeviceId: store.get().microphoneDeviceId ?? next.inputDeviceId,
+        outputDeviceId: previous.outputDeviceId,
+      }));
+    },
+    followOutputChoice: () => {
+      followChoice((previous, next) => {
+        left = [...left, { devices: previous, untilMs: Date.now() }];
+        return {
+          ...next,
+          inputDeviceId: previous.inputDeviceId,
+          outputDeviceId:
+            store.get().audioOutputDeviceId ?? next.outputDeviceId,
+        };
+      });
+    },
+    forgetInput: () => {
+      shown &&= { ...shown, inputDeviceId: undefined };
     },
     readOutputBreak: async (sinceMs) => {
       const nowMs = Date.now();
@@ -303,7 +310,7 @@ export const createCalibrationDevices = (
         });
         return 'gone';
       }
-      return readOutputChange(outputDeviceId, devices);
+      return readOutputBecame(outputDeviceId, devices);
     },
     start: () => {
       const listener = () => {

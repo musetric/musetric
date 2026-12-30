@@ -68,7 +68,7 @@ export const AudioInputSelect: FC = () => {
           const { value } = event.target;
           void engine.microphoneAccess.use().then(async (allowed) => {
             if (allowed) {
-              await engine.calibration.selectInputDevice(
+              await engine.route.chooseInput(
                 value === defaultChoice ? undefined : value,
               );
             }

@@ -2,6 +2,7 @@ import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineRange } from '../protocol.cross.js';
+import { forgetBrokenCalibration } from '../route/runs.js';
 import { type SongAside } from '../state.js';
 import { type EnginePlayerSettings } from './settings.js';
 import { hideBrokenTake } from './unrecordedTake.js';
@@ -91,6 +92,7 @@ export const createEnginePlayerAside = (
         state.loopTries = [];
         state.loopSelectedTryId = undefined;
         hideBrokenTake(state);
+        forgetBrokenCalibration(state);
       });
       getProject().selectLoopTry(undefined);
       setRange(undefined);

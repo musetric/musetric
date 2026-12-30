@@ -5,7 +5,9 @@ use super::{
         Input as Cycle, InputProc, PropertyListener, buffer_frames, input_device, input_format,
         is_built_in, uid,
     },
-    device::{self, describe_microphone_loss, frames_to_nanos, watch_microphone},
+    device::{
+        self, describe_microphone_loss, frames_to_nanos, microphone_change, watch_microphone,
+    },
     error::AudioError,
     kind::Side,
     ring::{CoreAudioReader, Heard},
@@ -14,6 +16,7 @@ use crate::{
     capture::Captured,
     input::{GrantedInput, Input},
     output::{Failure, hear_counted},
+    route::DeviceChange,
 };
 
 const PATH: &str = "IO proc";
@@ -77,6 +80,10 @@ impl Input for CoreAudioInput {
 
     fn describe_failure(code: NonZeroI32) -> String {
         describe_microphone_loss(code).to_owned()
+    }
+
+    fn change(&self, code: NonZeroI32) -> DeviceChange {
+        microphone_change(code)
     }
 
     fn granted(&self) -> &GrantedInput {

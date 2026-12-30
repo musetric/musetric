@@ -1,0 +1,77 @@
+import HeadsetIcon from '@mui/icons-material/Headset';
+import MicIcon from '@mui/icons-material/Mic';
+import { type RouteStop } from '@musetric/engine';
+import { type TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { type Notice, type NoticeButton } from '../../app/notices/notice.js';
+import { engine } from '../../engine/engine.js';
+import { useEngineStore } from '../../engine/useEngineStore.js';
+import { pressRecord } from './calibration/takeActions.js';
+import { type TakeSong } from './takeSong.js';
+
+const describeStop = (t: TFunction, stop: RouteStop): string => {
+  const { run, kept } = stop;
+  if (run === 'song') {
+    return t('pages.project.route.song');
+  }
+  if (run === 'take') {
+    return kept
+      ? t('pages.project.take.ended.kept')
+      : t('pages.project.route.take.dropped');
+  }
+  if (run === 'try') {
+    return kept
+      ? t('pages.project.route.try.kept')
+      : t('pages.project.route.try.dropped');
+  }
+  return t('pages.project.route.calibration');
+};
+
+const getAgain = (
+  t: TFunction,
+  stop: RouteStop,
+  song: TakeSong,
+): NoticeButton | undefined => {
+  if (stop.run === 'song') {
+    return {
+      name: t('pages.project.player.failed.play'),
+      press: () => {
+        void engine.player.play();
+      },
+    };
+  }
+  if (stop.run === 'take' || stop.run === 'try') {
+    return {
+      name: t('pages.project.take.refused.again'),
+      short: t('app.notices.again'),
+      press: () => {
+        pressRecord(song);
+      },
+    };
+  }
+  return undefined;
+};
+
+export const getRouteNotice = (
+  t: TFunction,
+  stop: RouteStop,
+  song: TakeSong,
+): Notice => {
+  const output = stop.device === 'output';
+  return {
+    id: 'routeChanged',
+    kind: 'trouble',
+    Icon: output ? HeadsetIcon : MicIcon,
+    title: output
+      ? t('pages.project.route.output')
+      : t('pages.project.route.microphone'),
+    text: describeStop(t, stop),
+    main: getAgain(t, stop, song),
+  };
+};
+
+export const useRouteNotice = (song: TakeSong): Notice | undefined => {
+  const { t } = useTranslation();
+  const stop = useEngineStore((state) => state.routeStop);
+  return stop && getRouteNotice(t, stop, song);
+};

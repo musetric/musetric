@@ -148,7 +148,7 @@ describe('the level of the voice', () => {
     expect(isMissing()).toBe(true);
     await stand.keepVoice(-40);
     expect(isMissing()).toBe(false);
-    stand.choose('right');
+    await stand.choose('right');
     expect(isMissing()).toBe(true);
     const askAgain = stand.voiceLevel.skip();
     expect(isMissing()).toBe(false);
@@ -216,12 +216,12 @@ describe('the level of the voice', () => {
       gainDb: 12,
       set: true,
     });
-    stand.choose('right');
+    await stand.choose('right');
     expect(stand.store.get().voiceLevel).toMatchObject({
       gainDb: 0,
       set: false,
     });
-    stand.choose('left');
+    await stand.choose('left');
     expect(stand.store.get().voiceLevel.gainDb).toBe(12);
     expect(JSON.parse(stand.storage.get(voiceLevelStorageKey) ?? '')).toEqual({
       'audioinput:left': { voiceDb: -28.5 },
@@ -230,7 +230,7 @@ describe('the level of the voice', () => {
 
   it('raises the unset microphone of a phone by 18 dB', async () => {
     const stand = openStand({ builtInIds: ['phone'] });
-    stand.choose('phone');
+    await stand.choose('phone');
     await vi.waitFor(() => {
       expect(stand.store.get().voiceLevel).toMatchObject({
         gainDb: 18,
@@ -241,7 +241,7 @@ describe('the level of the voice', () => {
 
   it('refuses the step while the speaker of a phone sings into its microphone', async () => {
     const stand = openStand({ builtInIds: ['phone'] });
-    stand.choose('phone');
+    await stand.choose('phone');
     stand.store.update((state) => {
       state.audioOutputDeviceId = 'speaker';
     });
@@ -263,10 +263,8 @@ describe('the level of the voice', () => {
 
   it('takes the step on the speaker of a phone where the engine takes the song out of the microphone', async () => {
     const stand = openStand({ builtInIds: ['phone'], takesOutSong: true });
-    stand.choose('phone');
-    stand.store.update((state) => {
-      state.audioOutputDeviceId = 'speaker';
-    });
+    await stand.choose('phone');
+    await stand.route.chooseOutput('speaker');
     await vi.waitFor(() => {
       expect(stand.store.get().voiceLevel.songReachesMicrophone).toBe(true);
     });

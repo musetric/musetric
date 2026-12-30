@@ -64,7 +64,7 @@ const waitUnlessCancelled = async (wait: Wait): Promise<boolean> => {
 };
 
 export const waitForTake = async (): Promise<boolean> => {
-  const { store, microphoneAccess, calibration } = engine;
+  const { store, microphoneAccess, route } = engine;
   const current = store.get();
   const unasked = current.microphoneAccess.status === 'unasked';
   if (!unasked && !current.audioOutputChoice) {
@@ -73,7 +73,7 @@ export const waitForTake = async (): Promise<boolean> => {
   return waitUnlessCancelled(async (cancelled) => {
     const allowed = await Promise.race([microphoneAccess.use(), cancelled]);
     if (allowed && unasked) {
-      await Promise.race([calibration.refreshDevices(), cancelled]);
+      await Promise.race([route.refresh(), cancelled]);
     }
     if (allowed) {
       await whenOutputChosen(store, cancelled);

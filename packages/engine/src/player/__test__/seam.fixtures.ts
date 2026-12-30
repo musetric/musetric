@@ -8,6 +8,7 @@ import { createStore, type Store } from '../../common/store.js';
 import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
 import { type EngineFault } from '../../protocol.cross.js';
+import { createStageRoute } from '../../route/__test__/route.fixtures.js';
 import { createWorkletAudioThread } from '../audioThread.js';
 import {
   createGuardedPlayer,
@@ -56,6 +57,7 @@ const fake = <Type>(value: object): Type => value as Type;
 
 export type Seam = {
   player: EnginePlayer;
+  route: ReturnType<typeof createStageRoute>;
   store: Store<EngineStoreState>;
   position: EnginePosition;
   seeks: EngineSeeks;
@@ -91,6 +93,7 @@ export type CreateSeamOptions = {
   before?: (store: Store<EngineStoreState>) => void;
   bootFault?: true;
   measure?: true;
+  devices?: Omit<Parameters<typeof createStageRoute>[0], 'store'>;
 };
 
 export const createSeam = async (
@@ -233,6 +236,7 @@ export const createSeam = async (
   let rebuilds = 0;
   const position = createEnginePosition();
   const seeks = createEngineSeeks();
+  const route = createStageRoute({ ...options.devices, store });
   const player = createEnginePlayer({
     openAudioThread: createWorkletAudioThread({
       getContext: () => context,
@@ -243,6 +247,7 @@ export const createSeam = async (
     audioOutput,
     outputClock,
     audioSession: microphone.session,
+    route,
     store,
     getProject: () => project,
     position,
@@ -329,6 +334,7 @@ export const createSeam = async (
       play: async () => clocked(player.play()),
       stop: async () => clocked(player.stop()),
     },
+    route,
     store,
     position,
     seeks,

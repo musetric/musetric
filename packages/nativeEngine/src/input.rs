@@ -3,7 +3,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, RecvTimeoutError, Sender},
+        mpsc::{self, RecvTimeoutError},
     },
     thread,
     time::{Duration, Instant},
@@ -17,7 +17,8 @@ use crate::{
     messenger::{Clock, Shared},
     output::{Failure, SAMPLE_RATE},
     pages::Data,
-    take::{Cut, END_LIMIT, TakeOrder},
+    route::{DeviceChange, Route, RouteDevice},
+    take::{Cut, END_LIMIT},
     worker::{self, Report, Worker},
 };
 
@@ -56,6 +57,11 @@ pub trait Input: Sized {
     fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, Self::Reader), String>;
 
     fn describe_failure(code: NonZeroI32) -> String;
+
+    #[must_use]
+    fn change(&self, _code: NonZeroI32) -> DeviceChange {
+        DeviceChange::Unknown
+    }
 
     fn granted(&self) -> &GrantedInput;
 
@@ -127,25 +133,18 @@ pub struct InputCounts {
 pub struct Microphone {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
-    takes: Sender<TakeOrder>,
-    listening: Sender<ListenOrder>,
+    route: Route,
     counts: Arc<Mutex<InputCounts>>,
     worker: Worker<u64>,
     lost: Arc<Mutex<Option<String>>>,
 }
 
 impl Microphone {
-    pub(crate) fn new(
-        data: Arc<Mutex<Data>>,
-        shared: Arc<Shared>,
-        takes: Sender<TakeOrder>,
-        listening: Sender<ListenOrder>,
-    ) -> Self {
+    pub(crate) fn new(data: Arc<Mutex<Data>>, shared: Arc<Shared>, route: Route) -> Self {
         Self {
             data,
             shared,
-            takes,
-            listening,
+            route,
             counts: Arc::default(),
             worker: Worker::default(),
             lost: Arc::default(),
@@ -156,8 +155,7 @@ impl Microphone {
         *self.lost.lock().map_err(|_| POISONED)? = None;
         let data = Arc::clone(&self.data);
         let shared = Arc::clone(&self.shared);
-        let takes = self.takes.clone();
-        let listening = self.listening.clone();
+        let route = self.route.clone();
         let counts = Arc::clone(&self.counts);
         let lost = Arc::clone(&self.lost);
         self.worker
@@ -165,8 +163,7 @@ impl Microphone {
                 let thread = InputThread {
                     data,
                     shared,
-                    takes,
-                    listening,
+                    route,
                     counts,
                     closing,
                     lost,
@@ -281,11 +278,15 @@ impl<I: Input> Listening<I> {
         }
     }
 
-    fn loss(&self) -> Option<Cut> {
+    fn loss(&self) -> Option<Loss> {
         if let Some(code) = self.failure.code() {
-            return Some(Cut::Microphone(I::describe_failure(code)));
+            return Some(Loss {
+                cut: Cut::Microphone(I::describe_failure(code)),
+                change: self.input.change(code),
+            });
         }
-        (self.stood.since.elapsed() >= PATIENCE).then(|| Cut::Microphone(self.describe_silence()))
+        (self.stood.since.elapsed() >= PATIENCE)
+            .then(|| Loss::unknown(Cut::Microphone(self.describe_silence())))
     }
 
     fn is_outrun(&self) -> bool {
@@ -305,23 +306,36 @@ impl<I: Input> Listening<I> {
     }
 }
 
-enum End {
-    Closed,
-    Lost(Cut),
+struct Loss {
+    cut: Cut,
+    change: DeviceChange,
 }
 
-const fn reason_of(loss: &Cut) -> &str {
-    match loss {
-        Cut::Microphone(reason) => reason.as_str(),
-        _ => OUTRUN,
+impl Loss {
+    const fn unknown(cut: Cut) -> Self {
+        Self {
+            cut,
+            change: DeviceChange::Unknown,
+        }
     }
+
+    const fn reason(&self) -> &str {
+        match &self.cut {
+            Cut::Microphone(reason) => reason.as_str(),
+            _ => OUTRUN,
+        }
+    }
+}
+
+enum End {
+    Closed,
+    Lost(Loss),
 }
 
 struct InputThread {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
-    takes: Sender<TakeOrder>,
-    listening: Sender<ListenOrder>,
+    route: Route,
     counts: Arc<Mutex<InputCounts>>,
     closing: Arc<AtomicBool>,
     lost: Arc<Mutex<Option<String>>>,
@@ -350,9 +364,10 @@ impl InputThread {
                 return;
             }
         };
-        if let Err(reason) = self.wait_ready(&mut listening) {
+        if let Err(loss) = self.wait_ready(&mut listening) {
+            self.route.tell(RouteDevice::Microphone, loss.change);
             self.take_back(listening);
-            self.report.send(Err(reason)).ok();
+            self.report.send(Err(loss.reason().to_owned())).ok();
             return;
         }
         if let Ok(mut data) = self.data.lock() {
@@ -362,17 +377,18 @@ impl InputThread {
         listening.moved = Some(moved);
         let ended = self.follow(&mut listening);
         if let Some(loss) = &ended {
-            self.cut(loss.clone());
+            self.route.tell(RouteDevice::Microphone, loss.change);
+            self.cut(loss.cut.clone());
         }
         self.take_back(listening);
         if let Some(loss) = ended {
-            lost(reason_of(&loss));
+            lost(loss.reason());
         }
     }
 
     fn cut(&self, loss: Cut) {
         let (ended, told) = mpsc::channel();
-        self.takes.send(TakeOrder::Cut(loss, Some(ended))).ok();
+        self.route.cut_take(loss, Some(ended)).ok();
         let began = Instant::now();
         while !self.is_closing() && began.elapsed() < END_LIMIT {
             if told.recv_timeout(PERIOD) == Err(RecvTimeoutError::Disconnected) {
@@ -411,7 +427,7 @@ impl InputThread {
         let order = ListenOrder::Microphone {
             phone: model.map(str::to_owned),
         };
-        self.listening.send(order).ok();
+        self.route.listening.send(order).ok();
         let (heard, clock) = capture(CaptureOptions {
             reader: Box::new(reader),
             run,
@@ -464,13 +480,13 @@ impl InputThread {
             return Err(End::Closed);
         }
         if let Some(reason) = self.lost_reason() {
-            return Err(End::Lost(Cut::Microphone(reason)));
+            return Err(End::Lost(Loss::unknown(Cut::Microphone(reason))));
         }
         if let Some(reason) = listening.loss() {
             return Err(End::Lost(reason));
         }
         if listening.is_outrun() && !self.move_round_trip(listening) {
-            return Err(End::Lost(Cut::Output));
+            return Err(End::Lost(Loss::unknown(Cut::Output)));
         }
         listening.follow(self.heard());
         if let Ok(mut counts) = self.counts.lock() {
@@ -503,34 +519,37 @@ impl InputThread {
         true
     }
 
-    fn wait_ready<I: Input>(&self, listening: &mut Listening<I>) -> Result<(), String> {
+    fn wait_ready<I: Input>(&self, listening: &mut Listening<I>) -> Result<(), Loss> {
         let began = Instant::now();
         while !listening.clock.is_ready() {
             if began.elapsed() >= PATIENCE {
-                return Err(listening.describe_silence());
+                return Err(Loss::unknown(Cut::Microphone(listening.describe_silence())));
             }
             self.step(listening).map_err(|end| match end {
-                End::Closed => CLOSED.to_owned(),
-                End::Lost(loss) => reason_of(&loss).to_owned(),
+                End::Closed => Loss::unknown(Cut::Microphone(CLOSED.to_owned())),
+                End::Lost(loss) => loss,
             })?;
         }
         Ok(())
     }
 
-    fn follow<I: Input>(&self, listening: &mut Listening<I>) -> Option<Cut> {
+    fn follow<I: Input>(&self, listening: &mut Listening<I>) -> Option<Loss> {
         loop {
             match self.step(listening) {
                 Ok(()) => {}
                 Err(End::Closed) => return None,
                 Err(End::Lost(loss)) => {
-                    self.hear_out(listening);
+                    self.hear_out(listening, loss.change);
                     return Some(loss);
                 }
             }
         }
     }
 
-    fn hear_out<I: Input>(&self, listening: &Listening<I>) {
+    fn hear_out<I: Input>(&self, listening: &Listening<I>, change: DeviceChange) {
+        if change != DeviceChange::Unknown {
+            self.route.stop_listening();
+        }
         let began = Instant::now();
         while listening.is_ending() && !self.is_closing() && began.elapsed() < PATIENCE {
             thread::sleep(RETURN_POLL);

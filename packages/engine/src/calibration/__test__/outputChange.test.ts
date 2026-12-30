@@ -1,14 +1,14 @@
 import { type AudioDevice } from '@musetric/audio/recording';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type EngineAudioOutput } from '../../audioOutput/index.js';
 import { type EngineOutputClock } from '../../audioOutput/outputClock.js';
 import {
   type EngineAudioSession,
   type EngineMicrophone,
 } from '../../audioSession/engineAudioSession.js';
-import { createStore } from '../../common/store.js';
-import { initialEngineState } from '../../ownState.js';
+import { createStore, type ReadonlyStore } from '../../common/store.js';
+import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { type EnginePlayer } from '../../player/index.js';
+import { createStageRoute } from '../../route/__test__/route.fixtures.js';
 import { type CalibrationAudio, type CalibrationHandlers } from '../audio.js';
 import { createEngineCalibration } from '../index.js';
 import { recordingLatencyCalibrationClickCount } from '../schedule.js';
@@ -90,24 +90,27 @@ const createStage = (
     startRound: async () => Promise.resolve({ release: () => undefined }),
   };
   const store = createStore(initialEngineState);
-  const calibration = createEngineCalibration({
-    engine: 'browser',
-    sampleRate: 48_000,
-    audio,
-    audioOutput: fake<EngineAudioOutput>({
-      supportsDeviceSelection: true,
-      setDeviceId: async () => Promise.resolve(),
-    }),
-    outputClock: fake<EngineOutputClock>({
-      wake,
-      whenSettled: async () => Promise.resolve(),
-    }),
-    audioSession: fake<EngineAudioSession>({
+  const route = createStageRoute({
+    store,
+    audioOutput: { supportsDeviceSelection: true },
+    audioSession: {
       enumerateDevices: async () => Promise.resolve(devices()),
       subscribeDevices: (listener: () => void) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
+    },
+  });
+  const calibration = createEngineCalibration({
+    engine: 'browser',
+    sampleRate: 48_000,
+    audio,
+    route,
+    outputClock: fake<EngineOutputClock>({
+      wake,
+      whenSettled: async () => Promise.resolve(),
+    }),
+    audioSession: fake<EngineAudioSession>({
       openMicrophone: async () => {
         await whenAnswered();
         lost = Promise.withResolvers<string>();
@@ -123,6 +126,7 @@ const createStage = (
         stop: async () => Promise.resolve(),
       }),
   });
+  route.start(async () => Promise.resolve());
   const open = async () => {
     calibration.openPreview();
     await until('the preview', () => store.get().inputLatencyFrameCount > 0);
@@ -170,6 +174,12 @@ const createStage = (
     released: () => released,
     saved: () => Object.keys(JSON.parse(storage.get(latencyKey) ?? '{}')),
   };
+};
+
+const expectBroken = (store: ReadonlyStore<EngineStoreState>) => {
+  const { calibrationError, routeStop } = store.get();
+  expect(calibrationError).toBeUndefined();
+  expect(routeStop).toEqual({ device: 'output', run: 'timing', kept: false });
 };
 
 describe('a calibration asked for before its microphone is there', () => {
@@ -296,7 +306,7 @@ describe('a calibration whose output changes', () => {
     stage.finish();
     await expect(calibrated).resolves.toBe(false);
     const state = stage.store.get();
-    expect(state.calibrationError).toBe('outputChanged');
+    expectBroken(stage.store);
     expect(state.latencySource).toBe('estimated');
     expect(stage.saved()).toEqual([]);
   });
@@ -307,11 +317,11 @@ describe('a calibration whose output changes', () => {
     stage.switchOutput('headphones', false);
     stage.finish();
     await expect(calibrated).resolves.toBe(false);
-    expect(stage.store.get().calibrationError).toBe('outputChanged');
+    expectBroken(stage.store);
     expect(stage.saved()).toEqual([]);
   });
 
-  it('says only that the output changed when its round trip moved with it', async () => {
+  it('tells only the change of the output when its round trip moved with it', async () => {
     const stage = createStage();
     const { calibrated } = await stage.calibrate();
     stage.switchOutput('headphones', false);
@@ -319,27 +329,27 @@ describe('a calibration whose output changes', () => {
     await tick();
     stage.fail();
     await expect(calibrated).resolves.toBe(false);
-    expect(stage.store.get().calibrationError).toBe('outputChanged');
+    expectBroken(stage.store);
     expect(stage.saved()).toEqual([]);
   });
 
-  it('says only that the output changed when its microphone was lost with it', async () => {
+  it('tells only the change of the output when its microphone was lost with it', async () => {
     const stage = createStage();
     const { calibrated } = await stage.calibrate();
     stage.switchOutput('headphones', true);
     stage.lose();
     await expect(calibrated).resolves.toBe(false);
-    expect(stage.store.get().calibrationError).toBe('outputChanged');
+    expectBroken(stage.store);
     expect(stage.saved()).toEqual([]);
   });
 
-  it('says that the output changed when the clicks failed with it', async () => {
+  it('tells only the change of the output when the clicks failed with it', async () => {
     const stage = createStage();
     const { calibrated } = await stage.calibrate();
     stage.switchOutput('headphones', false);
     stage.fail();
     await expect(calibrated).resolves.toBe(false);
-    expect(stage.store.get().calibrationError).toBe('outputChanged');
+    expectBroken(stage.store);
     expect(stage.saved()).toEqual([]);
   });
 });
