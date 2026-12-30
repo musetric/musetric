@@ -383,6 +383,8 @@
   "pages.project.realtime.restored": "Connected again",
   "pages.project.realtime.unsteady.text": "The host does not answer for the moment.",
   "pages.project.realtime.unsteady.title": "Connecting again…",
+  "pages.project.realtime.waiting.text": "The song goes on by itself.",
+  "pages.project.realtime.waiting.title": "Waiting for the sound…",
   "pages.project.recording.choose": "Choose the recording to play, show and record into",
   "pages.project.recording.create": "Create",
   "pages.project.recording.delete": "Delete",
