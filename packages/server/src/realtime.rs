@@ -22,7 +22,7 @@ use axum::{
     routing::get,
 };
 use musetric_db::BoxedError;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::{
@@ -31,7 +31,7 @@ use crate::{
         StorageFault, TakeFormat, has_left_takes, holds_take, is_active_recording, read_recordings,
         recover_takes, refresh_peaks, save_left_takes,
     },
-    routes::RouteState,
+    routes::{RouteState, read_stem_files},
     storage::{Storage, read, read_database},
 };
 
@@ -88,11 +88,11 @@ async fn serve(
     );
     let mut connection = Connection::new(project_id, member, Arc::clone(&state.storage));
     let opened = open_project(&mut channel, &state.storage, project_id).await;
-    if opened {
+    let parting = if let Some(stem_files) = opened {
+        let told = events::project_opened(&stem_files);
+        state.rooms.send_to(project_id, member, &told);
         let live = state.rooms.enter();
         tokio::spawn(save_left_on_opening(live, state.clone(), project_id));
-    }
-    let parting = if opened {
         run_connection(&mut channel, &state.rooms, &mut connection).await
     } else {
         Parting::Ended
@@ -202,24 +202,35 @@ pub(crate) async fn begin_edit(
     Some(editor)
 }
 
-async fn open_project(channel: &mut Channel, storage: &Arc<Storage>, project_id: i64) -> bool {
-    let found = read(storage, move |database| database.project_name(project_id)).await;
-    if matches!(found, Ok(Some(_))) {
-        return true;
+async fn open_project(
+    channel: &mut Channel,
+    storage: &Arc<Storage>,
+    project_id: i64,
+) -> Option<Map<String, Value>> {
+    let found = read(storage, move |database| {
+        if database.project_name(project_id)?.is_none() {
+            return Ok(None);
+        }
+        read_stem_files(database, project_id).map(Some)
+    })
+    .await;
+    match found {
+        Ok(Some(stem_files)) => return Some(stem_files),
+        Ok(None) => {
+            channel
+                .close(
+                    CLOSE_POLICY,
+                    &format!("Project with id {project_id} not found"),
+                )
+                .await;
+        }
+        Err(_) => {
+            channel
+                .fail("Failed to open project realtime session")
+                .await;
+        }
     }
-    if found.is_ok() {
-        channel
-            .close(
-                CLOSE_POLICY,
-                &format!("Project with id {project_id} not found"),
-            )
-            .await;
-    } else {
-        channel
-            .fail("Failed to open project realtime session")
-            .await;
-    }
-    false
+    None
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -887,10 +898,22 @@ mod tests {
         format!("{base}/api/project/{project_id}/realtime")
     }
 
-    async fn connect(base: &str) -> ClientSocket {
+    async fn open_socket(base: &str) -> ClientSocket {
         let (socket, _) = connect_async(realtime_url(base, 1))
             .await
             .expect("the client should connect");
+        socket
+    }
+
+    async fn receive_stems(socket: &mut ClientSocket) -> Value {
+        let told = receive_json(socket).await;
+        assert_eq!(told["type"], "project.opened");
+        told["stemBlobIds"].clone()
+    }
+
+    async fn connect(base: &str) -> ClientSocket {
+        let mut socket = open_socket(base).await;
+        receive_stems(&mut socket).await;
         socket
     }
 
@@ -1681,6 +1704,27 @@ mod tests {
             composite(&storage).await,
             [HALF, HALF, HALF, HALF, 0, 0, 0, 0]
         );
+    }
+
+    #[tokio::test]
+    async fn tells_the_stems_of_its_song_on_every_opening() {
+        let workspace = Workspace::new();
+        workspace.seed(PROJECT);
+        let (base, _server) = start_server(&workspace, workspace.create_storage()).await;
+        let hear_stems = async || receive_stems(&mut open_socket(&base).await).await;
+        assert_eq!(hear_stems().await, json!({}));
+
+        workspace.seed(
+            "INSERT INTO AudioMaster (projectId, type, blobId) VALUES
+             (1, 'lead', 'first-lead'), (1, 'backing', 'backing'),
+             (1, 'instrumental', 'instrumental'), (1, 'source', 'source');",
+        );
+        let stems =
+            json!({ "lead": "first-lead", "backing": "backing", "instrumental": "instrumental" });
+        assert_eq!(hear_stems().await, stems);
+
+        workspace.seed("UPDATE AudioMaster SET blobId = 'second-lead' WHERE type = 'lead';");
+        assert_eq!(hear_stems().await["lead"], "second-lead");
     }
 
     #[tokio::test]
@@ -3668,8 +3712,9 @@ mod tests {
         assert_eq!(started["type"], "recording.started");
         drop(away);
 
-        let mut back = connect(&base).await;
+        let mut back = open_socket(&base).await;
         assert_eq!(receive_json(&mut back).await, started);
+        receive_stems(&mut back).await;
         let resume = json!({ "type": "recording.resume", "sessionId": OWNER_TAKE });
         send_json(&mut back, resume).await;
 

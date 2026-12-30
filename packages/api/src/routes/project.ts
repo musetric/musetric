@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { createApiEvent } from '../common/apiEvent.js';
 import { createApiRoute } from '../common/apiRoute.js';
+import type * as audio from './audio.js';
 import * as preview from './preview.js';
 import type * as recording from './recording.js';
 
@@ -185,6 +186,7 @@ export namespace realtime {
   export type Response = z.infer<typeof base.responseSchema>;
 
   export type Event =
+    | { type: 'project.opened'; stemBlobIds: Partial<audio.stems.Response> }
     | {
         type: 'recording.started';
         sessionId: string;

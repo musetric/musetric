@@ -7,9 +7,16 @@ const isMissing = (error: unknown) =>
   axios.isAxiosError(error) &&
   error.response?.status === axios.HttpStatusCode.NotFound;
 
+export type StemBlobIds = Record<StemType, string>;
+
+export const isSameSong = (
+  told: Partial<StemBlobIds>,
+  opened: StemBlobIds,
+): boolean => stemTypes.every((stem) => told[stem] === opened[stem]);
+
 export type OpenedSong = {
   projectId: number;
-  stemBlobIds: Record<StemType, string>;
+  stemBlobIds: StemBlobIds;
 };
 
 export const askForSong = async (
@@ -21,7 +28,7 @@ export const askForSong = async (
       song.projectId,
       AbortSignal.any([signal, AbortSignal.timeout(hostSilenceMs)]),
     );
-    return stemTypes.every((stem) => names[stem] === song.stemBlobIds[stem]);
+    return isSameSong(names, song.stemBlobIds);
   } catch (error) {
     if (isMissing(error)) {
       return false;
@@ -46,35 +53,4 @@ export const isSongThere = async (
     setTimeout(resolve, hostRetryDelayMs(attempt));
   });
   return isSongThere(song, signal, attempt + 1);
-};
-
-export type SongGuard = {
-  isAsking: () => boolean;
-  ask: (song: OpenedSong) => Promise<boolean | undefined>;
-  drop: () => void;
-};
-
-export const createSongGuard = (): SongGuard => {
-  let question: AbortController | undefined = undefined;
-
-  const drop = () => {
-    question?.abort();
-    question = undefined;
-  };
-
-  return {
-    isAsking: () => question !== undefined,
-    ask: async (song) => {
-      drop();
-      const asked = new AbortController();
-      question = asked;
-      const there = await isSongThere(song, asked.signal);
-      if (question !== asked) {
-        return undefined;
-      }
-      question = undefined;
-      return there;
-    },
-    drop,
-  };
 };
