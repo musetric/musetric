@@ -28,6 +28,7 @@ export const createRealtimeLoss = (
   const { store, reconnect, onLost } = options;
   let droppedAt: number | undefined = undefined;
   let starvedAt: number | undefined = undefined;
+  let waitedAt: number | undefined = undefined;
   let pagesFailing = false;
   let lost = false;
   let gone = false;
@@ -61,7 +62,8 @@ export const createRealtimeLoss = (
   };
 
   const show = () => {
-    const since = brokeAt();
+    const broke = brokeAt();
+    const since = broke ?? waitedAt;
     if (
       since === undefined ||
       lost ||
@@ -79,9 +81,14 @@ export const createRealtimeLoss = (
           return;
         }
         store.update((state) => {
-          state.realtimeNotice = 'unsteady';
+          state.realtimeNotice = broke === undefined ? 'waiting' : 'unsteady';
         });
       }, warningMs - lostMs),
+    ];
+    if (broke === undefined) {
+      return;
+    }
+    timers.push(
       window.setTimeout(() => {
         if (pulse()) {
           show();
@@ -94,7 +101,35 @@ export const createRealtimeLoss = (
         });
         onLost();
       }, stopMs - lostMs),
-    ];
+    );
+  };
+
+  const lose = () => {
+    if (waitedAt !== undefined) {
+      waitedAt = undefined;
+      cancel();
+    }
+    pulse();
+    show();
+  };
+
+  const wait = () => {
+    if (isBuffering(store.get())) {
+      if (brokeAt() === undefined) {
+        waitedAt ??= Date.now();
+        show();
+      }
+      return;
+    }
+    waitedAt = undefined;
+    if (brokeAt() === undefined) {
+      cancel();
+    }
+    store.update((state) => {
+      if (state.realtimeNotice === 'waiting') {
+        state.realtimeNotice = undefined;
+      }
+    });
   };
 
   const heal = () => {
@@ -141,7 +176,10 @@ export const createRealtimeLoss = (
   const hide = () => {
     cancel();
     store.update((state) => {
-      if (state.realtimeNotice === 'unsteady') {
+      if (
+        state.realtimeNotice === 'unsteady' ||
+        state.realtimeNotice === 'waiting'
+      ) {
         state.realtimeNotice = undefined;
       }
     });
@@ -150,23 +188,20 @@ export const createRealtimeLoss = (
   const starve = () => {
     if (pagesFailing && (lost || isBuffering(store.get()))) {
       starvedAt ??= Date.now();
-      pulse();
-      show();
+      lose();
       return;
     }
-    if (starvedAt === undefined) {
-      return;
-    }
+    const starved = starvedAt !== undefined;
     starvedAt = undefined;
-    if (droppedAt !== undefined) {
-      return;
+    if (starved && droppedAt === undefined) {
+      if (pagesFailing) {
+        hide();
+      } else {
+        heal();
+        restore();
+      }
     }
-    if (pagesFailing) {
-      hide();
-      return;
-    }
-    heal();
-    restore();
+    wait();
   };
 
   store.subscribe(isBuffering, starve);
@@ -199,7 +234,7 @@ export const createRealtimeLoss = (
     if (shown) {
       shownAt = Date.now();
     }
-    if (brokeAt() === undefined) {
+    if (brokeAt() === undefined && waitedAt === undefined) {
       return;
     }
     if (!shown) {
@@ -218,8 +253,7 @@ export const createRealtimeLoss = (
       store.update((state) => {
         state.realtimeDown = true;
       });
-      pulse();
-      show();
+      lose();
     },
     open: () => {
       droppedAt = undefined;
@@ -227,6 +261,7 @@ export const createRealtimeLoss = (
         state.realtimeDown = false;
       });
       heal();
+      wait();
     },
     restored: restore,
     followPages: (failing) => {
@@ -242,6 +277,7 @@ export const createRealtimeLoss = (
     forget: () => {
       droppedAt = undefined;
       starvedAt = undefined;
+      waitedAt = undefined;
       pagesFailing = false;
       lost = false;
       gone = false;
