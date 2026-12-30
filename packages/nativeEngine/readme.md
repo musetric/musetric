@@ -250,10 +250,11 @@ on three threads of its own beside the platform's audio thread:
   Windows a park with a timeout ends on a tick of the system's timer, after 16 ms,
   and a seek waits for two of them. `Clock::ahead` is how far the output is filled
   past the place heard right after a burst: the most of the last 500 readings,
-  some 10 s. Until the next burst it falls by a whole one, 33 ms on the power
-  saving path of the Galaxy S24. The page gets a clock every 100 ms, which is
-  three such bursts, so out of its own readings it would take one point between
-  two bursts, always the same, for the delay.
+  some 10 s, against the place heard now, so a delay that changes shows at once.
+  Until the next burst it falls by a whole one, 33 ms on the power saving path of
+  the Galaxy S24. The page gets a clock every 100 ms, which is three such bursts,
+  so out of its own readings it would take one point between two bursts, always
+  the same, for the delay.
 
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.

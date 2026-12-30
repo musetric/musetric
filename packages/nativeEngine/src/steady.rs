@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use crate::output::{Position, frames_to_f64, nanos_to_frames};
 
 const READINGS: usize = 100;
-const AHEAD_READINGS: usize = 500;
+const FILL_READINGS: usize = 500;
 const LONG_BURST_FRAMES: f64 = 960.0;
 const CALM_NANOS: i64 = 100_000_000;
 const LONGEST_CLIMB_NANOS: i64 = 500_000_000;
@@ -14,7 +14,7 @@ pub(crate) struct Steady {
     last: Option<(i64, i64)>,
     began: Option<i64>,
     calm_since: i64,
-    aheads: VecDeque<f64>,
+    fills: VecDeque<f64>,
 }
 
 impl Steady {
@@ -29,7 +29,7 @@ impl Steady {
                 .is_none_or(|mean| (reading - mean).abs() > burst)
             {
                 self.readings.clear();
-                self.aheads.clear();
+                self.fills.clear();
                 self.calm_since = position.written_nanos;
             }
             if self.readings.len() == READINGS {
@@ -42,16 +42,17 @@ impl Steady {
             .map_or(frames_to_f64(position.frame), |mean| mean + sounds)
     }
 
-    pub(crate) fn most_ahead(&mut self, ahead: f64) -> f64 {
-        if self.aheads.len() == AHEAD_READINGS {
-            self.aheads.pop_front();
+    pub(crate) fn fill(&mut self, position: &Position) {
+        let filled = frames_to_f64(position.written) - nanos_to_frames(position.written_nanos);
+        if self.fills.len() == FILL_READINGS {
+            self.fills.pop_front();
         }
-        self.aheads.push_back(ahead);
-        self.aheads.iter().copied().fold(0.0, f64::max)
+        self.fills.push_back(filled);
     }
 
-    pub(crate) fn forget_aheads(&mut self) {
-        self.aheads.clear();
+    pub(crate) fn ahead(&self, at: f64, nanos: i64) -> f64 {
+        let filled = self.fills.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        (filled - (at - nanos_to_frames(nanos))).max(0.0)
     }
 
     pub(crate) const fn calm(&self, now: i64) -> bool {
@@ -77,7 +78,7 @@ impl Steady {
 #[cfg(test)]
 mod tests {
     use super::Steady;
-    use crate::output::{Position, frames_to_f64, nanos_to_frames};
+    use crate::output::{Position, frames_to_f64, frames_to_nanos, nanos_to_frames};
 
     const PERIOD: i64 = 20_000_000;
 
@@ -116,39 +117,62 @@ mod tests {
         );
     }
 
+    const BURST: i64 = 1_600;
+    const BUFFER: i64 = 3_200;
+    const LATE: i64 = 4_192;
+    const READING_FRAMES: i64 = 973;
+
+    fn playing(sounds: i64, stood: i64, late: i64) -> Position {
+        let nanos = frames_to_nanos(frames_to_f64(sounds));
+        let taken = sounds - stood + LATE;
+        Position {
+            frame: sounds - stood - (late - LATE),
+            nanos,
+            written: taken - taken % BURST + BUFFER,
+            written_nanos: nanos,
+        }
+    }
+
+    fn told_ahead(steady: &mut Steady, position: &Position) -> f64 {
+        let burst = frames_to_f64(BURST);
+        let at = steady.follow(position, burst);
+        steady.fill(position);
+        steady.ahead(at, position.nanos)
+    }
+
     #[test]
     fn tells_how_far_ahead_an_output_is_filled_whatever_the_moment_of_the_reading() {
-        const BURST: i64 = 1_600;
-        const MOST_AHEAD: i64 = 7_392;
-        const READING_FRAMES: i64 = 973;
+        let filled = frames_to_f64(LATE + BUFFER);
         for phase in [0, 400, 800, 1_200] {
             let mut steady = Steady::default();
-            let mut least = f64::MAX;
             let mut told = 0.0;
             for step in 0..200 {
-                let heard = phase + step * READING_FRAMES;
-                let ahead = frames_to_f64(MOST_AHEAD - heard % BURST);
-                least = least.min(ahead);
-                told = steady.most_ahead(ahead);
+                let position = playing(phase + step * READING_FRAMES, 0, LATE);
+                told = told_ahead(&mut steady, &position);
             }
-            let filled = frames_to_f64(MOST_AHEAD);
-            assert!(filled - least > 1_500.0, "the readings stand at {least}");
             assert!(
-                filled - told < 48.0,
+                (filled - told).abs() < 48.0,
                 "from {phase} the output is {told} ahead"
             );
         }
     }
 
     #[test]
-    fn follows_an_output_that_is_filled_further_and_forgets_one_that_moved() {
-        let mut steady = Steady::default();
-        steady.follow(&told(0, 30), 960.0);
-        assert_eq!(steady.most_ahead(1_088.0), 1_088.0);
-        assert_eq!(steady.most_ahead(1_343.0), 1_343.0);
-        assert_eq!(steady.most_ahead(1_100.0), 1_343.0);
-        steady.follow(&told(1, 130), 960.0);
-        assert_eq!(steady.most_ahead(1_100.0), 1_100.0);
+    fn follows_an_output_whose_delay_changes_or_that_stood() {
+        let filled = frames_to_f64(LATE + BUFFER);
+        for (stood, late) in [(0, LATE - 2_400), (0, LATE + 2_400), (24_000, LATE)] {
+            let mut steady = Steady::default();
+            for step in 0..200 {
+                told_ahead(&mut steady, &playing(step * READING_FRAMES, 0, LATE));
+            }
+            let position = playing(200 * READING_FRAMES + stood, stood, late);
+            let told = told_ahead(&mut steady, &position);
+            let due = filled + frames_to_f64(late - LATE);
+            assert!(
+                (due - told).abs() < frames_to_f64(BURST),
+                "told {told} where {due} is due"
+            );
+        }
     }
 
     #[test]

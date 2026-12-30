@@ -946,7 +946,6 @@ impl OutputThread {
                 return;
             }
             stream.settling = None;
-            stream.steady.forget_aheads();
             let granted = stream.output.granted().clone();
             self.heard_through.replace(Some(granted));
         }
@@ -960,13 +959,15 @@ impl OutputThread {
         });
         stream.clocked = true;
         let granted = stream.output.granted();
-        let ahead = written - frame - nanos_to_frames(position.written_nanos - nanos);
+        if heard.told.is_none() {
+            stream.steady.fill(&position);
+        }
         let clock = Clock {
             frame,
             nanos,
             written,
             read_nanos: position.written_nanos,
-            ahead: stream.steady.most_ahead(ahead),
+            ahead: stream.steady.ahead(at, nanos),
             xruns: stream.all_underruns(),
             allocations: self.audio.allocations(),
             buffer_frames: granted.buffer_frames,
