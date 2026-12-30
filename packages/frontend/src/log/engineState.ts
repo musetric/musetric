@@ -3,18 +3,19 @@ import {
   type EngineState,
   getActiveRecording,
   getOutputKind,
+  getOutputLatencyFrameCount,
 } from '@musetric/engine';
 import { engine } from '../engine/engine.js';
 import { pageLog } from './pageLog.js';
 
 const settleMs = 1_000;
-const leastLatencyChangeMs = 40;
+const leastLatencyChangeMs = 10;
 
 const toSeconds = (frames: number) =>
   Number((frames / engine.opened.sampleRate).toFixed(3));
 
 const readLatencyMs = (state: EngineState) =>
-  Math.round(toSeconds(state.outputLatencyFrameCount) * 1000);
+  Math.round(toSeconds(getOutputLatencyFrameCount(state)) * 1000);
 
 const describeClicks = (state: EngineState) =>
   state.calibrationClicks
@@ -118,7 +119,7 @@ export const logEngineState = (): void => {
         return;
       }
       pageLog.write(
-        `engine: clicks from latency ${latencyBefore}: ${describeClicks(state)}`,
+        `engine: clicks from latency ${latencyBefore}: ${describeClicks(state)}; shown ${readLatencyMs(state)} ms`,
       );
     },
   );

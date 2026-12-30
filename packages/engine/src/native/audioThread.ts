@@ -22,7 +22,6 @@ export const createNativeAudioThread =
         options.outputClock.open(opened.clockOffsetMs);
       },
       onClock: options.outputClock.update,
-      onReopened: options.outputClock.reopen,
     });
     return Promise.resolve({
       sampleRate: options.sampleRate,

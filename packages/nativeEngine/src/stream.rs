@@ -959,11 +959,15 @@ impl OutputThread {
         });
         stream.clocked = true;
         let granted = stream.output.granted();
+        if heard.told.is_none() {
+            stream.steady.fill(&position);
+        }
         let clock = Clock {
             frame,
             nanos,
             written,
             read_nanos: position.written_nanos,
+            ahead: stream.steady.ahead(at, nanos),
             xruns: stream.all_underruns(),
             allocations: self.audio.allocations(),
             buffer_frames: granted.buffer_frames,
