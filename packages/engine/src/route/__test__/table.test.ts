@@ -57,14 +57,14 @@ describe('a change of the route', () => {
       const stop = vi.fn();
       const onRoute = stage.route.begin(run, {
         stop,
-        readSung: () => 'kept',
+        readSung: () => true,
       });
       stage.play();
       stage.tell({ device, became });
       expect(onRoute.isStopped()).toBe(true);
       expect(stop).toHaveBeenCalledTimes(1);
       expect(stage.leaveRoute).toHaveBeenCalledTimes(1);
-      const told = { device, run, sung: 'kept' };
+      const told = { device, run, sung: true };
       expect(stage.routeStop()).toEqual(told);
 
       stage.tell(outputGone);
@@ -114,7 +114,7 @@ describe('a change of the route', () => {
     (first, second) => {
       const stage = openStage();
       const stop = vi.fn();
-      stage.route.begin('take', { stop, readSung: () => 'kept' });
+      stage.route.begin('take', { stop, readSung: () => true });
       stage.play();
       stage.tell(first);
       stage.rest();
@@ -123,7 +123,7 @@ describe('a change of the route', () => {
       expect(stage.routeStop()).toEqual({
         device: first.device,
         run: 'take',
-        sung: 'kept',
+        sung: true,
       });
     },
   );
@@ -145,18 +145,18 @@ describe('a change of the route', () => {
 
   it('settles what was sung only for the run the change has stopped', () => {
     const stage = openStage();
-    const settle = (sung: 'dropped' | undefined, keep: boolean) => {
-      const onRoute = stage.route.begin('try', { readSung: () => sung });
+    const settle = (read: boolean | undefined, sung: boolean) => {
+      const readSung = read === undefined ? undefined : () => read;
+      const onRoute = stage.route.begin('try', { readSung });
       onRoute.settleSung(true);
       expect(stage.routeStop()).toBeUndefined();
       stage.tell(outputTaken);
-      onRoute.settleSung(keep);
+      onRoute.settleSung(sung);
       return stage.routeStop()?.sung;
     };
-    expect(settle(undefined, false)).toBeUndefined();
-    expect(settle(undefined, true)).toBe('kept');
-    expect(settle('dropped', false)).toBe('dropped');
-    expect(settle('dropped', true)).toBe('kept');
+    expect(settle(undefined, true)).toBeUndefined();
+    expect(settle(false, true)).toBe(true);
+    expect(settle(true, false)).toBe(false);
   });
 
   it.each(['song', 'timing', 'volume', 'clicks'] as const)(
@@ -187,10 +187,10 @@ describe('a change of the route', () => {
     'is told of a %s through Play and a calibration until the next recording',
     (run) => {
       const stage = openStage();
-      stage.route.begin(run, { readSung: () => 'kept' });
+      stage.route.begin(run, { readSung: () => true });
       stage.tell(microphoneGone);
       stage.rest();
-      const told = { device: 'microphone', run, sung: 'kept' };
+      const told = { device: 'microphone', run, sung: true };
       expect(stage.routeStop()).toEqual(told);
       stage.play();
       expect(stage.routeStop()).toEqual({ ...told, past: true });
@@ -204,7 +204,7 @@ describe('a change of the route', () => {
 
   it('gives way to that of the song played after a take, told once', () => {
     const stage = openStage();
-    stage.route.begin('take', { readSung: () => 'kept' });
+    stage.route.begin('take', { readSung: () => true });
     stage.tell(outputTaken);
     stage.rest();
     stage.play();

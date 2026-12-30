@@ -4,12 +4,10 @@ export type HearingRun = 'take' | 'try' | 'timing' | 'volume' | 'clicks';
 
 export type RouteRun = 'song' | HearingRun;
 
-export type SungPart = 'kept' | 'dropped';
-
 export type RouteStop = {
   device: RouteDevice;
   run: RouteRun;
-  sung?: SungPart;
+  sung?: boolean;
   past?: boolean;
 };
 

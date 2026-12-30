@@ -8,7 +8,6 @@ import {
   isStoppedBy,
   type RouteChange,
   type RouteRun,
-  type SungPart,
 } from './table.js';
 
 export const forgetBrokenCalibration = (state: EngineState): void => {
@@ -20,13 +19,13 @@ export const forgetBrokenCalibration = (state: EngineState): void => {
 export type StartedRun = {
   whenStopped: Promise<void>;
   isStopped: () => boolean;
-  settleSung: (keep: boolean) => void;
+  settleSung: (sung: boolean) => void;
   end: () => void;
 };
 
 export type RunWays = {
   stop?: () => void;
-  readSung?: () => SungPart | undefined;
+  readSung?: () => boolean;
 };
 
 export type RunOnRoute = StartedRun & {
@@ -43,7 +42,7 @@ export type RouteRuns = {
 
 type Hearing = {
   run: HearingRun;
-  readSung: () => SungPart | undefined;
+  readSung: () => boolean | undefined;
   stop: () => void;
 };
 
@@ -84,10 +83,10 @@ export const createRouteRuns = (store: Store<EngineState>): RouteRuns => {
       return {
         whenStopped: stopped.promise,
         isStopped: () => isStopped,
-        settleSung: (keep) => {
+        settleSung: (sung) => {
           const { routeStop } = store.get();
-          if (isStopped && routeStop?.run === run) {
-            const sung = keep ? 'kept' : routeStop.sung && 'dropped';
+          const asked = routeStop?.run === run && routeStop.sung !== undefined;
+          if (isStopped && asked) {
             store.update((state) => {
               state.routeStop = { ...routeStop, sung };
             });

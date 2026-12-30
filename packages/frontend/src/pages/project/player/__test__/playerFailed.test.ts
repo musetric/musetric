@@ -11,7 +11,7 @@ const transport = {
   buffering: false,
 };
 const statuses = { player: 'success' } as const;
-const take: RouteStop = { device: 'output', run: 'take', sung: 'kept' };
+const take: RouteStop = { device: 'output', run: 'take', sung: true };
 
 it.each([
   { when: 'no device changed', routeStop: undefined, failed: true },

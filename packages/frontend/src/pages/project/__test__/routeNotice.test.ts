@@ -1,4 +1,4 @@
-import { type RouteRun, type SungPart } from '@musetric/engine';
+import { type RouteRun } from '@musetric/engine';
 import { type TFunction } from 'i18next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import en from '../../../translations/en.json' with { type: 'json' };
@@ -19,7 +19,7 @@ vi.mock('../calibration/takeActions.js', () => ({
 const t = ((key: keyof typeof en) => en[key]) as TFunction;
 const song = { projectId: 1, subtitle: [], lead: undefined };
 
-const show = (run: RouteRun, sung?: SungPart, calibrating = false) =>
+const show = (run: RouteRun, sung?: boolean, calibrating = false) =>
   getRouteNotice(t, { device: 'output', run, sung }, song, calibrating);
 
 describe('the one notice of a changed device', () => {
@@ -28,7 +28,7 @@ describe('the one notice of a changed device', () => {
   });
 
   it('names the device', () => {
-    const stop = { run: 'take', sung: 'kept' } as const;
+    const stop = { run: 'take', sung: true } as const;
     expect([
       getRouteNotice(t, { device: 'output', ...stop }, song, false).title,
       getRouteNotice(t, { device: 'microphone', ...stop }, song, false).title,
@@ -37,11 +37,10 @@ describe('the one notice of a changed device', () => {
 
   it.each([
     ['song', undefined, 'The song stopped.'],
-    ['take', 'kept', 'The take ended there. What you sang until then is kept.'],
-    ['take', undefined, 'The take did not begin.'],
-    ['try', 'kept', 'The try ended there. What you sang until then is kept.'],
-    ['try', 'dropped', 'The try ended there and is not kept.'],
-    ['try', undefined, 'The try did not begin.'],
+    ['take', true, 'The take ended there. What you sang until then is kept.'],
+    ['take', false, 'The take did not begin.'],
+    ['try', true, 'The try ended there. What you sang until then is kept.'],
+    ['try', false, 'The try did not begin.'],
     ['timing', undefined, 'Nothing was calibrated.'],
     ['clicks', undefined, 'Nothing was calibrated.'],
     ['volume', undefined, 'Nothing was calibrated.'],
@@ -57,11 +56,11 @@ describe('the one notice of a changed device', () => {
   });
 
   it('comes anew for the song after that of a take was closed', () => {
-    expect(show('song').id).not.toBe(show('take', 'kept').id);
+    expect(show('song').id).not.toBe(show('take', true).id);
   });
 
   it('has no button while a calibration runs or is open', () => {
-    expect(show('take', 'kept', true).main).toBeUndefined();
+    expect(show('take', true, true).main).toBeUndefined();
   });
 
   it('comes as a line whatever was stopped', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type RouteChange } from '../../route/table.js';
 import { fakeTimeAndStorage, openLossStage } from './lossStage.fixtures.js';
-import { rate, tryPlan } from './player.fixtures.js';
+import { rate, sungTry, tryPlan } from './player.fixtures.js';
 import { flush } from './seam.fixtures.js';
 
 const changes: RouteChange[] = [
@@ -47,7 +47,7 @@ describe('the player when a device of its route changes', () => {
       await stage.record();
       stage.tell(change);
       await stage.pass(0);
-      const routeStop = { device: change.device, run: 'take', sung: 'kept' };
+      const routeStop = { device: change.device, run: 'take', sung: true };
       expect(stage.read()).toEqual({ ...rests, routeStop });
       expect(stage.host).toEqual(['recording.start', 'recording.finish']);
     },
@@ -58,7 +58,7 @@ describe('the player when a device of its route changes', () => {
     await stage.record();
     stage.tell({ device: 'output', became: 'takenOver' });
     await stage.pass(0);
-    const take = { device: 'output', run: 'take', sung: 'kept' };
+    const take = { device: 'output', run: 'take', sung: true };
     await stage.player.play();
     expect(stage.read()).toEqual({
       ...rests,
@@ -81,7 +81,7 @@ describe('the player when a device of its route changes', () => {
       stage.microphone.open();
       await stage.pass(0);
       await recording;
-      const routeStop = { device: change.device, run: 'take' };
+      const routeStop = { device: change.device, run: 'take', sung: false };
       expect(stage.read()).toEqual({ ...rests, routeStop });
       expect(stage.host).toEqual([]);
     },
@@ -100,7 +100,7 @@ describe('the player when a device of its route changes', () => {
       stage.tell(change);
       await stage.pass(0);
       await recording;
-      const routeStop = { device: change.device, run: 'take' };
+      const routeStop = { device: change.device, run: 'take', sung: false };
       expect(stage.read()).toEqual({ ...rests, routeStop });
       expect(stage.host).toEqual(['recording.start', 'recording.finish']);
       expect(stage.hostFrames()).toBe(0);
@@ -115,9 +115,10 @@ describe('the player when a device of its route changes', () => {
       expect(stage.store.get().loopTryPhase).toBe('armed');
       stage.tell(change);
       await stage.pass(0);
-      const routeStop = { device: change.device, run: 'try' };
+      const routeStop = { device: change.device, run: 'try', sung: false };
       expect(stage.read()).toEqual({ ...rests, routeStop });
       expect(stage.host.at(-1)).toBe('try.drop');
+      expect(stage.store.get().loopTries).toEqual([]);
     },
   );
 
@@ -142,31 +143,32 @@ describe('the player when a device of its route changes', () => {
 
   it.each(
     changes.flatMap((change) => [
-      { ...change, seconds: 4.2, sung: 'dropped', settled: 'try.drop' },
-      { ...change, seconds: 4.8, sung: 'kept', settled: 'try.keep' },
+      { ...change, seconds: 3.4 },
+      { ...change, seconds: 4.8 },
     ]),
   )(
-    'ends a try sung for $seconds s and tells whether it is kept: $device $became',
+    'keeps a try stopped $seconds s after its count began: $device $became',
     async (row) => {
-      const { seconds, sung, settled, ...change } = row;
+      const { seconds, ...change } = row;
       const stage = await open();
       await stage.singTry(seconds);
       stage.tell(change);
-      const routeStop = { device: change.device, run: 'try', sung };
+      const routeStop = { device: change.device, run: 'try', sung: true };
       expect(stage.store.get().routeStop).toEqual(routeStop);
       await stage.pass(0);
       expect(stage.read()).toEqual({ ...rests, routeStop });
-      expect(stage.host.at(-1)).toBe(settled);
+      expect(stage.host.at(-1)).toBe('try.keep');
+      expect(stage.store.get().loopTries).toMatchObject([sungTry]);
     },
   );
 
-  it('tells that a try is kept once it is settled when no frame has shown its last word', async () => {
+  it('tells that a try is kept once it is settled when no frame has shown its beginning', async () => {
     const stage = await open();
     await stage.singTry(4.8, false);
     stage.tell(changes[0]);
     await stage.pass(0);
     expect(stage.host.at(-1)).toBe('try.keep');
-    expect(stage.store.get().routeStop?.sung).toBe('kept');
+    expect(stage.store.get().routeStop?.sung).toBe(true);
   });
 
   it.each(changes)(

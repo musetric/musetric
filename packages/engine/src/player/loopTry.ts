@@ -10,7 +10,9 @@ export type SettleLoopTryOptions = {
   tempoRatio: number;
 };
 
-export const settleLoopTry = async (options: SettleLoopTryOptions) => {
+export const settleLoopTry = async (
+  options: SettleLoopTryOptions,
+): Promise<boolean> => {
   const { store, project, tempoRatio } = options;
   const loopTry = options.settled
     ? await project.settleLoopTry(options.keep)
@@ -31,4 +33,5 @@ export const settleLoopTry = async (options: SettleLoopTryOptions) => {
   });
   const state = store.get();
   project.selectLoopTry(state.loopSelectedTryId);
+  return state.loopTries.some((item) => item.id === loopTry?.id);
 };

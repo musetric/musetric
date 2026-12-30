@@ -21,7 +21,7 @@ import { recordingStreamChannel } from '../recordingStream.cross.js';
 import { createEngineSeeks, type EngineSeeks } from '../seeks.js';
 import { createStretchCompiler } from '../stretchModule.js';
 import { createMicrophone, type Microphone } from './microphone.fixtures.js';
-import { blockSize, mountTracks, rate } from './player.fixtures.js';
+import { blockSize, mountTracks, rate, sungTry } from './player.fixtures.js';
 import { isPortMessage, type PostHook, watchPosts } from './posts.fixtures.js';
 import { createSeamContext, type SeamContext } from './seamContext.fixtures.js';
 
@@ -227,7 +227,7 @@ export const createSeam = async (
     },
     settleLoopTry: async (keep: boolean) => {
       host.push(keep ? 'try.keep' : 'try.drop');
-      return Promise.resolve(undefined);
+      return Promise.resolve(keep ? sungTry : undefined);
     },
   });
   const microphone = createMicrophone();

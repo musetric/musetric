@@ -20,7 +20,7 @@ it.each(['output', 'microphone'] as const)(
   (reason) => {
     const stage = open();
     stage.store.update((state) => {
-      state.routeStop = { device: 'output', run: 'take', sung: 'kept' };
+      state.routeStop = { device: 'output', run: 'take', sung: true };
     });
     stage.refuse(reason, true);
     expect(stage.store.get().takeRefusal).toBeUndefined();
@@ -38,7 +38,7 @@ it.each([
     const { past, told } = row;
     const stage = open();
     stage.store.update((state) => {
-      state.routeStop = { device: 'output', run: 'take', sung: 'kept', past };
+      state.routeStop = { device: 'output', run: 'take', sung: true, past };
     });
     tellUnrecordedTake(stage.store, 'unstarted');
     expect(stage.store.get().takeRefusal).toBe(told);

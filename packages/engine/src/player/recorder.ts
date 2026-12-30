@@ -77,14 +77,14 @@ export const createEngineRecorder = (
       return;
     }
     const keep = session.passKept && !session.isDropped();
-    session.onRoute.settleSung(keep);
-    await settleLoopTry({
+    const kept = await settleLoopTry({
       store,
       project: getProject(),
       settled: session.started,
       keep,
       tempoRatio: session.tempoRatio,
     });
+    session.onRoute.settleSung(kept);
   };
 
   const cleanupSession = (session: RecordingSession) => {

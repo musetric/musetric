@@ -1,6 +1,6 @@
 import HeadsetIcon from '@mui/icons-material/Headset';
 import MicIcon from '@mui/icons-material/Mic';
-import { type RouteStop, type SungPart } from '@musetric/engine';
+import { type RouteStop } from '@musetric/engine';
 import { type TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { type Notice, type NoticeButton } from '../../app/notices/notice.js';
@@ -8,11 +8,6 @@ import { engine } from '../../engine/engine.js';
 import { useEngineStore } from '../../engine/useEngineStore.js';
 import { pressRecord } from './calibration/takeActions.js';
 import { type TakeSong } from './takeSong.js';
-
-const describeTry = (t: TFunction, sung: SungPart): string =>
-  sung === 'kept'
-    ? t('pages.project.route.try.kept')
-    : t('pages.project.route.try.dropped');
 
 const describeStop = (t: TFunction, stop: RouteStop): string => {
   const { run, sung } = stop;
@@ -25,7 +20,9 @@ const describeStop = (t: TFunction, stop: RouteStop): string => {
       : t('pages.project.route.take.unsung');
   }
   if (run === 'try') {
-    return sung ? describeTry(t, sung) : t('pages.project.route.try.unsung');
+    return sung
+      ? t('pages.project.route.try.kept')
+      : t('pages.project.route.try.unsung');
   }
   return t('pages.project.route.calibration');
 };

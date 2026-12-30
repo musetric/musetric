@@ -39,7 +39,7 @@ export const keepSungPass = (
   session.passKept ||=
     state.loopTryPhase === 'writing' &&
     session.pass !== undefined &&
-    frameIndex >= session.pass.sungFrame;
+    (session.onRoute.isStopped() || frameIndex >= session.pass.sungFrame);
 };
 
 export const isTakeSung = (
@@ -64,27 +64,18 @@ export const openTakeSession = (
   const { store, isSounding, readClock } = options;
   const { songAside, tempoRatio } = store.get();
 
-  const sung = request.pass ? 'try' : 'take';
+  const recorded = request.pass ? 'try' : 'take';
 
   const session: RecordingSession = {
     ...request,
-    onRoute: options.begin(songAside ? 'volume' : sung, {
-      readSung: () => {
-        if (songAside) {
-          return undefined;
-        }
-        if (!session.pass) {
-          return isSounding() && isTakeSung(session, readClock())
-            ? 'kept'
-            : undefined;
-        }
-        keepSungPass(session, store.get(), readClock());
-        if (session.passKept) {
-          return 'kept';
-        }
-        return store.get().loopTryPhase === 'writing' ? 'dropped' : undefined;
-      },
-    }),
+    onRoute: songAside
+      ? options.begin('volume')
+      : options.begin(recorded, {
+          readSung: () =>
+            session.pass
+              ? session.passKept || store.get().loopTryPhase === 'writing'
+              : isSounding() && isTakeSung(session, readClock()),
+        }),
     isDropped: () => songAside !== undefined && session.onRoute.isStopped(),
     passKept: false,
     tempoRatio,
