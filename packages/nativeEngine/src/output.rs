@@ -2,7 +2,7 @@ use std::{
     num::NonZeroI32,
     panic::{self, AssertUnwindSafe},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError, TryLockError,
+        Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak,
         atomic::{
             AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering,
         },
@@ -13,7 +13,7 @@ use std::{
 
 use musetric_dsp::player::Load;
 
-use crate::{Callback, callback::Closing, messenger::Clock};
+use crate::{Callback, callback::Closing, messenger::Clock, route::DeviceChange};
 
 pub const SAMPLE_RATE: u32 = 48_000;
 pub const DEFAULT_OUTPUT_CHANGED: &str = "the system's default output changed";
@@ -131,13 +131,6 @@ impl Started {
             granted.path, granted.burst_frames, granted.buffer_frames, granted.capacity_frames
         )
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum OutputChange {
-    Gone,
-    TakenOver,
-    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,7 +308,21 @@ pub(crate) struct BusyRecovery {
     replacement: u64,
 }
 
+#[derive(Clone)]
+pub(crate) struct Sounding(Weak<Mutex<Callback>>);
+
+impl Sounding {
+    pub(crate) fn plays(&self) -> bool {
+        let held = self.0.upgrade();
+        held.is_some_and(|callback| callback.lock().is_ok_and(|now| now.plays()))
+    }
+}
+
 impl AudioThread {
+    pub(crate) fn sounding(&self) -> Sounding {
+        Sounding(Arc::downgrade(&self.callback))
+    }
+
     pub(crate) fn new(callback: Callback) -> Self {
         Self {
             callback: Arc::new(Mutex::new(callback)),
@@ -655,17 +662,17 @@ pub trait Output: Sized {
     }
 
     #[must_use]
-    fn change(&self, _code: NonZeroI32) -> OutputChange {
-        OutputChange::Unknown
+    fn change(&self, _code: NonZeroI32) -> DeviceChange {
+        DeviceChange::Unknown
     }
 
     #[must_use]
-    fn change_unopened(_code: NonZeroI32) -> OutputChange {
-        OutputChange::Unknown
+    fn change_unopened(_code: NonZeroI32) -> DeviceChange {
+        DeviceChange::Unknown
     }
 
     #[must_use]
-    fn moved(&self) -> Option<String> {
+    fn moved(&self) -> Option<(String, DeviceChange)> {
         None
     }
 

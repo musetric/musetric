@@ -1,6 +1,7 @@
 import { type EngineOutputClock } from '../audioOutput/outputClock.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
+import { type BeginRun, type RunOnRoute } from '../route/runs.js';
 import { isPlaying } from '../state.js';
 import { type CalibrationAudio, type RunningClickRound } from './audio.js';
 
@@ -9,6 +10,7 @@ export type ClickRoundOptions = {
   audio: CalibrationAudio;
   outputClock: Pick<EngineOutputClock, 'wake'>;
   sampleRate: number;
+  begin: BeginRun;
   stopSong: () => Promise<void>;
 };
 
@@ -17,7 +19,7 @@ export type EngineClickRound = {
   stop: () => void;
 };
 
-type OwnRound = { running?: RunningClickRound };
+type OwnRound = { running?: RunningClickRound; onRoute?: RunOnRoute };
 
 export const createClickRound = (
   options: ClickRoundOptions,
@@ -26,8 +28,9 @@ export const createClickRound = (
   let own: OwnRound | undefined = undefined;
 
   const stop = () => {
-    const { running } = own ?? {};
+    const { running, onRoute } = own ?? {};
     own = undefined;
+    onRoute?.end();
     running?.release();
     store.update((state) => {
       state.clickRound = undefined;
@@ -60,6 +63,7 @@ export const createClickRound = (
         }
       };
       own = round;
+      round.onRoute = options.begin('clicks', { stop });
       store.update((state) => {
         state.clickRound = {};
       });

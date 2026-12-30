@@ -13,6 +13,7 @@ import { useTakeSong } from '../takeSong.js';
 import { type FrameActions } from './FrameButtons.js';
 import { arrivalSeconds } from './picture/timingPlayer.js';
 import { type TimingScene } from './picture/timingStory.js';
+import { useBrokenCalibration } from './useBrokenCalibration.js';
 import { useCalibrationLeaving } from './useCalibrationOrder.js';
 import { type SungTakeState, useSungTake } from './useSungTake.js';
 
@@ -51,6 +52,23 @@ const useTimingDelay = (): TimingDelay => {
             met: sure && heardFrameCount === frameCount,
           },
   };
+};
+
+type TimingStand = {
+  running: boolean;
+  broken: boolean;
+  laid: boolean;
+  delay: TimingDelay;
+};
+
+const useTimingStand = (asked: boolean): TimingStand => {
+  const calibrating = useEngineStore((state) => state.calibrating);
+  const running = calibrating || asked;
+  const broken = useBrokenCalibration('timing') && !running;
+  const known = useTimingDelay();
+  const delay = broken ? { valueMs: 0 } : known;
+  const laid = !running && delay.heard !== undefined;
+  return { running, broken, laid, delay };
 };
 
 type Turns = {
@@ -92,6 +110,7 @@ const getScene = (running: boolean, laid: boolean): TimingScene => {
 
 export type TimingFlow = {
   scene: TimingScene;
+  broken: boolean;
   delay: TimingDelay;
   error?: CalibrationErrorCode;
   hand: boolean;
@@ -114,10 +133,8 @@ export const useTimingFlow = (
   const { projectId } = routes.project.useAssertMatch();
   const song = useTakeSong(projectId);
   const leaving = useCalibrationLeaving('timing', prompt);
-  const calibrating = useEngineStore((state) => state.calibrating);
   const calibrationError = useEngineStore((state) => state.calibrationError);
   const sounding = useEngineStore((state) => state.clickRound !== undefined);
-  const delay = useTimingDelay();
   const [asked, setAsked] = useState(false);
   const [measured, setMeasured] = useState(false);
   const [arriving, setArriving] = useState(false);
@@ -125,8 +142,7 @@ export const useTimingFlow = (
   const [held, setHeld] = useState(false);
   const turnedRef = useRef(false);
   const [turns] = useState(createTurns);
-  const running = calibrating || asked;
-  const laid = !running && delay.heard !== undefined;
+  const { running, broken, laid, delay } = useTimingStand(asked);
 
   useEffect(() => {
     turns.open();
@@ -228,7 +244,7 @@ export const useTimingFlow = (
     const ready = told && (hand || calibrationError === undefined);
     const calibrate = {
       label:
-        laid || calibrationError !== undefined
+        laid || broken || calibrationError !== undefined
           ? t('pages.project.calibration.again')
           : t('pages.project.calibration.calibrate'),
       onClick: measure,
@@ -243,6 +259,7 @@ export const useTimingFlow = (
 
   return {
     scene: getScene(running, laid),
+    broken,
     delay,
     error: running || hand ? undefined : calibrationError,
     hand,
@@ -257,6 +274,10 @@ export const useTimingFlow = (
       } else if (sounding) {
         engine.calibration.stopClicks();
       } else {
+        if (broken) {
+          setHand(false);
+          setMeasured(false);
+        }
         engine.calibration.playClicks(playLeadSeconds);
       }
     },

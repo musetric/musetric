@@ -45,6 +45,8 @@ const describeState = (state: EngineState, shownLatencyMs: number): Shown => ({
   buffering: state.transport.buffering,
   take: state.take,
   takeRefusal: state.takeRefusal,
+  routeStop:
+    state.routeStop && `${state.routeStop.run}, ${state.routeStop.device}`,
   takeLostSeconds: Math.ceil(state.takeLostSeconds),
   takeUndelivered: state.takeUndelivered,
   frozen: state.frozen,

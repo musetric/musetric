@@ -1,4 +1,7 @@
-import { type AudioOutputKind } from '@musetric/audio/recording';
+import {
+  type AudioDevice,
+  type AudioOutputKind,
+} from '@musetric/audio/recording';
 import { expect, vi } from 'vitest';
 import {
   type EngineAudioSession,
@@ -6,6 +9,7 @@ import {
 } from '../../audioSession/engineAudioSession.js';
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
+import { createStageRoute } from '../../route/__test__/route.fixtures.js';
 import { createEngineMonitoring } from '../index.js';
 import {
   type MonitoringBridge,
@@ -79,9 +83,15 @@ export const openStand = (
       Promise.resolve({ model: 'SM-S928B', builtInIds: ['22'] }),
     readMicrophoneRefusal: () => undefined,
   });
+  let devices: AudioDevice[] = [];
+  const route = createStageRoute({
+    store,
+    audioSession: { enumerateDevices: async () => Promise.resolve(devices) },
+  });
   const monitoring = createEngineMonitoring({
     store,
     audioSession,
+    route,
     monitoring: bridge,
   });
   const tell = (change: MonitoringChange) => {
@@ -95,20 +105,19 @@ export const openStand = (
     });
     answers[index]?.resolve(opening);
   };
-  const plug = (devices: Plugged) => {
-    const { outputKind, outputId = 'output', inputId = 'input' } = devices;
-    store.update((state) => {
-      state.audioDevices = [
-        { deviceId: inputId, groupId: '', kind: 'audioinput', label: inputId },
-        {
-          deviceId: outputId,
-          groupId: '',
-          kind: 'audiooutput',
-          label: outputId,
-          outputKind,
-        },
-      ];
-    });
+  const plug = async (plugged: Plugged) => {
+    const { outputKind, outputId = 'output', inputId = 'input' } = plugged;
+    devices = [
+      { deviceId: inputId, groupId: '', kind: 'audioinput', label: inputId },
+      {
+        deviceId: outputId,
+        groupId: '',
+        kind: 'audiooutput',
+        label: outputId,
+        outputKind,
+      },
+    ];
+    await route.refresh();
   };
   const reopenEngine = () => {
     for (const listener of engineOpened) {
@@ -117,6 +126,7 @@ export const openStand = (
   };
   return {
     store,
+    route,
     monitoring,
     tell,
     answer,
@@ -136,3 +146,7 @@ export const heard = {
 } satisfies MonitoringOpening;
 
 export const speaker = { kind: 'output', output: 'speaker' } as const;
+
+export const heardState = { status: 'heard', delayMs: heard.delayMs };
+
+export const late = { kind: 'late', delayMs: 71, mostMs: 60 } as const;

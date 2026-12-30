@@ -75,7 +75,7 @@ export const AudioOutputSelect: FC = () => {
         value={outputSelectValue}
         onChange={(event) => {
           const { value } = event.target;
-          void engine.calibration.selectOutputDevice(
+          void engine.route.chooseOutput(
             value === defaultChoice ? undefined : value,
           );
         }}

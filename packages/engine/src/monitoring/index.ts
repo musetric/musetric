@@ -5,6 +5,7 @@ import {
 } from '../audioSession/engineAudioSession.js';
 import { type Store } from '../common/store.js';
 import { type EngineStoreState } from '../ownState.js';
+import { type EngineRouteRuns } from '../route/index.js';
 import { isRecording } from '../state.js';
 import {
   keepVoicePercent,
@@ -17,7 +18,7 @@ import {
   loadMonitorReverb,
   type MonitorReverb,
 } from './reverb.js';
-import { findOutputRefusal, getVoiceRoute } from './voiceRoute.js';
+import { findOutputRefusal } from './voiceRoute.js';
 import {
   canHearVoice,
   isMonitoring,
@@ -53,6 +54,7 @@ export type EngineMonitoring = {
 export type CreateEngineMonitoringOptions = {
   store: Store<EngineStoreState>;
   audioSession: EngineAudioSession;
+  route: Pick<EngineRouteRuns, 'onPairShown'>;
   monitoring: MonitoringBridge | MonitoringUnavailable;
 };
 
@@ -64,7 +66,8 @@ export const createEngineMonitoring = (
   let opening = 0;
   let openedDeviceId: string | undefined = undefined;
   let openedCorrection: number | undefined = undefined;
-  let refusedRoute: string | undefined = undefined;
+  let routeRevision = 0;
+  let refusedRevision: number | undefined = undefined;
   let early: MonitoringChange | undefined = undefined;
   let keptPercent = loadVoicePercent();
 
@@ -176,7 +179,7 @@ export const createEngineMonitoring = (
         if (answer.refusal.kind === 'failed') {
           console.error('The voice is refused:', answer.refusal.reason);
         }
-        refusedRoute = getVoiceRoute(store.get());
+        refusedRevision = routeRevision;
         endVoice({ status: 'refused', refusal: answer.refusal });
         return;
       }
@@ -226,13 +229,18 @@ export const createEngineMonitoring = (
     if (
       monitoring.status === 'refused' &&
       (monitoring.refusal.kind === 'output' ||
-        getVoiceRoute(state) !== refusedRoute)
+        routeRevision !== refusedRevision)
     ) {
       setMonitoring({ status: 'off' });
     }
     if (store.get().monitoring.status === 'off' && state.monitorPercent > 0) {
       void openVoice();
     }
+  };
+
+  const meetChangedRoute = () => {
+    routeRevision += 1;
+    meetRoute();
   };
 
   const closeVoice = () => {
@@ -313,7 +321,11 @@ export const createEngineMonitoring = (
   store.subscribe((state) => state.microphoneDeviceId, followRoute);
   store.subscribe((state) => state.outputCorrectionFrameCount, followRoute);
   store.subscribe(isBusy, followRoute);
-  store.subscribe(getVoiceRoute, meetRoute);
+  store.subscribe(
+    (state) => state.outputCorrectionFrameCount,
+    meetChangedRoute,
+  );
+  options.route.onPairShown(meetChangedRoute);
   store.subscribe((state) => state.delayByHand, meetRoute);
   meetRoute();
 

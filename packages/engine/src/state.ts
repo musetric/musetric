@@ -24,6 +24,7 @@ import { type PitchOpening } from './pitchAxis/opening.cross.js';
 import { type PlacesState } from './places/placeWalk.js';
 import { type TakeRefusal } from './project/protocol.cross.js';
 import { type EngineRange } from './protocol.cross.js';
+import { type RouteStop } from './route/table.js';
 import { type SpectrogramStatus } from './spectrogram/protocol.cross.js';
 import {
   type HeardRun,
@@ -36,7 +37,6 @@ export type PortStatus = 'pending' | 'success' | 'error';
 export type CalibrationErrorCode =
   | 'preview'
   | 'output'
-  | 'outputChanged'
   | 'outputLagGrew'
   | 'calibration'
   | 'microphoneLost'
@@ -177,6 +177,7 @@ export type EngineState = PlacesState & {
   duration: number;
   transport: EngineTransport;
   take: EngineTake;
+  routeStop?: RouteStop;
   motion: PlayerMotion;
   frozen: boolean;
   takeRefusal?: TakeRefusal | 'stopped' | 'unstarted' | 'cut';

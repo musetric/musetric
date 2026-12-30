@@ -4,7 +4,10 @@ import {
   type EngineState,
   heardBlockSeconds,
   type HeardRun,
+  type HearingRun,
   mostUnlimitedGainDb,
+  type RunOnRoute,
+  type RunWays,
   type VoiceLevelState,
 } from '@musetric/engine';
 import { vi } from 'vitest';
@@ -89,6 +92,36 @@ const createVoiceLevel = (store: StoreApi<EngineState>) => {
   };
 };
 
+const createRoute = (store: StoreApi<EngineState>) => {
+  let leave: (() => void) | undefined = undefined;
+  const begin = (run: HearingRun, ways?: RunWays): RunOnRoute => {
+    const stopped = Promise.withResolvers<void>();
+    let isStopped = false;
+    leave = () => {
+      isStopped = true;
+      store.setState({ routeStop: { device: 'microphone', run } });
+      stopped.resolve();
+      ways?.stop?.();
+    };
+    store.setState({ routeStop: undefined });
+    return {
+      whenStopped: stopped.promise,
+      isStopped: () => isStopped,
+      askStopped: async () => Promise.resolve(isStopped),
+      settleSung: vi.fn(),
+      end: () => {
+        leave = undefined;
+      },
+    };
+  };
+  return {
+    route: { refresh: vi.fn(async () => Promise.resolve()), begin },
+    leaveRoute: () => {
+      leave?.();
+    },
+  };
+};
+
 export const ownTry = {
   id: 'own',
   number: 1,
@@ -153,6 +186,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
   };
   const use = vi.fn(async () => Promise.resolve(true));
   const voiceLevel = createVoiceLevel(store);
+  const { route, leaveRoute } = createRoute(store);
   holder.engine = {
     store: { get: store.getState, subscribe: store.subscribe },
     position: {
@@ -164,7 +198,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     },
     opened: { sampleRate },
     microphoneAccess: { use },
-    calibration: { refreshDevices: vi.fn(async () => Promise.resolve()) },
+    route,
     view: { setViewWindow: vi.fn() },
     voiceLevel,
     player,
@@ -227,7 +261,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     }));
     return id;
   };
-  const endTry = (sung: SungVoice) => {
+  const endTry = async (sung: SungVoice) => {
     const takeId = finishTry(sung);
     store.setState({
       heardTake: {
@@ -237,6 +271,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
         runs: [createRun(sung)],
       },
     });
+    await settle();
   };
   const moveTo = (seconds: number) => {
     moved(seconds * sampleRate);
@@ -252,6 +287,7 @@ export const createStage = (holder: EngineHolder, state: object = {}) => {
     singLive,
     finishTry,
     endTry,
+    leaveRoute,
   };
 };
 

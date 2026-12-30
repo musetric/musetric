@@ -73,7 +73,21 @@ const delayedGain = () => {
       takeId: 'first',
       startPlayback: false,
     });
-  return { ready, startTake, connect, disconnect, harness, record };
+  const followRoute = () => {
+    harness.route.start(async () => {
+      harness.recorder.cancel();
+      return Promise.resolve();
+    });
+  };
+  return {
+    ready,
+    startTake,
+    connect,
+    disconnect,
+    harness,
+    record,
+    followRoute,
+  };
 };
 
 describe('engine recorder', () => {
@@ -175,17 +189,17 @@ describe('engine recorder', () => {
     expect(startTake).not.toHaveBeenCalled();
   });
 
-  it.each(['microphoneDeviceId', 'audioOutputDeviceId'] as const)(
-    'does not start the pending take after %s changes',
-    async (device) => {
-      const { ready, startTake, connect, harness, record } = delayedGain();
+  it.each(['chooseInput', 'chooseOutput'] as const)(
+    'does not start the pending take after %s of another device',
+    async (choose) => {
+      const { ready, startTake, connect, harness, record, followRoute } =
+        delayedGain();
+      followRoute();
       const recording = record();
       await vi.waitFor(() => {
         expect(connect).toHaveBeenCalledOnce();
       });
-      harness.store.update((state) => {
-        state[device] = 'another';
-      });
+      await harness.route[choose]('another');
       expect(await recording).toBe(false);
       ready.resolve();
       await Promise.resolve();
@@ -201,24 +215,6 @@ describe('engine recorder', () => {
     });
     harness.store.update((state) => {
       state.voiceLevel.gainDb = 19.6;
-    });
-    expect(await recording).toBe(false);
-    ready.resolve();
-    await Promise.resolve();
-    expect(startTake).not.toHaveBeenCalled();
-  });
-
-  it('does not start when the resolved default output changes while preparing', async () => {
-    const { ready, startTake, connect, harness, record } = delayedGain();
-    harness.store.update((state) => {
-      state.audioDevices = [speakers, headphones];
-    });
-    const recording = record();
-    await vi.waitFor(() => {
-      expect(connect).toHaveBeenCalledOnce();
-    });
-    harness.store.update((state) => {
-      state.audioDevices = [headphones, speakers];
     });
     expect(await recording).toBe(false);
     ready.resolve();
@@ -253,7 +249,9 @@ describe('engine recorder', () => {
   });
 
   it('ends a delayed start if the route changes before it returns', async () => {
-    const { ready, startTake, connect, harness, record } = delayedGain();
+    const { ready, startTake, connect, harness, record, followRoute } =
+      delayedGain();
+    followRoute();
     const opening = Promise.withResolvers<() => Promise<void>>();
     const finish = vi.fn(async () => Promise.resolve());
     startTake.mockImplementationOnce(async () => opening.promise);
@@ -265,9 +263,7 @@ describe('engine recorder', () => {
     await vi.waitFor(() => {
       expect(startTake).toHaveBeenCalledOnce();
     });
-    harness.store.update((state) => {
-      state.microphoneDeviceId = 'another';
-    });
+    await harness.route.chooseInput('another');
     opening.resolve(finish);
     expect(await recording).toBe(false);
     expect(finish).toHaveBeenCalledOnce();

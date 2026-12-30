@@ -20,7 +20,7 @@ const comesOpen = (notice: Notice) =>
 const openPage = (notice: Notice, busy: boolean): Page => ({
   open: !busy && comesOpen(notice),
   closed: false,
-  unread: busy && notice.kind === 'trouble',
+  unread: busy && notice.kind === 'trouble' && !notice.folded,
 });
 
 const turnPage = (page: Page, busy: boolean): Page => {

@@ -17,7 +17,6 @@ import { describeTiming } from './timingWords.js';
 import { useCalibrationSetup } from './useCalibrationSetup.js';
 import { useNumberFlight } from './useNumberFlight.js';
 import { useOutputVolume } from './useOutputVolume.js';
-import { useReplacedDevice } from './useReplacedDevice.js';
 import { useTimingFlow } from './useTimingFlow.js';
 
 export type CalibrationContentProps = {
@@ -33,7 +32,6 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
   const { held, hold } = flow;
   const setup = useCalibrationSetup();
   const { place, spot } = setup;
-  const replaced = useReplacedDevice(scene, setup.outputLabel);
   const volume = useOutputVolume();
   const heard = useEngineStore((state) =>
     state.calibrationHeard.some((frames) => frames !== undefined),
@@ -92,7 +90,6 @@ export const CalibrationContent: FC<CalibrationContentProps> = (props) => {
                 setup,
                 heard,
                 outputVolume: volume.outputVolume?.volume,
-                replaced,
               })}
             />
             <TimingSound playing={playing} onPlay={flow.play} volume={volume} />

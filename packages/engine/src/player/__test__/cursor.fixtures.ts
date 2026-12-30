@@ -6,6 +6,7 @@ import { createEngineCalibration } from '../../calibration/index.js';
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
+import { createStageRoute } from '../../route/__test__/route.fixtures.js';
 import { isPlaying } from '../../state.js';
 import { createEnginePlayer, type EnginePlayer } from '../index.js';
 import { createPlayhead } from '../playhead.cross.js';
@@ -126,13 +127,13 @@ export const createCursorStage = async (
       return noop;
     },
   });
-  let stopsAtBreak: ((sinceMs: number) => Promise<boolean>) | undefined =
-    undefined;
+  const route = createStageRoute({ store, audioOutput, audioSession });
   const player = createEnginePlayer({
     openAudioThread: async () => Promise.resolve(engine.thread),
     audioOutput,
     outputClock,
     audioSession,
+    route,
     store,
     getProject: () => fake<EngineProject>({ requestTarget: noop }),
     position,
@@ -165,23 +166,23 @@ export const createCursorStage = async (
       });
     },
     onOutputBroke: (sinceMs) => {
-      if (stopsAtBreak) {
-        void player.answerBreak(sinceMs, stopsAtBreak);
+      if (options.readDevices) {
+        void player.holdForAnswer(async () => route.answerBreak(sinceMs));
       }
     },
     rebuildOutput: silent,
   });
   if (options.readDevices) {
-    const calibration = createEngineCalibration({
+    createEngineCalibration({
       engine: options.engine,
       sampleRate: rate,
-      audioOutput,
+      route,
       outputClock,
       audioSession,
       store,
       getPlayer: () => player,
     });
-    stopsAtBreak = calibration.stopsAtBreak;
+    route.start(player.leaveRoute);
   }
 
   const sendPosition = () => {

@@ -7,6 +7,7 @@ import { type CalibrationLeavingWords } from '../calibration/useCalibrationOrder
 
 export type SingingWindow = {
   running: boolean;
+  broken: boolean;
   missed: boolean;
   again: boolean;
   turned: boolean;
@@ -23,7 +24,8 @@ export const useVoiceActions = (
   singing: SingingWindow,
   finish: VoiceFinish,
 ): FrameActions => {
-  const { running, missed, again, turned, sing, stop, keep } = singing;
+  const { running, broken, missed, again, turned } = singing;
+  const { sing, stop, keep } = singing;
   const { t } = useTranslation();
   const { set, refused, singerGainDb } = useEngineStore(
     (state) => state.voiceLevel,
@@ -46,8 +48,8 @@ export const useVoiceActions = (
   if (refused) {
     return { step: next };
   }
-  const ready = turned || (set && !missed);
-  const sungBefore = again || singerGainDb !== undefined;
+  const ready = !broken && (turned || (set && !missed));
+  const sungBefore = broken || again || singerGainDb !== undefined;
   const singAction = {
     label: sungBefore
       ? t('pages.project.voiceCalibration.again')
@@ -60,6 +62,7 @@ export const useVoiceActions = (
   }
   return {
     step: singAction,
-    aside: set ? { label: finish.skipLabel, onClick: goOn } : undefined,
+    aside:
+      set || broken ? { label: finish.skipLabel, onClick: goOn } : undefined,
   };
 };

@@ -1,20 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { canHearVoice, type MonitoringRefusal } from '../voiceState.js';
-import { heard, openStand, speaker } from './stand.js';
-
-const outputKinds = [
-  'speaker',
-  'wired',
-  'bluetooth',
-  'usb',
-  'hdmi',
-  'usbHeadset',
-  'other',
-] as const;
+import { heard, heardState, late, openStand, speaker } from './stand.js';
 
 const storageKey = 'musetric.monitoring.voicePercent';
-const heardState = { status: 'heard', delayMs: heard.delayMs };
-const late = { kind: 'late', delayMs: 71, mostMs: 60 } as const;
 
 describe('the voice in the headphones', () => {
   it('waits on the speaker, then follows the voice heard and lost', async () => {
@@ -174,7 +162,7 @@ describe('the voice in the headphones', () => {
     'while its delay is set by hand %s, then opens once',
     async (_, answer) => {
       const stand = openStand();
-      stand.plug({ outputKind: 'wired' });
+      await stand.plug({ outputKind: 'wired' });
       const opened = stand.monitoring.setPercent(100);
       await stand.answer(0, answer);
       await opened;
@@ -228,97 +216,13 @@ describe('the voice in the headphones', () => {
     });
   });
 
-  it('knows without a microphone where the voice cannot be heard', () => {
-    const stand = openStand();
-    const seen = outputKinds.map((outputKind) => {
-      stand.plug({ outputKind });
-      return [outputKind, canHearVoice(stand.store.get())];
-    });
-    expect(seen).toEqual([
-      ['speaker', false],
-      ['wired', true],
-      ['bluetooth', false],
-      ['usb', true],
-      ['hdmi', false],
-      ['usbHeadset', true],
-      ['other', false],
-    ]);
-    expect(stand.calls).toEqual([]);
-  });
-
-  it('stays refused as too late after the project is closed', async () => {
-    const stand = openStand();
-    stand.plug({ outputKind: 'wired' });
-    const opened = stand.monitoring.setPercent(100);
-    await stand.answer(0, { kind: 'refused', refusal: late });
-    await opened;
-    stand.monitoring.close();
-    expect(canHearVoice(stand.store.get())).toBe(false);
-    expect(stand.store.get().monitorPercent).toBe(0);
-  });
-
-  it('leaves a voice that plays to the engine when the output changes', async () => {
-    const stand = openStand();
-    stand.plug({ outputKind: 'wired' });
-    const opened = stand.monitoring.setPercent(100);
-    await stand.answer(0, heard);
-    await opened;
-    stand.plug({ outputKind: 'speaker' });
-    expect(stand.store.get().monitoring.status).toBe('heard');
-    stand.tell({ type: 'monitoring', opening: 1, muted: speaker });
-    stand.plug({ outputKind: 'wired' });
-    stand.tell({ type: 'monitoring', opening: 1, delayMs: 14.2 });
-    expect(stand.store.get().monitoring.status).toBe('heard');
-    expect(stand.calls).not.toContain('close');
-  });
-
-  it.each<[string, (stand: ReturnType<typeof openStand>) => void]>([
-    [
-      'another output',
-      (stand) => {
-        stand.plug({ outputKind: 'wired', outputId: 'other headphones' });
-      },
-    ],
-    [
-      'another microphone',
-      (stand) => {
-        stand.plug({ outputKind: 'wired', inputId: 'other microphone' });
-      },
-    ],
-    [
-      'a calibration',
-      (stand) => {
-        stand.store.update((state) => {
-          state.outputCorrectionFrameCount = 120;
-        });
-      },
-    ],
-  ])('keeps a refusal of a late voice until %s', async (_, change) => {
-    const stand = openStand();
-    stand.plug({ outputKind: 'wired' });
-    const opened = stand.monitoring.setPercent(100);
-    await stand.answer(0, { kind: 'refused', refusal: late });
-    await opened;
-    stand.plug({ outputKind: 'wired' });
-    expect(canHearVoice(stand.store.get())).toBe(false);
-    change(stand);
-    expect(canHearVoice(stand.store.get())).toBe(true);
-    await stand.answer(1, heard);
-    await vi.waitFor(() => {
-      expect(stand.store.get()).toMatchObject({
-        monitoring: heardState,
-        monitorPercent: 100,
-      });
-    });
-  });
-
   it.each<MonitoringRefusal>([
     late,
     { kind: 'untimed' },
     { kind: 'unknownOutput' },
   ])('lets a voice refused as $kind be tried again', async (refusal) => {
     const stand = openStand();
-    stand.plug({ outputKind: 'wired' });
+    await stand.plug({ outputKind: 'wired' });
     const refused = stand.monitoring.setPercent(70);
     await stand.answer(0, { kind: 'refused', refusal });
     await refused;

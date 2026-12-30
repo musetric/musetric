@@ -1,7 +1,6 @@
 export * from './audioSession/desktopSystem.js';
 export * from './calibration/limits.js';
 export * from './calibration/missing.js';
-export * from './calibration/outputChosen.js';
 export * from './calibration/schedule.js';
 export * from './calibration/sungTake.js';
 export * from './common/faultLog.cross.js';
@@ -24,6 +23,9 @@ export * from './places/seenSteps.cross.js';
 export * from './player/seeks.js';
 export * from './player/wav.js';
 export * from './protocol.cross.js';
+export * from './route/outputChosen.js';
+export * from './route/runs.js';
+export * from './route/table.js';
 export * from './spectrogram/pictureFrames.cross.js';
 export * from './state.js';
 export * from './takeLoudness/protocol.cross.js';

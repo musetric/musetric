@@ -27,6 +27,7 @@ pub mod pages;
 mod periods;
 mod place;
 pub mod remote;
+pub mod route;
 #[cfg(target_os = "android")]
 mod scheduler;
 mod steady;

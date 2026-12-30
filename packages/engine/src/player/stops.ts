@@ -7,16 +7,14 @@ import { type StartWatch } from './outputWake.js';
 import { type EnginePlayback } from './playback.js';
 import { type EngineRecorder } from './recorder.js';
 
-type StopsAtBreak = (sinceMs: number) => Promise<boolean>;
-
 export type EngineStops = {
   readStops: () => number;
   watchStart: () => StartWatch;
   cancelArming: () => void;
   stopInQueue: () => Promise<void>;
   stop: () => Promise<void>;
-  leaveOutput: () => Promise<void>;
-  answerBreak: (sinceMs: number, stopsSong: StopsAtBreak) => Promise<void>;
+  leaveRoute: () => Promise<void>;
+  holdForAnswer: (answer: () => Promise<void>) => Promise<void>;
 };
 
 export type CreateEngineStopsOptions = {
@@ -73,11 +71,6 @@ export const createEngineStops = (
     }
   };
 
-  const leaveOutput = async () => {
-    cancelArming();
-    return queue.runLossStop(stopLostSong);
-  };
-
   return {
     readStops: () => stops,
     watchStart: () => {
@@ -93,13 +86,14 @@ export const createEngineStops = (
       cancelArming();
       return queue.runStop(stopInQueue);
     },
-    leaveOutput,
-    answerBreak: async (sinceMs, stopsSong) => {
+    leaveRoute: async () => {
+      cancelArming();
+      return queue.runLossStop(stopLostSong);
+    },
+    holdForAnswer: async (answer) => {
       const releaseStarts = queue.holdStarts();
       try {
-        if (await stopsSong(sinceMs)) {
-          await leaveOutput();
-        }
+        await answer();
       } catch (error) {
         console.error('The player failed to stop at a lost output', error);
       } finally {

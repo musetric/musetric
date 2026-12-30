@@ -1,4 +1,5 @@
 import { assertDefined } from '@musetric/utils';
+import { type RouteChange } from '../route/table.js';
 import { createAwakeOutput } from './awakeOutput.js';
 import { type OutputSwitch } from './outputSwitch.js';
 
@@ -38,7 +39,7 @@ export type EngineAudioOutput = {
   getOutputNode: () => AudioNode;
   measureGain?: EngineMeasureGain;
   supportsDeviceSelection: boolean;
-  decidesOutputChanges: boolean;
+  listenRoute?: (listener: (change: RouteChange) => void) => () => void;
   getDeviceId: () => string | undefined;
   setDeviceId: (deviceId: string | undefined) => Promise<void>;
   play: () => Promise<void>;
@@ -76,7 +77,6 @@ export const createEngineAudioOutput = (
         }
       : undefined,
     supportsDeviceSelection: getAudioContextSetSinkId(context) !== undefined,
-    decidesOutputChanges: false,
     getDeviceId: () => deviceId,
     setDeviceId: applyDeviceId,
     play: async () => Promise.resolve(),

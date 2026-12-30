@@ -56,6 +56,12 @@ const loopTryEndedSchema = z.object({
   lostSeconds: z.number(),
 });
 
+const routeChangedSchema = z.object({
+  type: z.literal('routeChanged'),
+  device: z.enum(['output', 'microphone']),
+  became: z.enum(['gone', 'takenOver']),
+});
+
 const eventSchema = z.union([
   z.object({ type: z.literal('events'), words: z.array(wordSchema) }),
   z.object({ type: z.literal('failed'), reason: z.string() }),
@@ -73,6 +79,7 @@ const eventSchema = z.union([
     microphone: z.number(),
     reason: z.string(),
   }),
+  routeChangedSchema,
   monitoringSchema,
   monitoringLostSchema,
   calibrationSchema,

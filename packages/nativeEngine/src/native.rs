@@ -32,6 +32,7 @@ use crate::{
     output::{AudioThread, Output, SAMPLE_RATE, Started, VolumeTurn},
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Sound, Track},
     remote::{Card, Follower, Remote},
+    route::Route,
     stream::{Choice, OutputThread},
     take::{Cut, END_LIMIT, Links, Recorder, TakeOrder, TakeStore},
     voice_level::{VoiceFinish, VoiceOrder},
@@ -87,6 +88,7 @@ pub struct Native {
     monitoring: Arc<Monitoring>,
     takes: Sender<TakeOrder>,
     listening: Sender<ListenOrder>,
+    route: Route,
     started_takes: AtomicU32,
     take_tracks: Mutex<Vec<usize>>,
     busy: Arc<AtomicBool>,
@@ -158,12 +160,21 @@ impl Native {
         let (orders, received) = mpsc::channel();
         let (report, accepted) = mpsc::channel();
         let (takes, ordered) = mpsc::channel();
+        let (listening, followed) = mpsc::channel();
         let audio = AudioThread::new(engine.callback);
+        let route = Route {
+            page: Arc::clone(&page),
+            data: Arc::downgrade(&data),
+            takes: takes.clone(),
+            listening: listening.clone(),
+            sounding: audio.sounding(),
+            pull: Arc::default(),
+        };
         let control = OutputThread {
             audio: audio.clone(),
             shared: Arc::clone(&shared),
             page: Arc::clone(&page),
-            takes: takes.clone(),
+            route: route.clone(),
             data: Arc::clone(&data),
             device_id: RefCell::new(device_id),
             heard_through: RefCell::default(),
@@ -187,12 +198,10 @@ impl Native {
             failures: Arc::new(PageFailures(Arc::clone(&page))),
         };
         let loader = Loader::new(feed, received, SAMPLE_RATE);
-        let (listening, followed) = mpsc::channel();
         let microphone = Arc::new(Microphone::new(
             Arc::clone(&data),
             Arc::clone(&shared),
-            takes.clone(),
-            listening.clone(),
+            route.clone(),
         ));
         let monitoring = Arc::new(Monitoring::new(Arc::clone(&data), Arc::clone(&shared)));
         let links = Links {
@@ -222,6 +231,7 @@ impl Native {
         Ok(Self {
             microphone,
             monitoring,
+            route,
             takes,
             listening,
             started_takes: AtomicU32::new(0),
@@ -244,7 +254,7 @@ impl Native {
 
     #[must_use]
     pub fn remote(&self) -> Remote {
-        Remote::new(&self.data, self.takes.clone())
+        Remote::new(self.route.clone())
     }
 
     #[must_use]

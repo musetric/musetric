@@ -11,7 +11,7 @@ describe('the level of the voice when the route changes', () => {
     const stand = openStand({ hidden: true });
     const listening = await stand.voiceLevel.listen(undefined);
     listening.sing();
-    stand.showDevices();
+    await stand.route.refresh();
     await listening.finish();
     expect(listening.keep()).toBe(true);
     expect(stand.calls[0]).toBe('open left');
@@ -22,8 +22,8 @@ describe('the level of the voice when the route changes', () => {
     const stand = openStand();
     const listening = await stand.voiceLevel.listen(undefined);
     listening.sing();
-    stand.choose('right');
-    stand.choose('left');
+    await stand.choose('right');
+    await stand.choose('left');
     await expect(listening.finish()).rejects.toThrow('audio route changed');
     expect(listening.keep()).toBe(false);
     expect(stand.storage.has(voiceLevelStorageKey)).toBe(false);
@@ -54,9 +54,7 @@ describe('the level of the voice when the route changes', () => {
     const stand = openStand();
     const listening = await stand.voiceLevel.listen(undefined);
     listening.sing();
-    stand.store.update((state) => {
-      state.audioOutputDeviceId = 'speaker';
-    });
+    await stand.route.chooseOutput('speaker');
     await expect(listening.finish()).rejects.toThrow('audio route changed');
     expect(listening.keep()).toBe(false);
     expect(stand.storage.has(voiceLevelStorageKey)).toBe(false);
@@ -64,14 +62,10 @@ describe('the level of the voice when the route changes', () => {
 
   it('refuses a level when the default output changes during measurement', async () => {
     const stand = openStand();
-    stand.store.update((state) => {
-      state.audioOutputDeviceId = undefined;
-    });
+    await stand.route.chooseOutput(undefined);
     const listening = await stand.voiceLevel.listen(undefined);
     listening.sing();
-    stand.store.update((state) => {
-      state.audioDevices = reverseOutputs(state.audioDevices);
-    });
+    stand.list(reverseOutputs(stand.store.get().audioDevices));
     await expect(listening.finish()).rejects.toThrow('audio route changed');
     expect(listening.keep()).toBe(false);
   });
@@ -81,7 +75,7 @@ describe('the level of the voice when the route changes', () => {
     const listening = await stand.voiceLevel.listen(undefined);
     listening.sing();
     await listening.finish();
-    stand.choose('right');
+    await stand.choose('right');
     expect(listening.keep()).toBe(false);
     expect(stand.storage.has(voiceLevelStorageKey)).toBe(false);
   });

@@ -23,10 +23,8 @@ pub use microphone::AAudioInput;
 
 use crate::{
     cores::{FastCores, Place},
-    output::{
-        AudioThread, CHANNELS, Failure, Granted, Output, OutputChange, Position, SAMPLE_RATE,
-        VolumeTurn,
-    },
+    output::{AudioThread, CHANNELS, Failure, Granted, Output, Position, SAMPLE_RATE, VolumeTurn},
+    route::DeviceChange,
     scheduler::{self, Kernel},
 };
 
@@ -271,14 +269,14 @@ impl AAudio {
             .unwrap_or(false)
     }
 
-    fn ask_change(&self) -> OutputChange {
+    fn ask_change(&self) -> DeviceChange {
         let Some(device) = self.opened_device() else {
-            return OutputChange::Unknown;
+            return DeviceChange::Unknown;
         };
         let change = match OUTPUTS.get().and_then(|stays| stays(device)) {
-            Some(true) => OutputChange::TakenOver,
-            Some(false) => OutputChange::Gone,
-            None => OutputChange::Unknown,
+            Some(true) => DeviceChange::TakenOver,
+            Some(false) => DeviceChange::Gone,
+            None => DeviceChange::Unknown,
         };
         log::info!("what became of the output {device}: {change:?}");
         change
@@ -371,7 +369,7 @@ impl Output for AAudio {
             return Err(NOT_SPEAKER.to_owned());
         }
         if let Err(reason) = output.start() {
-            if output.ask_change() == OutputChange::Gone {
+            if output.ask_change() == DeviceChange::Gone {
                 driven.failure.report(GONE);
             }
             return Err(reason);
@@ -387,28 +385,30 @@ impl Output for AAudio {
         .to_string()
     }
 
-    fn change(&self, code: NonZeroI32) -> OutputChange {
+    fn change(&self, code: NonZeroI32) -> DeviceChange {
         if code.get() == sys::AAUDIO_ERROR_DISCONNECTED {
             self.ask_change()
         } else {
-            OutputChange::Unknown
+            DeviceChange::Unknown
         }
     }
 
-    fn change_unopened(code: NonZeroI32) -> OutputChange {
+    fn change_unopened(code: NonZeroI32) -> DeviceChange {
         if code == GONE {
-            OutputChange::Gone
+            DeviceChange::Gone
         } else {
-            OutputChange::Unknown
+            DeviceChange::Unknown
         }
     }
 
-    fn moved(&self) -> Option<String> {
+    fn moved(&self) -> Option<(String, DeviceChange)> {
         let opened = self.opened_device()?;
         let now = unsafe { sys::AAudioStream_getDeviceId(self.stream) };
         let known = now != sys::AAUDIO_UNSPECIFIED.cast_signed();
-        (known && now != opened)
-            .then(|| format!("the system moved the stream from the output {opened} to {now}"))
+        (known && now != opened).then(|| {
+            let reason = format!("the system moved the stream from the output {opened} to {now}");
+            (reason, self.ask_change())
+        })
     }
 
     fn granted(&self) -> &Granted {

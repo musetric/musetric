@@ -1,8 +1,8 @@
 import { type AudioDevice } from '@musetric/audio/recording';
 import { afterEach, beforeEach, onTestFinished, vi } from 'vitest';
-import { type EngineAudioOutput } from '../../audioOutput/index.js';
 import { type EngineAudioSession } from '../../audioSession/engineAudioSession.js';
 import { createEngineCalibration } from '../../calibration/index.js';
+import { createToldRoute } from '../../route/__test__/route.fixtures.js';
 import { rate } from './player.fixtures.js';
 import { createSeam, flush } from './seam.fixtures.js';
 
@@ -48,40 +48,48 @@ export const without = (...lost: string[]): AudioDevice[] => [
 
 type Reset = (deviceId?: string) => Promise<void>;
 
-export const openLossStage = async (decidesOutputChanges = false) => {
-  const seam = await createSeam();
-  onTestFinished(() => {
-    seam.close();
-  });
+export const openLossStage = async (engine = 'browser') => {
   let read = async () => Promise.resolve(headphones);
   const setDeviceId = vi.fn<Reset>(async () => Promise.resolve());
   const listeners = new Set<() => void>();
-  const calibration = createEngineCalibration({
-    engine: decidesOutputChanges ? 'native' : 'browser',
-    sampleRate: rate,
-    audioOutput: fake<EngineAudioOutput>({
-      supportsDeviceSelection: true,
-      decidesOutputChanges,
-      setDeviceId,
-    }),
-    outputClock: seam.outputClock,
-    audioSession: fake<EngineAudioSession>({
-      enumerateDevices: async () => read(),
-      subscribeDevices: (listener: () => void) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
+  const { listenRoute, tell } = createToldRoute();
+  const seam = await createSeam({
+    devices: {
+      audioOutput: {
+        supportsDeviceSelection: true,
+        setDeviceId,
+        listenRoute: engine === 'native' ? listenRoute : undefined,
       },
-    }),
+      audioSession: {
+        enumerateDevices: async () => read(),
+        subscribeDevices: (listener: () => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+    },
+  });
+  onTestFinished(() => {
+    seam.close();
+  });
+  createEngineCalibration({
+    engine: engine === 'native' ? 'native' : 'browser',
+    sampleRate: rate,
+    route: seam.route,
+    outputClock: seam.outputClock,
+    audioSession: fake<EngineAudioSession>({}),
     store: seam.store,
     getPlayer: () => seam.player,
   });
+  seam.route.start(seam.player.leaveRoute);
   await flush();
   return {
     ...seam,
-    chooseInput: calibration.selectInputDevice,
-    chooseOutput: calibration.selectOutputDevice,
+    tell,
+    chooseInput: seam.route.chooseInput,
+    chooseOutput: seam.route.chooseOutput,
     lose: async () =>
-      seam.player.answerBreak(Date.now(), calibration.stopsAtBreak),
+      seam.player.holdForAnswer(async () => seam.route.answerBreak(Date.now())),
     readDevices: (next: () => Promise<AudioDevice[]>) => {
       read = next;
     },

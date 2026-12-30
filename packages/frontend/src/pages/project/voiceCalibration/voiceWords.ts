@@ -86,6 +86,11 @@ export const describeRefusal = (t: TFunction): HandleWords => ({
   tone: 'wrong',
 });
 
+export const describeBroken = (t: TFunction): HandleWords => ({
+  text: t('pages.project.voiceCalibration.words.broken'),
+  tone: 'wrong',
+});
+
 export const describeSilence = (t: TFunction): HandleWords => ({
   text: t('pages.project.voiceCalibration.words.silentFirst'),
   tone: 'calm',

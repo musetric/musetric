@@ -8,6 +8,7 @@ import { createStore, type Store } from '../../common/store.js';
 import { type EngineStoreState, initialEngineState } from '../../ownState.js';
 import { type EngineProject } from '../../project/index.js';
 import { type EngineFault } from '../../protocol.cross.js';
+import { createStageRoute } from '../../route/__test__/route.fixtures.js';
 import { createWorkletAudioThread } from '../audioThread.js';
 import {
   createGuardedPlayer,
@@ -20,7 +21,7 @@ import { recordingStreamChannel } from '../recordingStream.cross.js';
 import { createEngineSeeks, type EngineSeeks } from '../seeks.js';
 import { createStretchCompiler } from '../stretchModule.js';
 import { createMicrophone, type Microphone } from './microphone.fixtures.js';
-import { blockSize, mountTracks, rate } from './player.fixtures.js';
+import { blockSize, mountTracks, rate, sungTry } from './player.fixtures.js';
 import { isPortMessage, type PostHook, watchPosts } from './posts.fixtures.js';
 import { createSeamContext, type SeamContext } from './seamContext.fixtures.js';
 
@@ -56,6 +57,7 @@ const fake = <Type>(value: object): Type => value as Type;
 
 export type Seam = {
   player: EnginePlayer;
+  route: ReturnType<typeof createStageRoute>;
   store: Store<EngineStoreState>;
   position: EnginePosition;
   seeks: EngineSeeks;
@@ -91,6 +93,7 @@ export type CreateSeamOptions = {
   before?: (store: Store<EngineStoreState>) => void;
   bootFault?: true;
   measure?: true;
+  devices?: Omit<Parameters<typeof createStageRoute>[0], 'store'>;
 };
 
 export const createSeam = async (
@@ -224,7 +227,7 @@ export const createSeam = async (
     },
     settleLoopTry: async (keep: boolean) => {
       host.push(keep ? 'try.keep' : 'try.drop');
-      return Promise.resolve(undefined);
+      return Promise.resolve(keep ? sungTry : undefined);
     },
   });
   const microphone = createMicrophone();
@@ -233,6 +236,7 @@ export const createSeam = async (
   let rebuilds = 0;
   const position = createEnginePosition();
   const seeks = createEngineSeeks();
+  const route = createStageRoute({ ...options.devices, store });
   const player = createEnginePlayer({
     openAudioThread: createWorkletAudioThread({
       getContext: () => context,
@@ -243,6 +247,7 @@ export const createSeam = async (
     audioOutput,
     outputClock,
     audioSession: microphone.session,
+    route,
     store,
     getProject: () => project,
     position,
@@ -329,6 +334,7 @@ export const createSeam = async (
       play: async () => clocked(player.play()),
       stop: async () => clocked(player.stop()),
     },
+    route,
     store,
     position,
     seeks,

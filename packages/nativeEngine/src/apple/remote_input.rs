@@ -3,13 +3,14 @@ use std::num::NonZeroI32;
 use super::{
     permission::{Permission, record_permission},
     ring::{CoreAudioReader, Heard},
-    session::{InputRoute, Listener, PATH, describe_input_loss},
+    session::{InputRoute, Listener, PATH, describe_input_loss, input_change},
 };
 use crate::{
     capture::Captured,
     input::{GrantedInput, Input},
     monitoring::{FastInput, InputMode},
     output::{Failure, SAMPLE_RATE},
+    route::DeviceChange,
 };
 
 const NOT_GRANTED: &str = "the app has no permission to record";
@@ -64,6 +65,10 @@ impl Input for RemoteIoInput {
 
     fn describe_failure(code: NonZeroI32) -> String {
         describe_input_loss(code).to_owned()
+    }
+
+    fn change(&self, code: NonZeroI32) -> DeviceChange {
+        input_change(code)
     }
 
     fn granted(&self) -> &GrantedInput {

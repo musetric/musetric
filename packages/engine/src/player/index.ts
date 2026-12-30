@@ -8,6 +8,7 @@ import { type ProtocolTap } from '../measure/protocolTap.js';
 import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineMeasure, type EngineMeasured } from '../protocol.cross.js';
+import { type EngineRouteRuns } from '../route/index.js';
 import { isPlaying } from '../state.js';
 import { createEnginePlayerAside, type EnginePlayerAside } from './aside.js';
 import { type OpenAudioThread } from './audioThread.js';
@@ -24,11 +25,7 @@ import { createPressPlay, createPressRecord } from './pressPlay.js';
 import { type PlayerWindow } from './protocol.cross.js';
 import { createEnginePlayerRange, type EnginePlayerRange } from './range.js';
 import { createRecord } from './record.js';
-import {
-  createEngineRecorder,
-  type EngineRecorder,
-  type TakeRequest,
-} from './recorder.js';
+import { createEngineRecorder, type EngineRecorder } from './recorder.js';
 import { createRecordingEnd } from './recordingEnd.js';
 import { type EngineSeeksWriter } from './seeks.js';
 import {
@@ -39,6 +36,7 @@ import { createEnginePlayerSolo, type EnginePlayerSolo } from './solo.js';
 import { createSoloPass } from './soloPass.js';
 import { createEngineStops, type EngineStops } from './stops.js';
 import { createEngineStubPlayback } from './stubPlayback.js';
+import { type TakeRequest } from './takeSession.js';
 import { tellUnrecordedTake } from './unrecordedTake.js';
 
 export type EnginePlayer = EnginePlayerAside &
@@ -61,8 +59,8 @@ export type EnginePlayer = EnginePlayerAside &
     finishRecording: () => Promise<void>;
     moveRun: (run: number, shift: number) => void;
     wakeOutput: () => Promise<void>;
-    leaveOutput: () => Promise<void>;
-    answerBreak: EngineStops['answerBreak'];
+    leaveRoute: () => Promise<void>;
+    holdForAnswer: EngineStops['holdForAnswer'];
     unmute: () => void;
     leavePage: () => void;
   };
@@ -78,6 +76,7 @@ export type CreateEnginePlayerOptions = {
   audioOutput: EngineAudioOutput;
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
+  route: EngineRouteRuns;
   store: Store<EngineStoreState>;
   getProject: () => EngineProject;
   position: EnginePositionWriter;
@@ -186,6 +185,7 @@ export const createEnginePlayer = (
         sampleRate: audioThread.sampleRate,
         outputClock,
         audioSession: options.audioSession,
+        route: options.route,
         store,
         position,
         seeks,
@@ -318,8 +318,8 @@ export const createEnginePlayer = (
         await tryWakeOutput(outputClock);
       }
     },
-    leaveOutput: stops.leaveOutput,
-    answerBreak: stops.answerBreak,
+    leaveRoute: stops.leaveRoute,
+    holdForAnswer: stops.holdForAnswer,
     unmute: () => {
       enginePlayback.unmute();
     },

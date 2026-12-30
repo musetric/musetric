@@ -7,6 +7,7 @@ use crate::{
     capture::{Captured, Moment, Read, Reader, Run},
     input::{GrantedInput, Input},
     output::{Failure, SAMPLE_RATE},
+    route::DeviceChange,
 };
 
 const CAPACITY_FRAMES: i32 = 24_000;
@@ -137,6 +138,14 @@ impl Input for AAudioInput {
             code: code.get(),
         }
         .to_string()
+    }
+
+    fn change(&self, code: NonZeroI32) -> DeviceChange {
+        if code.get() == sys::AAUDIO_ERROR_DISCONNECTED {
+            DeviceChange::Gone
+        } else {
+            DeviceChange::Unknown
+        }
     }
 
     fn granted(&self) -> &GrantedInput {

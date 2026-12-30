@@ -1,7 +1,4 @@
-use std::{
-    sync::{Arc, Mutex, Weak, mpsc::Sender},
-    time::Instant,
-};
+use std::{sync::Arc, time::Instant};
 
 use musetric_dsp::player::{
     self, Command, PlayheadLine, Transport,
@@ -11,8 +8,8 @@ use musetric_dsp::player::{
 use crate::{
     Refused,
     output::SAMPLE_RATE,
-    pages::Data,
-    take::{Cut, TakeOrder},
+    route::{DeviceChange, Route, RouteDevice},
+    take::Cut,
 };
 
 const DRIFT_SECONDS: f64 = 0.2;
@@ -20,20 +17,16 @@ const SPEED_STEP: f64 = 0.02;
 
 #[derive(Clone)]
 pub struct Remote {
-    data: Weak<Mutex<Data>>,
-    takes: Sender<TakeOrder>,
+    route: Route,
 }
 
 impl Remote {
-    pub(crate) fn new(data: &Arc<Mutex<Data>>, takes: Sender<TakeOrder>) -> Self {
-        Self {
-            data: Arc::downgrade(data),
-            takes,
-        }
+    pub(crate) const fn new(route: Route) -> Self {
+        Self { route }
     }
 
     fn order(&self, order: player::Remote) -> Result<(), Refused> {
-        let held = self.data.upgrade().ok_or(Refused::Closed)?;
+        let held = self.route.data.upgrade().ok_or(Refused::Closed)?;
         let mut data = held.lock().map_err(|_| Refused::Closed)?;
         data.control
             .apply(Command::Transport(Transport::Remote(order)))
@@ -55,10 +48,18 @@ impl Remote {
     }
 
     pub fn lose_output(&self) -> Result<(), Refused> {
-        self.pause()?;
-        self.takes
-            .send(TakeOrder::Cut(Cut::Output, None))
-            .map_err(|_| Refused::Closed)
+        if self.route.data.strong_count() == 0 {
+            return Err(Refused::Closed);
+        }
+        if !self.route.meet_system_loss() {
+            return Ok(());
+        }
+        let plays = self.route.sounding.plays();
+        self.route.tell(RouteDevice::Output, DeviceChange::Gone);
+        if plays {
+            self.pause()?;
+        }
+        self.route.cut_take(Cut::Output, None)
     }
 
     pub fn toggle(&self) -> Result<(), Refused> {

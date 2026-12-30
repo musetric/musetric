@@ -89,7 +89,7 @@ const createTries = (refusal?: Error) => {
       startRecording: () => undefined,
       flushRecording: async () => Promise.resolve(1),
     },
-    microphone: fake<EngineMicrophone>({}),
+    followMicrophone: () => undefined,
   };
   return {
     input,
@@ -153,7 +153,7 @@ const createStage = (refusal?: Error) => {
         return Promise.resolve(1);
       },
     },
-    microphone: fake<EngineMicrophone>({}),
+    followMicrophone: () => undefined,
   };
   return {
     start: async (changes: Partial<TakeStart> = {}) =>

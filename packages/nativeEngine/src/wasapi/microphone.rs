@@ -17,8 +17,8 @@ use wasapi::{
 };
 
 use super::{
-    Apartment, code_of, describe, describe_error, describe_refusal, kind::is_built_in, mode_of,
-    properties, raw_or_usual,
+    Apartment, code_of, describe, describe_error, describe_refusal, is_gone, kind::is_built_in,
+    mode_of, properties, raw_or_usual,
 };
 use crate::{
     capture::{Captured, Moment, Read, Reader, Run},
@@ -26,6 +26,7 @@ use crate::{
     latest::Latest,
     output::{Failure, SAMPLE_RATE},
     periods::period_of,
+    route::DeviceChange,
 };
 
 const DEFAULT_DEVICE: &str = "default";
@@ -180,6 +181,14 @@ impl Input for WasapiInput {
 
     fn describe_failure(code: NonZeroI32) -> String {
         describe("microphone", code)
+    }
+
+    fn change(&self, _: NonZeroI32) -> DeviceChange {
+        if is_gone(&self.granted.device_id) {
+            DeviceChange::Gone
+        } else {
+            DeviceChange::Unknown
+        }
     }
 
     fn granted(&self) -> &GrantedInput {

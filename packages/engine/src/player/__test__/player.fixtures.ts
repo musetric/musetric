@@ -21,6 +21,7 @@ export const tryPlan = {
   startFrame: -2 * rate,
   sungFrame: 2.5 * rate,
 };
+export const sungTry = { id: 'sung', startFrame: rate, frameCount: rate };
 const fadeFrameCount = 256;
 const songSeconds = 8;
 const burstFrequency = 1000;

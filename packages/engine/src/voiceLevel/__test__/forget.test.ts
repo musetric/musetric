@@ -10,7 +10,7 @@ it('forgets every microphone, not only the one in use', async () => {
   const stand = openStand();
   const { voiceLevel } = stand.store.get();
   await stand.keepVoice(-40);
-  stand.choose('right');
+  await stand.choose('right');
   await stand.keepVoice(-30);
 
   stand.voiceLevel.forget();
@@ -20,7 +20,7 @@ it('forgets every microphone, not only the one in use', async () => {
     set: false,
     missing: true,
   });
-  stand.choose('left');
+  await stand.choose('left');
   expect(stand.store.get().voiceLevel).toEqual(voiceLevel);
   expect(stand.storage.get(voiceLevelStorageKey)).toBe('{}');
 });

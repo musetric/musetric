@@ -4,6 +4,7 @@ export const forgetSong = (state: EngineStoreState): void => {
   state.statuses.project = 'pending';
   state.statuses.realtime = 'pending';
   state.takeRefusal = undefined;
+  state.routeStop = undefined;
   state.takeLostSeconds = 0;
   state.sungTake = undefined;
   state.takeShift = undefined;
