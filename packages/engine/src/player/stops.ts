@@ -44,6 +44,7 @@ export const createEngineStops = (
 
   const stopInQueue = async () => {
     const recording = isRecording(store.get());
+    const isPlayedAnew = getEnginePlayback().watchPlay();
     session.beginStop();
     try {
       if (recording) {
@@ -53,6 +54,9 @@ export const createEngineStops = (
       }
     } finally {
       session.settleStop();
+      if (isPlayedAnew()) {
+        session.applyMotion(store.get().motion);
+      }
     }
   };
 
@@ -62,10 +66,11 @@ export const createEngineStops = (
     if (!isPlaying(state) && !isRecording(state) && !playback.readPlaying()) {
       return;
     }
+    const isPlayedAnew = playback.watchPlay();
     try {
       await stopInQueue();
     } finally {
-      if (playback.readPlaying()) {
+      if (playback.readPlaying() && !isPlayedAnew()) {
         await playback.stop();
       }
     }

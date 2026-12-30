@@ -1398,6 +1398,53 @@ mod tests {
         }
     }
 
+    fn close_and_play(order: Remote) -> (Singer, usize) {
+        let mut singer = Singer::new();
+        singer.pass(200);
+        singer.remote(Remote::Pause);
+        singer.flush();
+        singer.pass(10);
+        let stopped = singer.played.len();
+        singer.remote(order);
+        singer.pass(10);
+        assert!(!singer.flushed, "the take still closes");
+        assert_eq!(singer.played.len(), stopped, "the song waits for the take");
+        (singer, stopped)
+    }
+
+    #[test]
+    fn plays_for_the_system_once_the_take_that_closes_is_flushed() {
+        for order in [Remote::Play, Remote::Toggle] {
+            let (mut singer, stopped) = close_and_play(order);
+            singer.pass(40);
+            singer.expect_all_in_place(0..stopped);
+            assert!(singer.played.len() > stopped, "the song plays");
+        }
+    }
+
+    #[test]
+    fn plays_for_the_system_as_soon_as_the_take_is_closed_early() {
+        let (mut singer, _) = close_and_play(Remote::Play);
+        singer.player.close_recording();
+        assert!(singer.player.playing());
+    }
+
+    #[test]
+    fn plays_nothing_when_the_waiting_play_of_the_system_is_taken_back() {
+        let backs: [fn(&mut Singer); 3] = [
+            |singer| singer.remote(Remote::Pause),
+            |singer| singer.remote(Remote::Toggle),
+            Singer::stop,
+        ];
+        for take_back in backs {
+            let (mut singer, _) = close_and_play(Remote::Play);
+            take_back(&mut singer);
+            singer.pass(60);
+            assert!(singer.flushed);
+            assert!(!singer.player.playing());
+        }
+    }
+
     #[test]
     fn begins_a_pass_armed_at_rest_when_the_system_plays_the_song() {
         let mut singer = Singer::resting();

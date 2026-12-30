@@ -40,6 +40,7 @@ export type EnginePlayback = PlaybackSettings &
   TakePlayback & {
     boot: () => Promise<boolean>;
     readPauses: () => number;
+    watchPlay: () => () => boolean;
     readPlaying: () => boolean;
     play: (watch: StartWatch, pauses?: number) => Promise<boolean>;
     stop: () => Promise<number>;
@@ -304,6 +305,7 @@ export const createEnginePlayback = (
       return !failed;
     },
     readPauses: systemOrders.readPauses,
+    watchPlay: systemOrders.watchPlay,
     readPlaying: () => playing,
     play: async (watch, pauses) => {
       const wanted = await prepareOutput(audioOutput, outputClock, watch);
