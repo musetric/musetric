@@ -397,6 +397,13 @@ impl AudioThread {
         self.held_callback().take_changes();
     }
 
+    pub(crate) fn take_waiting_changes(&self) {
+        let mut callback = self.held_callback();
+        if callback.has_changes() {
+            callback.take_changes();
+        }
+    }
+
     pub(crate) fn has_turn(&self) -> bool {
         self.turn.taken.load(Ordering::Acquire)
     }

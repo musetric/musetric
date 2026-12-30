@@ -2,10 +2,10 @@ use std::{
     num::NonZeroI32,
     sync::{Arc, atomic::Ordering::SeqCst},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use musetric_dsp::player::PlayerEventKind;
+use musetric_dsp::player::{PlayerCommandKind, PlayerEventKind};
 use musetric_native_engine::{
     calibration::Notice,
     route::{Became, RouteChange, RouteDevice},
@@ -13,11 +13,12 @@ use musetric_native_engine::{
 };
 
 use crate::fake::{
-    BUILT_IN_SPEAKER, GONE, HEADPHONES, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED, held,
-    move_the_output_by, wait_for, wait_for_opening,
+    BUILT_IN_SPEAKER, GONE, HEADPHONES, MICROPHONE, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED,
+    held, move_the_output_by, wait_for, wait_for_opening,
 };
 
 const ROOM: i64 = 432;
+const HALF_A_SECOND: i64 = 24_000;
 const ROUND_GAP: f64 = 0.0;
 const ROUND_LEAD: f64 = 4_800.0;
 const LONGER_THAN_CLICKS_APART: Duration = Duration::from_millis(1_200);
@@ -321,22 +322,96 @@ fn keeps_a_take_up_to_any_changed_device_and_stops_the_song() {
     assert!(matches!(unheard.report().cut, Some(Cut::Microphone(_))));
 }
 
-#[test]
-fn tells_a_change_of_a_take_that_still_waits_for_an_output_slow_to_open() {
-    let studio = Studio::<167>::open();
+fn change_under_a_take_that_waits_for_its_output<const N: usize>(studio: &Studio<N>) {
     let opened = studio.listen().expect("the microphone opens");
     let recording = studio.record(opened.latency_frames);
     let shelf = recording.expect("the take starts");
     shelf.wait_for_frames(2_000);
-    STAGE[167].output_device.store(BUILT_IN_SPEAKER, SeqCst);
-    STAGE[167].opening_held.store(true, SeqCst);
-    STAGE[167].lose_output_by(UNPLUGGED);
+    STAGE[N].output_device.store(BUILT_IN_SPEAKER, SeqCst);
+    STAGE[N].opening_held.store(true, SeqCst);
+    STAGE[N].frames_to_close.store(HALF_A_SECOND, SeqCst);
+    STAGE[N].lose_output_by(UNPLUGGED);
     thread::sleep(Duration::from_millis(1_200));
     let ended_early = shelf.is_finished();
-    STAGE[167].opening_held.store(false, SeqCst);
-    assert_eq!(wait_told(&studio), [OUTPUT_TAKEN_OVER]);
+    STAGE[N].opening_held.store(false, SeqCst);
+    assert_eq!(wait_told(studio), [OUTPUT_TAKEN_OVER]);
     assert!(!ended_early, "the take waits for the output");
     assert_eq!(shelf.report().cut, Some(Cut::Output));
+}
+
+#[test]
+fn tells_a_change_of_a_take_that_still_waits_for_an_output_slow_to_open() {
+    change_under_a_take_that_waits_for_its_output(&Studio::<167>::open());
+}
+
+#[test]
+fn tells_a_change_of_a_take_whose_output_had_just_opened_after_a_rest() {
+    let studio = listen::<197>();
+    let closed = studio.native.microphone().close(MICROPHONE);
+    closed.expect("the microphone closes");
+    wait_for("the rest of the output", || {
+        STAGE[197].log().contains(&"speaker closed").then_some(())
+    });
+    change_under_a_take_that_waits_for_its_output(&studio);
+}
+
+#[test]
+fn tells_a_change_of_a_take_whose_output_had_just_opened_after_a_loss() {
+    let studio = Studio::<198>::open();
+    wait_for("the first clock of the output", || {
+        *held(&studio.page.clock)
+    });
+    move_the_output_by::<198>(UNPLUGGED, HEADPHONES);
+    change_under_a_take_that_waits_for_its_output(&studio);
+}
+
+#[test]
+fn tells_a_change_of_a_take_before_its_end_when_the_next_output_tells_its_place_late() {
+    let studio = Studio::<199>::open();
+    let opened = studio.listen().expect("the microphone opens");
+    let recording = studio.record(opened.latency_frames);
+    let shelf = recording.expect("the take starts");
+    shelf.wait_for_frames(2_000);
+    let openings = held(&STAGE[199].openings).len();
+    STAGE[199].output_device.store(BUILT_IN_SPEAKER, SeqCst);
+    STAGE[199].frames_to_close.store(HALF_A_SECOND, SeqCst);
+    STAGE[199].silent_output.store(true, SeqCst);
+    STAGE[199].lose_output_by(UNPLUGGED);
+    wait_for_opening::<199>(openings + 1);
+    thread::sleep(Duration::from_millis(300));
+    let ended_early = shelf.is_finished();
+    STAGE[199].silent_output.store(false, SeqCst);
+    assert_eq!(wait_told(&studio), [OUTPUT_TAKEN_OVER]);
+    assert!(!ended_early, "the take waits for the name of the output");
+    assert_eq!(shelf.report().cut, Some(Cut::Output));
+}
+
+#[test]
+fn meets_a_stop_at_once_under_a_cut_take_and_tells_no_change_when_no_output_opens() {
+    let studio = Studio::<200>::open();
+    let opened = studio.listen().expect("the microphone opens");
+    let recording = studio.record(opened.latency_frames);
+    let shelf = recording.expect("the take starts");
+    shelf.wait_for_frames(2_000);
+    let openings = held(&STAGE[200].openings).len();
+    STAGE[200].frames_to_close.store(HALF_A_SECOND, SeqCst);
+    STAGE[200].opening_refused.store(true, SeqCst);
+    STAGE[200].lose_output_by(UNPLUGGED);
+    wait_for("openings that fail", || {
+        (held(&STAGE[200].openings).len() > openings + 2).then_some(())
+    });
+    let pressed = Instant::now();
+    let stop = studio.send(PlayerCommandKind::Stop, &[2.0, 1.0, 0.0]);
+    stop.expect("the stop is sent");
+    wait_for("the answer to the stop", || {
+        let acks = studio.events(PlayerEventKind::Ack);
+        acks.iter().any(|ack| ack[1] >= 2.0).then_some(())
+    });
+    let answered = pressed.elapsed();
+    assert_eq!(shelf.report().cut, Some(Cut::Output));
+    assert!(answered < Duration::from_millis(300), "{answered:?}");
+    assert!(shelf.frames() >= 2_000, "the take is kept");
+    assert!(held(&studio.page.route).is_empty(), "nothing took over");
 }
 
 #[test]
