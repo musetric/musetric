@@ -194,7 +194,16 @@ its worker or worklet.
   40 %. `isMonitoring` tells whether the voice is on: opening, heard or muted.
   With the voice off, the state is refused by the output's kind as soon as the devices
   are listed, unless that is wired or USB headphones
-  ([#2037](https://github.com/musetric/musetric/issues/2037)). `canHearVoice` says no
+  ([#2037](https://github.com/musetric/musetric/issues/2037)). An engine that waits for
+  headphones at rest says so at its opening (`awaitsHeadphones`): there a voice over 0 %
+  stays with the engine on the speaker, muted from the first moment, whatever the
+  correction, and opens again only for another microphone, or in headphones with
+  another correction, so that the engine opens headphones and voice at once. An opening
+  on the speaker sends no correction, since the speaker's would count in the headphones
+  ([#2456](https://github.com/musetric/musetric/issues/2456)). A bare USB output may drive
+  loudspeakers: until the user said that the headphones are on (`headphonesAreOn`, kept
+  in `musetric.monitoring.headphones`), the voice goes back to 0 % there, and the next
+  turn up asks. `canHearVoice` says no
   then, and after a refusal that an opening measured, late, untimed or on an unknown
   output, until another microphone, another output, a calibration or a new try that is
   heard.

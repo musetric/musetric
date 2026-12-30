@@ -19,7 +19,7 @@ import { settleLoopTry } from './loopTry.js';
 import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
 import { playPressed } from './pressPlay.js';
-import { type EngineSeeks } from './seeks.js';
+import { type EngineSeeks, watchPlace } from './seeks.js';
 import {
   closeTakeMicrophone,
   isStopRequested,
@@ -125,7 +125,7 @@ export const createEngineRecorder = (
     }
 
     const frameIndex = await getEnginePlayback().stop();
-    const { revision } = seeks.read();
+    const isPlaceKept = watchPlace(seeks, getEnginePlayback().watchPlay());
     keepSungPass(session, store.get(), frameIndex);
     if (isTakeSung(session, frameIndex)) {
       session.onRoute.settleSung(true);
@@ -137,7 +137,7 @@ export const createEngineRecorder = (
 
     await finishTake(session);
     keepSungPass(session, store.get(), frameIndex);
-    if (seeks.read().revision !== revision) {
+    if (!isPlaceKept()) {
       return;
     }
     if (session.pass && frameIndex < session.pass.fromFrame) {

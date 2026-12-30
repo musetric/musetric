@@ -117,9 +117,11 @@ impl CoreAudio {
             processed: false,
         };
         let playing = unit.play(handler);
-        #[cfg(target_os = "macos")]
         if playing.is_err() {
+            #[cfg(target_os = "macos")]
             route.report_gone();
+            #[cfg(target_os = "ios")]
+            route.report_unplayed();
         }
         Ok(Self {
             _unit: playing?,

@@ -9,6 +9,7 @@ export type PlayingReply = Parameters<PlayerInboundMethods['setPlaying']>[0];
 
 export type SystemOrders = {
   readPauses: () => number;
+  watchPlay: () => () => boolean;
   followPlace: (reply: PlayingReply) => void;
   followStart: () => void;
 };
@@ -26,12 +27,22 @@ export const createSystemOrders = (
 ): SystemOrders => {
   const { store, position, seeks, followCycle, onSystemSeek } = options;
   let pauses = 0;
+  let plays = 0;
+  let playing = false;
 
   return {
     readPauses: () => pauses,
+    watchPlay: () => {
+      const playsBefore = plays;
+      return () => plays !== playsBefore;
+    },
     followPlace: (reply) => {
       const { revision, frameIndex } = reply;
       pauses = reply.pauses;
+      if (reply.playing && !playing) {
+        plays += 1;
+      }
+      playing = reply.playing;
       if (revision <= seeks.read().revision) {
         return;
       }

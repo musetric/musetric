@@ -76,8 +76,12 @@ pub enum OutputKind {
 }
 
 impl OutputKind {
-    const fn is_headphones(self) -> bool {
-        matches!(self, Self::Wired | Self::Usb | Self::UsbHeadset)
+    pub(crate) const fn is_headphones(self, usb_headphones: bool) -> bool {
+        match self {
+            Self::Wired | Self::UsbHeadset => true,
+            Self::Usb => usb_headphones,
+            _ => false,
+        }
     }
 
     const fn is_probed(self) -> bool {
@@ -187,6 +191,9 @@ pub enum InputMode {
 
 pub trait FastInput: Sized {
     type Reader: Reader + 'static;
+    type Awaited;
+
+    fn await_output(device_id: Option<&str>, usb_headphones: bool) -> Self::Awaited;
 
     fn open(
         device_id: Option<&str>,
@@ -216,6 +223,7 @@ pub struct MonitoringRequest {
     pub phone: Option<Phone>,
     pub route: Route,
     pub current: Option<Current>,
+    pub usb_headphones: bool,
     pub most_frames: f64,
     pub output_correction_frames: Option<f64>,
     pub lost: Lost,
@@ -449,6 +457,7 @@ struct Ask {
     phone: Option<Phone>,
     route: Route,
     current: Option<Current>,
+    usb_headphones: bool,
     most_frames: f64,
     output_correction_frames: Option<f64>,
     changed: Changed,
@@ -596,20 +605,20 @@ impl Drop for Ending<'_> {
             drop(data);
             self.tell(BROKEN);
         }
-        monitor.shared.voice_waits.store(false, Ordering::Release);
         monitor.shared.monitoring.store(false, Ordering::Release);
+        monitor.shared.voice_waits.store(false, Ordering::Release);
     }
 }
 
 impl MonitorThread {
     fn run<F: FastInput>(self, request: MonitoringRequest) {
         self.note(|state| *state = MonitoringState::default());
-        self.shared.monitoring.store(true, Ordering::Release);
         let MonitoringRequest {
             device_id,
             phone,
             route,
             current,
+            usb_headphones,
             most_frames,
             output_correction_frames,
             lost,
@@ -631,6 +640,7 @@ impl MonitorThread {
             phone,
             route,
             current,
+            usb_headphones,
             #[cfg(feature = "measure")]
             most_frames: simulated_limit.unwrap_or(most_frames),
             #[cfg(not(feature = "measure"))]
@@ -640,6 +650,8 @@ impl MonitorThread {
             #[cfg(feature = "measure")]
             simulated_route: Arc::clone(&self.simulated.route),
         };
+        self.shared.voice_waits.store(true, Ordering::Release);
+        self.shared.monitoring.store(true, Ordering::Release);
         let mut answered = false;
         let ended = loop {
             let reason = self.hear::<F>(&ask, &mut answered);
@@ -667,6 +679,11 @@ impl MonitorThread {
     }
 
     fn hear<F: FastInput>(&self, ask: &Ask, answered: &mut bool) -> Option<String> {
+        let _awaited = F::await_output(ask.device_id.as_deref(), ask.usb_headphones);
+        if !*answered && let Some(kind) = silent_route(ask) {
+            self.tell_opened(ask, OpenedMonitoring::Muted(Refusal::Output(kind)), false);
+            *answered = true;
+        }
         let mut started = if *answered {
             self.wait_new_output(None, ask, true)?
         } else {
@@ -741,11 +758,23 @@ impl MonitorThread {
         }
     }
 
+    fn waits_for_headphones(&self, ask: &Ask) -> bool {
+        let silent = silent_route(ask);
+        if let Some(kind) = silent {
+            self.tell_heard(ask, None, Some(Refusal::Output(kind)));
+        }
+        silent.is_some()
+    }
+
     fn wait_new_output(&self, before: Option<&Started>, ask: &Ask, muted: bool) -> Option<Started> {
-        let mut waits = muted && current_route(ask).is_some_and(|kind| !kind.is_headphones());
-        let mut asked_at = Instant::now();
-        self.shared.voice_waits.store(waits, Ordering::Release);
+        let mut waits = muted;
+        let mut asks_at = Instant::now();
         let found = loop {
+            if waits && Instant::now() >= asks_at {
+                waits = self.waits_for_headphones(ask);
+                asks_at = Instant::now() + ROUTE_PERIOD;
+            }
+            self.shared.voice_waits.store(waits, Ordering::Release);
             thread::park_timeout(PERIOD);
             if self.stops() {
                 break None;
@@ -756,13 +785,10 @@ impl MonitorThread {
             {
                 break Some(now);
             }
-            if waits && asked_at.elapsed() >= ROUTE_PERIOD {
-                asked_at = Instant::now();
-                waits = current_route(ask).is_some_and(|kind| !kind.is_headphones());
-                self.shared.voice_waits.store(waits, Ordering::Release);
-            }
         };
-        self.shared.voice_waits.store(false, Ordering::Release);
+        if found.is_some() {
+            self.shared.voice_waits.store(false, Ordering::Release);
+        }
         found
     }
 
@@ -806,6 +832,8 @@ impl MonitorThread {
 
     fn wait_output(&self) -> Result<Started, String> {
         let began = Instant::now();
+        let stops = self.stops();
+        self.shared.voice_waits.store(stops, Ordering::Release);
         while !self.stops() {
             if let Some(started) = self.started()
                 && self.clock().is_some()
@@ -1369,10 +1397,14 @@ fn current_route(ask: &Ask) -> Option<OutputKind> {
         .flatten()
 }
 
+fn silent_route(ask: &Ask) -> Option<OutputKind> {
+    current_route(ask).filter(|kind| !kind.is_headphones(ask.usb_headphones))
+}
+
 fn route_of(ask: &Ask, started: &Started) -> Result<OutputKind, Refusal> {
     #[cfg(feature = "measure")]
     if let Some(kind) = ask.simulated_route.lock().ok().and_then(|held| *held) {
-        return if kind.is_headphones() {
+        return if kind.is_headphones(ask.usb_headphones) {
             Ok(kind)
         } else {
             Err(Refusal::Output(kind))
@@ -1390,7 +1422,7 @@ fn route_of(ask: &Ask, started: &Started) -> Result<OutputKind, Refusal> {
         ))
     })?;
     match asked {
-        Some(kind) if kind.is_headphones() => Ok(kind),
+        Some(kind) if kind.is_headphones(ask.usb_headphones) => Ok(kind),
         Some(kind) => Err(Refusal::Output(kind)),
         None => Err(Refusal::UnknownOutput(format!(
             "the output {device_id} is of no known kind"

@@ -148,6 +148,7 @@ impl Player {
         self.apply_latency(latency);
         self.roll_from_rest();
         self.own_place = false;
+        self.waiting = None;
     }
 
     fn roll_from_rest(&mut self) {
@@ -158,6 +159,7 @@ impl Player {
 
     fn stop(&mut self, command: f64, revision: f64, asked: f64) {
         self.meet(command, revision);
+        self.waiting = None;
         let frame = if mem::take(&mut self.own_place) {
             self.timeline.frame()
         } else {
@@ -199,7 +201,7 @@ impl Player {
 
     fn obey(&mut self, order: Remote) {
         match order {
-            Remote::Toggle if self.playing => self.pause_remotely(),
+            Remote::Toggle if self.playing || self.waiting.is_some() => self.pause_remotely(),
             Remote::Pause => self.pause_remotely(),
             Remote::Toggle | Remote::Play => self.play_remotely(),
             Remote::Seek { frame } => {
@@ -214,8 +216,17 @@ impl Player {
         self.request_window(self.timeline.frame(), true);
     }
 
+    pub(super) fn end_waiting(&mut self) {
+        if !self.recording.drains()
+            && let Some(order) = self.waiting.take()
+        {
+            self.obey(order);
+        }
+    }
+
     fn pause_remotely(&mut self) {
         self.pauses += 1.0;
+        self.waiting = None;
         if self.playing {
             self.halt(self.timeline.frame());
         }
@@ -223,6 +234,10 @@ impl Player {
 
     fn play_remotely(&mut self) {
         if !self.mounted || self.playing {
+            return;
+        }
+        if self.recording.drains() {
+            self.waiting = Some(Remote::Play);
             return;
         }
         if let Some(once) = self.range.filter(|bounds| !bounds.cycle) {
@@ -297,6 +312,7 @@ impl Player {
         self.timeline.begin(0.0);
         self.playing = false;
         self.own_place = false;
+        self.waiting = None;
         self.publish_held();
         self.ack(false);
         self.request_window(0.0, true);
@@ -311,6 +327,7 @@ impl Player {
         self.window = None;
         self.timeline.begin(0.0);
         self.playing = false;
+        self.waiting = None;
         self.renderer.reset();
         self.publish_held();
         self.ack(false);

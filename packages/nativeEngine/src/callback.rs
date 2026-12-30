@@ -213,6 +213,10 @@ impl Callback {
         self.player.records()
     }
 
+    pub(crate) const fn closes_take(&self) -> bool {
+        self.player.closes_take()
+    }
+
     pub(crate) fn pause(&mut self, stand: Option<f64>) {
         if let Some(frame) = stand {
             self.player.stand_at(frame);
