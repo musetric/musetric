@@ -19,6 +19,7 @@ import {
 
 const openedSchema = z.object({
   output: z.string(),
+  awaitsHeadphones: z.boolean(),
 });
 
 const clockSchema = z.object({
@@ -256,15 +257,15 @@ export const createNativeBridge = (): NativeBridge => {
   const heard = createListeners<[chunk: ArrayBuffer]>();
   const openings = createListeners<[]>();
   let output: string | undefined = undefined;
+  let awaitsHeadphones = false;
   let freshSnapshot: boolean | undefined = undefined;
   let measureGain: number | undefined =
     import.meta.env.frontendMeasure === 'true' ? 1 : undefined;
   return {
-    ...createMonitoringBridge(
-      requestMonitoring,
-      events.listen,
-      openings.listen,
-    ),
+    ...createMonitoringBridge(requestMonitoring, events.listen, {
+      awaitsHeadphones: () => awaitsHeadphones,
+      listenEngineOpened: openings.listen,
+    }),
     open: async () => {
       freshSnapshot = undefined;
       const channel = new Channel<unknown>();
@@ -285,6 +286,7 @@ export const createNativeBridge = (): NativeBridge => {
           output,
         }),
       );
+      awaitsHeadphones = opened.awaitsHeadphones;
       openings.tell();
       if (measureGain !== undefined) {
         const measured = measuredSchema.parse(

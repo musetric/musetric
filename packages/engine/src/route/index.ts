@@ -20,6 +20,7 @@ export type EngineRoute = {
 export type EngineRouteRuns = EngineRoute & {
   answerBreak: (sinceMs: number) => Promise<void>;
   onPairShown: (listener: (devicePairKey: string) => void) => void;
+  onPairRestored: (listener: () => void) => void;
   start: (leaveRoute: EnginePlayer['leaveRoute']) => void;
 };
 
@@ -36,6 +37,7 @@ export const createEngineRoute = (
   const runs = createRouteRuns(store);
   const outputChoice = createOutputChoice({ store, audioOutput });
   const pairListeners: ((devicePairKey: string) => void)[] = [];
+  const restoredListeners: (() => void)[] = [];
   let leaveRoute: EnginePlayer['leaveRoute'] | undefined = undefined;
 
   const meet = async (change: RouteChange) => {
@@ -59,6 +61,9 @@ export const createEngineRoute = (
     onPairShown: (devicePairKey) => {
       for (const listener of pairListeners) {
         listener(devicePairKey);
+      }
+      for (const listener of restoredListeners) {
+        listener();
       }
     },
   });
@@ -106,6 +111,9 @@ export const createEngineRoute = (
     },
     onPairShown: (listener) => {
       pairListeners.push(listener);
+    },
+    onPairRestored: (listener) => {
+      restoredListeners.push(listener);
     },
     start: (leave) => {
       leaveRoute = leave;

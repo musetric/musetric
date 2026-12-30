@@ -35,7 +35,7 @@ const openApp = (nativeClockMs: number) => {
     if (command === 'plugin:engine|open') {
       engines += 1;
       engine = { heard: args.onHeard?.id ?? 0, sent: 0 };
-      return Promise.resolve({ output: 'fake' });
+      return Promise.resolve({ output: 'fake', awaitsHeadphones: true });
     }
     if (command === 'plugin:engine|close') {
       engine = undefined;
