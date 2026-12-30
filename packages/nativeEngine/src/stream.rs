@@ -441,7 +441,7 @@ impl OutputThread {
                 heard: Some(start),
                 underruns: 0,
             };
-            let first = self.open_for_play::<O>(closed);
+            let first = self.open_for_play::<O>(closed, Met::default());
             first.map(|stream| Stream {
                 lost: None,
                 ..stream
@@ -640,7 +640,7 @@ impl OutputThread {
         self.leave(&stream.audio, stood);
         let met = failed
             .as_ref()
-            .map(|(_, change)| self.meet_change(*change, stood));
+            .map_or_default(|(_, change)| self.meet_change(*change, stood));
         let loss = failed
             .filter(|_| !silent)
             .map(|(reason, _)| match stream.lost {
@@ -650,41 +650,37 @@ impl OutputThread {
         let Some(found) = loss else {
             self.forget_started();
             stream.output.rest();
-            return self.open_for_play(closed);
+            return self.open_for_play(closed, met);
         };
         drop(stream.output);
-        self.open_again(closed, found.meeting(met.unwrap_or_default()))
+        self.open_again(closed, found.meeting(met))
     }
 
     fn leave(&self, audio: &AudioThread, stand: Option<f64>) {
         audio.leave_turn(stand);
         if let Ok(mut data) = self.data.lock() {
-            data.control.set_output(None, false);
+            data.control.close_output();
         }
     }
 
     fn meet_output(&self, granted: &Granted, built_in: bool, told: bool) -> Met {
-        let elsewhere = self.data.lock().is_ok_and(|mut data| {
-            data.control.set_output(granted.device_id.clone(), built_in);
-            data.control.plays_elsewhere()
+        let (moved, elsewhere) = self.data.lock().map_or((false, false), |mut data| {
+            let device_id = granted.device_id.clone();
+            let moved = data.control.open_output(device_id, built_in);
+            (moved, data.control.plays_elsewhere())
         });
+        if moved && !told {
+            self.audio.take_changes();
+            return self.meet_change(DeviceChange::TakenOver, None);
+        }
         if !elsewhere {
             return Met::default();
         }
         self.audio.take_changes();
-        if told || !self.is_another(granted) {
-            return Met {
-                stopped: self.stop_for(DeviceChange::TakenOver, None),
-                told,
-            };
+        Met {
+            stopped: self.stop_for(DeviceChange::TakenOver, None),
+            told,
         }
-        self.meet_change(DeviceChange::TakenOver, None)
-    }
-
-    fn is_another(&self, granted: &Granted) -> bool {
-        let last = self.heard_through.borrow();
-        last.as_ref()
-            .is_some_and(|heard| heard.device_id != granted.device_id)
     }
 
     fn meet_opening(&self, change: DeviceChange) -> Met {
@@ -752,7 +748,7 @@ impl OutputThread {
             self.forget_started();
             drop(stream.output);
             self.keep(choice);
-            return self.open_for_play(closed);
+            return self.open_for_play(closed, Met::default());
         }
         drop(stream.output);
         let before = self.device_id.replace(choice.device_id);
@@ -787,9 +783,9 @@ impl OutputThread {
         }
     }
 
-    fn open_for_play<O: Output>(&self, closed: Closed) -> Option<Stream<O>> {
+    fn open_for_play<O: Output>(&self, closed: Closed, met: Met) -> Option<Stream<O>> {
         self.wait_for_play::<O>(closed.heard);
-        self.open_again(closed, Loss::at(O::clock_nanos(), CLOSED))
+        self.open_again(closed, Loss::at(O::clock_nanos(), CLOSED).meeting(met))
     }
 
     fn open_again<O: Output>(&self, closed: Closed, mut loss: Loss) -> Option<Stream<O>> {
