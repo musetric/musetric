@@ -1,5 +1,6 @@
 import {
   type AudioDevice,
+  type AudioOutputKind,
   getRealAudioInputDevices,
   getRealAudioOutputDevices,
   getRecordingLatencyDevicePairKey,
@@ -47,6 +48,7 @@ const getDeviceAvailability = (
 type ShownDevices = {
   inputDeviceId: string | undefined;
   outputDeviceId: string | undefined;
+  outputKind: AudioOutputKind | undefined;
   devicePairKey: string;
 };
 
@@ -71,6 +73,7 @@ const resolveNextDevices = (
   return {
     inputDeviceId: nextInputDevice?.deviceId,
     outputDeviceId: nextOutputDevice?.deviceId,
+    outputKind: nextOutputDevice?.outputKind,
     devicePairKey: getRecordingLatencyDevicePairKey(
       nextInputDevice,
       nextOutputDevice,
@@ -78,29 +81,8 @@ const resolveNextDevices = (
   };
 };
 
-const resetLostDevices = async (
-  store: Store<EngineState>,
-  resetOutput: () => Promise<void>,
-  availability: DeviceAvailability,
-): Promise<void> => {
-  const {
-    inputDeviceAvailable,
-    outputDeviceAvailable,
-    outputSelectionAvailable,
-  } = availability;
-  const outputLost = !outputDeviceAvailable || !outputSelectionAvailable;
-  store.update((draft) => {
-    if (!inputDeviceAvailable) {
-      draft.microphoneDeviceId = undefined;
-    }
-    if (outputLost) {
-      draft.audioOutputDeviceId = undefined;
-    }
-  });
-  if (outputLost) {
-    await resetOutput();
-  }
-};
+const isOutputLost = (availability: DeviceAvailability): boolean =>
+  !availability.outputDeviceAvailable || !availability.outputSelectionAvailable;
 
 const isShownDeviceId = (deviceId: string | undefined): deviceId is string =>
   deviceId !== undefined && deviceId !== '';
@@ -174,6 +156,17 @@ export const createRouteDevices = (
     });
   };
 
+  const forgetLostChoices = (availability: DeviceAvailability) => {
+    store.update((draft) => {
+      if (!availability.inputDeviceAvailable) {
+        draft.microphoneDeviceId = undefined;
+      }
+      if (isOutputLost(availability)) {
+        draft.audioOutputDeviceId = undefined;
+      }
+    });
+  };
+
   const resolveDevices = (devices: AudioDevice[]) => {
     const state = store.get();
     const availability = getDeviceAvailability(
@@ -214,16 +207,18 @@ export const createRouteDevices = (
       onChanged({ device: 'microphone', became: input });
     }
     listDevices(devices);
-    if (input || output || previous?.devicePairKey !== next.devicePairKey) {
+    forgetLostChoices(availability);
+    const isPairNew =
+      input !== undefined ||
+      output !== undefined ||
+      previous?.devicePairKey !== next.devicePairKey ||
+      previous.outputKind !== next.outputKind;
+    if (isPairNew) {
       onPairShown(next.devicePairKey);
     }
 
-    const deviceLost =
-      !availability.inputDeviceAvailable ||
-      !availability.outputDeviceAvailable ||
-      !availability.outputSelectionAvailable;
-    if (deviceLost) {
-      await resetLostDevices(store, options.resetOutput, availability);
+    if (isOutputLost(availability)) {
+      await options.resetOutput();
     }
     return devices;
   };

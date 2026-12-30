@@ -161,13 +161,15 @@ impl Native {
         let (report, accepted) = mpsc::channel();
         let (takes, ordered) = mpsc::channel();
         let (listening, followed) = mpsc::channel();
+        let audio = AudioThread::new(engine.callback);
         let route = Route {
             page: Arc::clone(&page),
             data: Arc::downgrade(&data),
             takes: takes.clone(),
             listening: listening.clone(),
+            sounding: audio.sounding(),
+            pull: Arc::default(),
         };
-        let audio = AudioThread::new(engine.callback);
         let control = OutputThread {
             audio: audio.clone(),
             shared: Arc::clone(&shared),

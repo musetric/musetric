@@ -249,7 +249,6 @@ describe('the devices of a browser', () => {
       expect(stage.store.get().routeStop).toEqual({
         device: 'output',
         run: 'song',
-        kept: false,
       });
     },
   );

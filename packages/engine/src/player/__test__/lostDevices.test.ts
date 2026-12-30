@@ -75,7 +75,6 @@ describe('a command around the loss of an output that the browser names', () => 
     expect(stage.store.get().routeStop).toEqual({
       device: 'microphone',
       run: 'take',
-      kept: false,
     });
   });
 

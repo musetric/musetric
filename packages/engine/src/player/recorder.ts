@@ -26,6 +26,7 @@ import {
   prepareTakeMicrophone,
 } from './takeMicrophone.js';
 import {
+  isTakeSung,
   keepSungPass,
   openTakeSession,
   type RecordingSession,
@@ -76,7 +77,7 @@ export const createEngineRecorder = (
       return;
     }
     const keep = session.passKept && !session.isDropped();
-    session.onRoute.tellKept(keep);
+    session.onRoute.settleSung(keep);
     await settleLoopTry({
       store,
       project: getProject(),
@@ -123,6 +124,9 @@ export const createEngineRecorder = (
     const frameIndex = await getEnginePlayback().stop();
     const { revision } = seeks.read();
     keepSungPass(session, store.get(), frameIndex);
+    if (isTakeSung(session, frameIndex)) {
+      session.onRoute.settleSung(true);
+    }
 
     if (!session.started) {
       return;
@@ -233,6 +237,7 @@ export const createEngineRecorder = (
       if (isStopRequested(session)) {
         return;
       }
+      const frameIndex = position.readClock();
       const finish = await input.startTake(
         {
           takeId: session.takeId,
@@ -240,7 +245,7 @@ export const createEngineRecorder = (
           recordingId: getActiveRecording(state)?.id,
           sampleRate: options.sampleRate,
           frameCount: state.frameCount ?? 0,
-          frameIndex: position.readClock(),
+          frameIndex,
           revision: seeks.read().revision,
           latencyFrameCount: getRecordingLatencyFrameCount(state),
           inputLatencyFrameCount: getInputShareFrameCount(state),
@@ -265,6 +270,7 @@ export const createEngineRecorder = (
       );
       session.finishTake = keepSung(finish);
       session.started = true;
+      session.startFrame = frameIndex;
       if (isStopRequested(session)) {
         await finishTake(session);
         session.started = false;

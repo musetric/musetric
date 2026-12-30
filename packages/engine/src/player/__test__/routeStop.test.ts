@@ -47,7 +47,7 @@ describe('the player when a device of its route changes', () => {
       await stage.record();
       stage.tell(change);
       await stage.pass(0);
-      const routeStop = { device: change.device, run: 'take', kept: true };
+      const routeStop = { device: change.device, run: 'take', sung: 'kept' };
       expect(stage.read()).toEqual({ ...rests, routeStop });
       expect(stage.host).toEqual(['recording.start', 'recording.finish']);
     },
@@ -63,25 +63,78 @@ describe('the player when a device of its route changes', () => {
       stage.microphone.open();
       await stage.pass(0);
       await recording;
-      const routeStop = { device: change.device, run: 'take', kept: false };
+      const routeStop = { device: change.device, run: 'take' };
       expect(stage.read()).toEqual({ ...rests, routeStop });
       expect(stage.host).toEqual([]);
     },
   );
 
+  it.each(changes)(
+    'tells no singing of a take whose song has not begun to sound: $device $became',
+    async (change) => {
+      const stage = await open();
+      const recording = stage.player.record(1);
+      await flush();
+      stage.microphone.open();
+      await vi.waitFor(() => {
+        expect(stage.host).toEqual(['recording.start']);
+      });
+      stage.tell(change);
+      await stage.pass(0);
+      await recording;
+      const routeStop = { device: change.device, run: 'take' };
+      expect(stage.read()).toEqual({ ...rests, routeStop });
+      expect(stage.host).toEqual(['recording.start', 'recording.finish']);
+      expect(stage.hostFrames()).toBe(0);
+    },
+  );
+
+  it.each(changes)(
+    'drops a try in the count before its loop and tells no singing: $device $became',
+    async (change) => {
+      const stage = await open();
+      await stage.singTry(1.5);
+      expect(stage.store.get().loopTryPhase).toBe('armed');
+      stage.tell(change);
+      await stage.pass(0);
+      const routeStop = { device: change.device, run: 'try' };
+      expect(stage.read()).toEqual({ ...rests, routeStop });
+      expect(stage.host.at(-1)).toBe('try.drop');
+    },
+  );
+
+  it.each(changes)(
+    'answers as a song between two tries: $device $became',
+    async (change) => {
+      const stage = await open();
+      await stage.singTry(5.5);
+      await stage.pass(0);
+      expect(stage.host.at(-1)).toBe('try.keep');
+      expect(stage.store.get().session).toBe('playing');
+      stage.tell(change);
+      await stage.pass(0);
+      const stops = change.device === 'output' && change.became === 'gone';
+      expect(stage.read()).toEqual({
+        ...rests,
+        session: stops ? 'idle' : 'playing',
+        routeStop: stops ? { device: 'output', run: 'song' } : undefined,
+      });
+    },
+  );
+
   it.each(
     changes.flatMap((change) => [
-      { ...change, seconds: 4.2, kept: false, settled: 'try.drop' },
-      { ...change, seconds: 4.8, kept: true, settled: 'try.keep' },
+      { ...change, seconds: 4.2, sung: 'dropped', settled: 'try.drop' },
+      { ...change, seconds: 4.8, sung: 'kept', settled: 'try.keep' },
     ]),
   )(
     'ends a try sung for $seconds s and tells whether it is kept: $device $became',
     async (row) => {
-      const { seconds, kept, settled, ...change } = row;
+      const { seconds, sung, settled, ...change } = row;
       const stage = await open();
       await stage.singTry(seconds);
       stage.tell(change);
-      const routeStop = { device: change.device, run: 'try', kept };
+      const routeStop = { device: change.device, run: 'try', sung };
       expect(stage.store.get().routeStop).toEqual(routeStop);
       await stage.pass(0);
       expect(stage.read()).toEqual({ ...rests, routeStop });
@@ -95,7 +148,7 @@ describe('the player when a device of its route changes', () => {
     stage.tell(changes[0]);
     await stage.pass(0);
     expect(stage.host.at(-1)).toBe('try.keep');
-    expect(stage.store.get().routeStop?.kept).toBe(true);
+    expect(stage.store.get().routeStop?.sung).toBe('kept');
   });
 
   it.each(changes)(
@@ -106,7 +159,7 @@ describe('the player when a device of its route changes', () => {
       await stage.singTry(4.8);
       stage.tell(change);
       await stage.pass(0);
-      const routeStop = { device: change.device, run: 'volume', kept: false };
+      const routeStop = { device: change.device, run: 'volume' };
       expect(stage.read()).toEqual({ ...rests, routeStop });
       expect(stage.host.at(-1)).toBe('try.drop');
 
@@ -128,9 +181,7 @@ describe('the player when a device of its route changes', () => {
       expect(stage.read()).toEqual({
         ...rests,
         session: stops ? 'idle' : 'playing',
-        routeStop: stops
-          ? { device: 'output', run: 'song', kept: false }
-          : undefined,
+        routeStop: stops ? { device: 'output', run: 'song' } : undefined,
       });
     },
   );

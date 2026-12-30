@@ -55,13 +55,16 @@ describe('a change of the route', () => {
       const { run, device, became } = change;
       const stage = openStage();
       const stop = vi.fn();
-      const onRoute = stage.route.begin(run, { stop, keeps: () => true });
+      const onRoute = stage.route.begin(run, {
+        stop,
+        readSung: () => 'kept',
+      });
       stage.play();
       stage.tell({ device, became });
       expect(onRoute.isStopped()).toBe(true);
       expect(stop).toHaveBeenCalledTimes(1);
       expect(stage.leaveRoute).toHaveBeenCalledTimes(1);
-      const told = { device, run, kept: true };
+      const told = { device, run, sung: 'kept' };
       expect(stage.routeStop()).toEqual(told);
 
       stage.tell(outputGone);
@@ -84,7 +87,7 @@ describe('a change of the route', () => {
       stage.tell(change);
       expect(stage.leaveRoute).toHaveBeenCalledTimes(stops ? 1 : 0);
       expect(stage.routeStop()).toEqual(
-        stops ? { device: 'output', run: 'song', kept: false } : undefined,
+        stops ? { device: 'output', run: 'song' } : undefined,
       );
     },
   );
@@ -100,6 +103,61 @@ describe('a change of the route', () => {
       expect(stage.routeStop()).toBeUndefined();
     },
   );
+
+  it.each([
+    [outputTaken, microphoneGone],
+    [microphoneGone, outputTaken],
+    [outputGone, microphoneGone],
+    [microphoneGone, outputGone],
+  ])(
+    'stops a take once when a headset takes both devices: $device first',
+    (first, second) => {
+      const stage = openStage();
+      const stop = vi.fn();
+      stage.route.begin('take', { stop, readSung: () => 'kept' });
+      stage.play();
+      stage.tell(first);
+      stage.rest();
+      stage.tell(second);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(stage.routeStop()).toEqual({
+        device: first.device,
+        run: 'take',
+        sung: 'kept',
+      });
+    },
+  );
+
+  it.each([
+    [outputTaken, microphoneTaken],
+    [microphoneTaken, outputTaken],
+  ])(
+    'says nothing of a headset a song went on in: $device first',
+    (first, second) => {
+      const stage = openStage();
+      stage.play();
+      stage.tell(first);
+      stage.tell(second);
+      expect(stage.leaveRoute).not.toHaveBeenCalled();
+      expect(stage.routeStop()).toBeUndefined();
+    },
+  );
+
+  it('settles what was sung only for the run the change has stopped', () => {
+    const stage = openStage();
+    const settle = (sung: 'dropped' | undefined, keep: boolean) => {
+      const onRoute = stage.route.begin('try', { readSung: () => sung });
+      onRoute.settleSung(true);
+      expect(stage.routeStop()).toBeUndefined();
+      stage.tell(outputTaken);
+      onRoute.settleSung(keep);
+      return stage.routeStop()?.sung;
+    };
+    expect(settle(undefined, false)).toBeUndefined();
+    expect(settle(undefined, true)).toBe('kept');
+    expect(settle('dropped', false)).toBe('dropped');
+    expect(settle('dropped', true)).toBe('kept');
+  });
 
   it('is told until the next start of a song or of what hears', () => {
     const stage = openStage();

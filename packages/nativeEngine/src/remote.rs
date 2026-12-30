@@ -51,10 +51,13 @@ impl Remote {
         if self.route.data.strong_count() == 0 {
             return Err(Refused::Closed);
         }
+        if !self.route.meet_system_loss() {
+            return Ok(());
+        }
+        let plays = self.route.sounding.plays();
         self.route.tell(RouteDevice::Output, DeviceChange::Gone);
-        match self.pause() {
-            Ok(()) | Err(Refused::Unmounted) => {}
-            Err(refused) => return Err(refused),
+        if plays {
+            self.pause()?;
         }
         self.route.cut_take(Cut::Output, None)
     }

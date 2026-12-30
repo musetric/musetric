@@ -4,10 +4,12 @@ export type HearingRun = 'take' | 'try' | 'timing' | 'volume' | 'clicks';
 
 export type RouteRun = 'song' | HearingRun;
 
+export type SungPart = 'kept' | 'dropped';
+
 export type RouteStop = {
   device: RouteDevice;
   run: RouteRun;
-  kept: boolean;
+  sung?: SungPart;
 };
 
 export const isCalibrationRun = (run: RouteRun): boolean =>

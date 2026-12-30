@@ -23,6 +23,7 @@ export type RecordingSession = TakeRequest & {
   stopRequested: boolean;
   stopped: PromiseWithResolvers<void>;
   started: boolean;
+  startFrame?: number;
   finishTake?: () => Promise<void>;
   microphone?: EngineMicrophone;
   connected?: ConnectedMicrophone;
@@ -40,6 +41,14 @@ export const keepSungPass = (
     session.pass !== undefined &&
     frameIndex >= session.pass.sungFrame;
 };
+
+export const isTakeSung = (
+  session: RecordingSession,
+  frameIndex: number,
+): boolean =>
+  session.pass === undefined &&
+  session.startFrame !== undefined &&
+  session.startFrame !== frameIndex;
 
 export type OpenTakeSessionOptions = {
   store: ReadonlyStore<EngineState>;
@@ -60,12 +69,20 @@ export const openTakeSession = (
   const session: RecordingSession = {
     ...request,
     onRoute: options.begin(songAside ? 'volume' : sung, {
-      keeps: () => {
+      readSung: () => {
+        if (songAside) {
+          return undefined;
+        }
         if (!session.pass) {
-          return session.started && isSounding();
+          return isSounding() && isTakeSung(session, readClock())
+            ? 'kept'
+            : undefined;
         }
         keepSungPass(session, store.get(), readClock());
-        return session.passKept && !songAside;
+        if (session.passKept) {
+          return 'kept';
+        }
+        return store.get().loopTryPhase === 'writing' ? 'dropped' : undefined;
       },
     }),
     isDropped: () => songAside !== undefined && session.onRoute.isStopped(),

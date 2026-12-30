@@ -187,9 +187,7 @@ export const createEngine = (sound?: EngineSound): Engine => {
   const outputHalt = createOutputHalt(context);
   outputSwitch.onSettled(followOutputState);
   followClockNeed(store, outputClock);
-  store.subscribe(getOutputDeviceId, () => {
-    outputClock.changeOutput();
-  });
+  store.subscribe(getOutputDeviceId, outputClock.changeOutput);
   store.subscribe(isRecording, (recording) => {
     audioSession.previewTake?.(recording);
   });
@@ -226,6 +224,7 @@ export const createEngine = (sound?: EngineSound): Engine => {
     monitoring: createEngineMonitoring({
       store,
       audioSession,
+      route,
       monitoring: parts.monitoring,
     }),
     voiceLevel: createEngineVoiceLevel({

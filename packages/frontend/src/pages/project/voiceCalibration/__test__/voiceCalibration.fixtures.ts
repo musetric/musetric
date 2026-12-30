@@ -99,7 +99,7 @@ const createRoute = (store: StoreApi<EngineState>) => {
     let isStopped = false;
     leave = () => {
       isStopped = true;
-      store.setState({ routeStop: { device: 'microphone', run, kept: false } });
+      store.setState({ routeStop: { device: 'microphone', run } });
       stopped.resolve();
       ways?.stop?.();
     };
@@ -108,7 +108,7 @@ const createRoute = (store: StoreApi<EngineState>) => {
       whenStopped: stopped.promise,
       isStopped: () => isStopped,
       askStopped: async () => Promise.resolve(isStopped),
-      tellKept: vi.fn(),
+      settleSung: vi.fn(),
       end: () => {
         leave = undefined;
       },

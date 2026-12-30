@@ -153,7 +153,12 @@ export const createEngineCalibration = (
     const isOverAtLast = async () => run.isStopped() || onRoute.askStopped();
 
     const measure = async (): Promise<CalibrationMeasurementResult> => {
-      if (!(await wakeCalibrationOutput(outputClock))) {
+      const stop = Promise.race([onRoute.whenStopped, run.stopped, watch.lost]);
+      const woken = await Promise.race([
+        wakeCalibrationOutput(outputClock),
+        stop.then(() => undefined),
+      ]);
+      if (woken === false) {
         return { kind: 'unanswered' };
       }
       await microphone.whenSettled?.();
@@ -165,7 +170,7 @@ export const createEngineCalibration = (
         audio,
         sampleRate,
         microphone,
-        stop: Promise.race([onRoute.whenStopped, run.stopped, watch.lost]),
+        stop,
       });
     };
 

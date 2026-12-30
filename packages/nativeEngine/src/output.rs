@@ -2,7 +2,7 @@ use std::{
     num::NonZeroI32,
     panic::{self, AssertUnwindSafe},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError, TryLockError,
+        Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak,
         atomic::{
             AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering,
         },
@@ -308,7 +308,21 @@ pub(crate) struct BusyRecovery {
     replacement: u64,
 }
 
+#[derive(Clone)]
+pub(crate) struct Sounding(Weak<Mutex<Callback>>);
+
+impl Sounding {
+    pub(crate) fn plays(&self) -> bool {
+        let held = self.0.upgrade();
+        held.is_some_and(|callback| callback.lock().is_ok_and(|now| now.plays()))
+    }
+}
+
 impl AudioThread {
+    pub(crate) fn sounding(&self) -> Sounding {
+        Sounding(Arc::downgrade(&self.callback))
+    }
+
     pub(crate) fn new(callback: Callback) -> Self {
         Self {
             callback: Arc::new(Mutex::new(callback)),

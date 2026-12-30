@@ -695,12 +695,12 @@ impl OutputThread {
         self.meet_change(change, None)
     }
 
-    fn meet_change(&self, change: DeviceChange, stand: Option<f64>) -> Met {
+    fn meet_change(&self, lost: DeviceChange, stand: Option<f64>) -> Met {
+        let change = self.route.weigh_stream_loss(lost);
         let told = self.route.tell(RouteDevice::Output, change);
-        Met {
-            stopped: self.stop_for(change, stand),
-            told,
-        }
+        let stopped = self.stop_for(change, stand);
+        self.route.note_stream_loss(change);
+        Met { stopped, told }
     }
 
     fn stop_for(&self, change: DeviceChange, stand: Option<f64>) -> bool {
@@ -1040,6 +1040,8 @@ mod tests {
                 data: Arc::downgrade(&data),
                 takes,
                 listening,
+                sounding: audio.sounding(),
+                pull: Arc::default(),
             },
             data,
             device_id: RefCell::new(None),

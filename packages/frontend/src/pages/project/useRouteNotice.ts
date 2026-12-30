@@ -1,6 +1,6 @@
 import HeadsetIcon from '@mui/icons-material/Headset';
 import MicIcon from '@mui/icons-material/Mic';
-import { type RouteStop } from '@musetric/engine';
+import { type RouteStop, type SungPart } from '@musetric/engine';
 import { type TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { type Notice, type NoticeButton } from '../../app/notices/notice.js';
@@ -9,20 +9,23 @@ import { useEngineStore } from '../../engine/useEngineStore.js';
 import { pressRecord } from './calibration/takeActions.js';
 import { type TakeSong } from './takeSong.js';
 
+const describeTry = (t: TFunction, sung: SungPart): string =>
+  sung === 'kept'
+    ? t('pages.project.route.try.kept')
+    : t('pages.project.route.try.dropped');
+
 const describeStop = (t: TFunction, stop: RouteStop): string => {
-  const { run, kept } = stop;
+  const { run, sung } = stop;
   if (run === 'song') {
     return t('pages.project.route.song');
   }
   if (run === 'take') {
-    return kept
+    return sung
       ? t('pages.project.take.ended.kept')
-      : t('pages.project.route.take.dropped');
+      : t('pages.project.route.take.unsung');
   }
   if (run === 'try') {
-    return kept
-      ? t('pages.project.route.try.kept')
-      : t('pages.project.route.try.dropped');
+    return sung ? describeTry(t, sung) : t('pages.project.route.try.unsung');
   }
   return t('pages.project.route.calibration');
 };
@@ -61,6 +64,7 @@ export const getRouteNotice = (
   return {
     id: 'routeChanged',
     kind: 'trouble',
+    folded: true,
     Icon: output ? HeadsetIcon : MicIcon,
     title: output
       ? t('pages.project.route.output')

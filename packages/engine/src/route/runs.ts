@@ -5,6 +5,7 @@ import {
   isCalibrationRun,
   isStoppedBy,
   type RouteChange,
+  type SungPart,
 } from './table.js';
 
 export const forgetBrokenCalibration = (state: EngineState): void => {
@@ -16,13 +17,13 @@ export const forgetBrokenCalibration = (state: EngineState): void => {
 export type StartedRun = {
   whenStopped: Promise<void>;
   isStopped: () => boolean;
-  tellKept: (kept: boolean) => void;
+  settleSung: (keep: boolean) => void;
   end: () => void;
 };
 
 export type RunWays = {
   stop?: () => void;
-  keeps?: () => boolean;
+  readSung?: () => SungPart | undefined;
 };
 
 export type RunOnRoute = StartedRun & {
@@ -39,7 +40,7 @@ export type RouteRuns = {
 
 type Hearing = {
   run: HearingRun;
-  keeps: () => boolean;
+  readSung: () => SungPart | undefined;
   stop: () => void;
 };
 
@@ -67,7 +68,7 @@ export const createRouteRuns = (store: Store<EngineState>): RouteRuns => {
       let isStopped = false;
       const own: Hearing = {
         run,
-        keeps: () => ways?.keeps?.() ?? false,
+        readSung: () => ways?.readSung?.(),
         stop: () => {
           isStopped = true;
           stopped.resolve();
@@ -78,11 +79,12 @@ export const createRouteRuns = (store: Store<EngineState>): RouteRuns => {
       return {
         whenStopped: stopped.promise,
         isStopped: () => isStopped,
-        tellKept: (kept) => {
+        settleSung: (keep) => {
           const { routeStop } = store.get();
-          if (isStopped && routeStop?.run === run && routeStop.kept !== kept) {
+          if (isStopped && routeStop?.run === run) {
+            const sung = keep ? 'kept' : routeStop.sung && 'dropped';
             store.update((state) => {
-              state.routeStop = { ...routeStop, kept };
+              state.routeStop = { ...routeStop, sung };
             });
           }
         },
@@ -101,9 +103,9 @@ export const createRouteRuns = (store: Store<EngineState>): RouteRuns => {
       const songPlayed = isPlaying(store.get()) && !store.get().routeStop;
       const run = first?.run ?? (songStops && songPlayed ? 'song' : undefined);
       if (run) {
-        const kept = first?.keeps() ?? false;
+        const sung = first?.readSung();
         store.update((state) => {
-          state.routeStop = { device: change.device, run, kept };
+          state.routeStop = { device: change.device, run, sung };
         });
       }
       hearings = hearings.filter((hearing) => !stopped.includes(hearing));

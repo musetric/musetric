@@ -19,7 +19,7 @@ it.each(['output', 'microphone'] as const)(
   (reason) => {
     const stage = open();
     stage.store.update((state) => {
-      state.routeStop = { device: 'output', run: 'take', kept: true };
+      state.routeStop = { device: 'output', run: 'take', sung: 'kept' };
     });
     stage.refuse(reason, true);
     expect(stage.store.get().takeRefusal).toBeUndefined();

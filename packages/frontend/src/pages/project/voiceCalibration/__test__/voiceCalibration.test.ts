@@ -206,7 +206,7 @@ describe('the volume of the microphone by a sung piece', () => {
     expect(store.getState().loopTries).toEqual([]);
   });
 
-  it.each(['while it is sung', 'before it is measured'])(
+  it.each(['while it counts', 'while it is sung', 'before it is measured'])(
     'keeps and plays nothing when a device changes %s, not even what was sung before',
     async (when) => {
       const stage = await open();
@@ -215,7 +215,9 @@ describe('the volume of the microphone by a sung piece', () => {
       await stage.endTry(quiet);
       calibration.turn(16);
       await calibration.sing();
-      stage.singLive(quiet);
+      if (when !== 'while it counts') {
+        stage.singLive(quiet);
+      }
       if (when === 'before it is measured') {
         stage.finishTry(quiet);
         await settle();
