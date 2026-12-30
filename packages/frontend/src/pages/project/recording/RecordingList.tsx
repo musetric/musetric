@@ -1,28 +1,31 @@
-import AddRoundedIcon from '@mui/icons-material/AddRounded';
-import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import { Box, Button, Divider, Stack, Typography } from '@mui/material';
-import { getActiveRecording } from '@musetric/engine';
+import { Box, Stack, Typography } from '@mui/material';
 import { formatDuration } from '@musetric/utils';
-import { useIsMutating } from '@tanstack/react-query';
-import { type FC, useLayoutEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { endpoints } from '../../../api/index.js';
-import { routes } from '../../../app/router/routes.js';
-import { BusyButton } from '../../../components/BusyButton.js';
+import {
+  type FC,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { lowScreen } from '../../../components/lowScreen.js';
+import { windowEdge } from '../../../components/window/windowSizes.js';
 import {
   getSongProgress,
   useEnginePosition,
 } from '../../../engine/enginePosition.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
-import { chooseRecording } from '../loop/loopActions.js';
-import { useProjectStore } from '../store.js';
-import { useCreateRecording } from './recordingChange.js';
-import { getRecordingColumns, getRecordingLayout } from './recordingLayout.js';
-import { getRecordingNameFormId } from './recordingNameForm.js';
+import { RecordingActions } from './RecordingActions.js';
+import {
+  recordingColumns,
+  recordingErrorHeight,
+  recordingGap,
+  recordingRowHeight,
+  recordingRulerHeight,
+  recordingWaveLeft,
+} from './recordingLayout.js';
 import { RecordingRow } from './RecordingRow.js';
+
+const aroundNameField = '10px';
 
 const lastTickRatio = 0.98;
 const endTickRatio = 0.8;
@@ -55,68 +58,18 @@ const getRulerTicks = (duration: number, width: number) => {
 
 export type RecordingListProps = {
   compact: boolean;
+  cramped: boolean;
+  keyboardKeeperRef: RefObject<HTMLInputElement | null>;
 };
 
 export const RecordingList: FC<RecordingListProps> = (props) => {
-  const { compact } = props;
-  const { t } = useTranslation();
-  const { projectId } = routes.project.useAssertMatch();
-  const layout = getRecordingLayout(compact);
+  const { compact, cramped, keyboardKeeperRef } = props;
   const recordings = useEngineStore((state) => state.recordings);
-  const active = useEngineStore(getActiveRecording);
   const duration = useEngineStore((state) => state.duration);
   const rulerRef = useRef<HTMLDivElement>(null);
   const [rulerWidth, setRulerWidth] = useState(0);
   const progress = useEnginePosition(getSongProgress);
-  const setRenamingRecordingId = useProjectStore(
-    (state) => state.setRenamingRecordingId,
-  );
-  const setDeletingRecordingId = useProjectStore(
-    (state) => state.setDeletingRecordingId,
-  );
-  const renaming = useProjectStore(
-    (state) => state.renamingRecordingId !== undefined,
-  );
-  const creatingRecordingId = useProjectStore(
-    (state) => state.creatingRecordingId,
-  );
-  const setCreatingRecordingId = useProjectStore(
-    (state) => state.setCreatingRecordingId,
-  );
-  const created = useCreateRecording(projectId);
-  const creating =
-    useIsMutating({
-      mutationKey: endpoints.recording.create(projectId).mutationKey,
-    }) > 0;
-  const naming =
-    useIsMutating({
-      mutationKey: endpoints.recording.edit(projectId).mutationKey,
-    }) > 0;
-  const waveLeft = layout.sidePadding + layout.checkWidth + layout.nameWidth;
-  const actionSx = {
-    typography: compact ? 'body1' : 'body2',
-    minHeight: compact ? 48 : 36,
-    px: 3,
-  };
-  const hiddenWhileNaming = renaming
-    ? { [lowScreen]: { display: 'none' } }
-    : undefined;
   const listRef = useRef<HTMLDivElement>(null);
-  const keyboardKeeperRef = useRef<HTMLInputElement>(null);
-  const newButtonRef = useRef<HTMLButtonElement>(null);
-  const createRecording = () => {
-    keyboardKeeperRef.current?.focus();
-    created.mutate(undefined, {
-      onSuccess: (response) => {
-        setCreatingRecordingId(
-          response.recordings.find((recording) => recording.active)?.id,
-        );
-      },
-      onError: () => {
-        newButtonRef.current?.focus();
-      },
-    });
-  };
   const activeIndex = recordings.findIndex((recording) => recording.active);
 
   useLayoutEffect(() => {
@@ -135,21 +88,21 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list || activeIndex < 0) return;
-    const rowTop = activeIndex * layout.rowHeight;
+    const rowTop = activeIndex * recordingRowHeight;
     list.scrollTop = Math.min(
       rowTop,
       Math.max(
         list.scrollTop,
-        layout.rulerHeight + rowTop + layout.rowHeight - list.clientHeight,
+        recordingRulerHeight + rowTop + recordingRowHeight - list.clientHeight,
       ),
     );
-  }, [activeIndex, layout.rowHeight, layout.rulerHeight]);
+  }, [activeIndex]);
 
   return (
     <Stack
       sx={{
-        mx: -4,
         position: 'relative',
+        containerType: 'inline-size',
         minHeight: 0,
         maxHeight: '60dvh',
         [lowScreen]: { maxHeight: 'none' },
@@ -173,11 +126,17 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
         ref={listRef}
         sx={{
           flexShrink: 1,
-          minHeight: renaming ? layout.rowHeight : 0,
-          '&:has(.Mui-error)': { minHeight: layout.rowHeight * 2 },
+          '&:has(form)': { minHeight: recordingRowHeight },
+          '&:has(.Mui-error)': {
+            minHeight: recordingRowHeight + recordingErrorHeight,
+          },
           overflowX: 'hidden',
           overflowY: 'auto',
-          scrollPaddingTop: layout.rulerHeight,
+          scrollPaddingTop: cramped
+            ? aroundNameField
+            : `${recordingRulerHeight}px`,
+          scrollPaddingBottom: aroundNameField,
+          '& > *': { width: '100cqw' },
         }}
       >
         <Box
@@ -185,13 +144,13 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
             position: 'sticky',
             top: 0,
             zIndex: 1,
-            display: 'grid',
-            gridTemplateColumns: getRecordingColumns(layout),
-            height: layout.rulerHeight,
-            px: `${layout.sidePadding}px`,
+            display: cramped ? 'none' : 'grid',
+            gridTemplateColumns: recordingColumns,
+            columnGap: `${recordingGap}px`,
+            height: recordingRulerHeight,
+            px: `${windowEdge}px`,
             bgcolor: 'background.paper',
             backgroundImage: 'var(--Paper-overlay)',
-            ...hiddenWhileNaming,
           }}
         >
           <Box ref={rulerRef} sx={{ gridColumn: 3, position: 'relative' }}>
@@ -227,7 +186,7 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
             <RecordingRow
               key={recording.id}
               recording={recording}
-              layout={layout}
+              waveHeight={compact ? 32 : 28}
             />
           ))}
           <Box
@@ -235,8 +194,8 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
               position: 'absolute',
               top: 0,
               bottom: 0,
-              left: waveLeft,
-              right: layout.sidePadding,
+              left: recordingWaveLeft,
+              right: windowEdge,
               pointerEvents: 'none',
             }}
           >
@@ -253,75 +212,19 @@ export const RecordingList: FC<RecordingListProps> = (props) => {
           </Box>
         </Box>
       </Box>
-      <Divider sx={{ my: 2, ...hiddenWhileNaming }} />
-      <Stack
-        direction='row'
-        sx={{
-          flexShrink: 0,
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          gap: 1,
-          px: 2,
-        }}
-      >
-        <Box sx={{ flex: '1 1 min-content' }}>
-          {creatingRecordingId === undefined ? (
-            <BusyButton
-              key='new'
-              ref={newButtonRef}
-              color='inherit'
-              startIcon={<AddRoundedIcon />}
-              busy={creating}
-              onClick={() => {
-                chooseRecording(createRecording);
-              }}
-              sx={actionSx}
-            >
-              {t('pages.project.recording.new')}
-            </BusyButton>
-          ) : (
-            <BusyButton
-              key='create'
-              type='submit'
-              form={getRecordingNameFormId(creatingRecordingId)}
-              variant='contained'
-              color='success'
-              startIcon={<CheckRoundedIcon />}
-              busy={naming}
-              onMouseDown={(event) => {
-                event.preventDefault();
-              }}
-              sx={actionSx}
-            >
-              {t('pages.project.recording.create')}
-            </BusyButton>
-          )}
+      {!cramped && (
+        <Box
+          sx={{
+            flexShrink: 0,
+            px: 1,
+            pt: 1.5,
+            borderTop: 1,
+            borderColor: 'divider',
+          }}
+        >
+          <RecordingActions keyboardKeeperRef={keyboardKeeperRef} />
         </Box>
-        <Stack direction='row' sx={{ gap: 1, ml: 'auto' }}>
-          <Button
-            color='inherit'
-            startIcon={<EditOutlinedIcon />}
-            disabled={!active}
-            onClick={() => {
-              setRenamingRecordingId(active?.id);
-            }}
-            sx={actionSx}
-          >
-            {t('pages.project.recording.rename')}
-          </Button>
-          <Button
-            color='inherit'
-            startIcon={<DeleteOutlineRoundedIcon />}
-            disabled={!active || recordings.length === 1}
-            onClick={() => {
-              setDeletingRecordingId(active?.id);
-            }}
-            sx={actionSx}
-          >
-            {t('pages.project.recording.delete')}
-          </Button>
-        </Stack>
-      </Stack>
+      )}
     </Stack>
   );
 };

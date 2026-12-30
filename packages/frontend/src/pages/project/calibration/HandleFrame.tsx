@@ -4,14 +4,14 @@ import {
   heightAroundContent,
   sheetBottomPadding,
   sheetMaxHeight,
-  windowHeight,
+  windowHead,
 } from '../../../components/window/windowSizes.js';
 import { type FrameActions, FrameButtons } from './FrameButtons.js';
 import { lowFrame, wideFrame } from './frameSizes.js';
 
 const aroundWindow = 16;
 
-const sheetHeight = `min(664px, calc(${sheetMaxHeight} - ${windowHeight.head + windowHeight.above}px - ${sheetBottomPadding}))`;
+const sheetHeight = `min(664px, calc(${sheetMaxHeight} - ${windowHead}px - ${sheetBottomPadding}))`;
 
 const wideHeight = `min(440px, calc(var(--visible-height, 100dvh) - ${heightAroundContent + aroundWindow}px))`;
 

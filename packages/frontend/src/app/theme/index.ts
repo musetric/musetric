@@ -1,4 +1,5 @@
 import { createTheme } from '@mui/material';
+import { windowEdge } from '../../components/window/windowSizes.js';
 import { keepTooltipFromFocusGivenBack } from './focusGivenBack.js';
 import { noNumberInputSpin } from './noNumberInputSpin.js';
 import { noticeInWindow } from './noticeLook.js';
@@ -117,10 +118,12 @@ export const appTheme = createTheme({
       },
     },
     MuiDialogContent: {
-      styleOverrides: { root: { padding: '8px 16px' } },
+      styleOverrides: { root: { padding: `8px ${windowEdge}px` } },
     },
     MuiDialogActions: {
-      styleOverrides: { root: { padding: '8px 16px 16px' } },
+      styleOverrides: {
+        root: { padding: `8px ${windowEdge}px ${windowEdge}px` },
+      },
     },
   },
 });

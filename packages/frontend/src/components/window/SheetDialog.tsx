@@ -6,7 +6,7 @@ import {
   dialogSides,
   sheetBottomPadding,
   sheetMaxHeight,
-  windowHeight,
+  windowEdge,
 } from './windowSizes.js';
 
 const rise = keyframes`
@@ -63,9 +63,8 @@ export const SheetDialog: FC<SheetDialogProps> = (props) => {
         sx={{
           minHeight: 0,
           overflowY: 'auto',
-          px: 4,
-          pt: `${windowHeight.above}px`,
-          pb: { xs: sheetBottomPadding, sm: `${windowHeight.below}px` },
+          px: `${windowEdge}px`,
+          pb: { xs: sheetBottomPadding, sm: `${windowEdge}px` },
         }}
       >
         {children}

@@ -1,20 +1,20 @@
-export type RecordingLayout = {
-  checkWidth: number;
-  nameWidth: number;
-  rowHeight: number;
-  waveHeight: number;
-  rulerHeight: number;
-  sidePadding: number;
-};
+import { windowEdge } from '../../../components/window/windowSizes.js';
 
-export const getRecordingLayout = (compact: boolean): RecordingLayout => ({
-  checkWidth: 36,
-  nameWidth: compact ? 104 : 136,
-  rowHeight: compact ? 52 : 44,
-  waveHeight: compact ? 32 : 28,
-  rulerHeight: 22,
-  sidePadding: 16,
-});
+export const recordingCheckSize = 16;
 
-export const getRecordingColumns = (layout: RecordingLayout): string =>
-  `${layout.checkWidth}px ${layout.nameWidth}px minmax(0, 1fr)`;
+const nameWidth = 80;
+
+export const recordingGap = 8;
+
+export const recordingRowHeight = 44;
+
+export const recordingRulerHeight = 18;
+
+export const recordingErrorHeight = 20;
+
+export const recordingTextSize = 13;
+
+export const recordingColumns = `${recordingCheckSize}px ${nameWidth}px minmax(0, 1fr)`;
+
+export const recordingWaveLeft =
+  windowEdge + recordingCheckSize + nameWidth + 2 * recordingGap;

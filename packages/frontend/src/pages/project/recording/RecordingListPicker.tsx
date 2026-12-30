@@ -1,14 +1,17 @@
+import { useMediaQuery } from '@mui/material';
 import { isRecording } from '@musetric/engine';
 import { useQueryClient } from '@tanstack/react-query';
-import { type FC, useEffect, useLayoutEffect } from 'react';
+import { type FC, useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { routes } from '../../../app/router/routes.js';
+import { lowScreen } from '../../../components/lowScreen.js';
 import { PickerWindow } from '../../../components/window/PickerWindow.js';
 import { useSheetScreen } from '../../../components/window/useSheetScreen.js';
 import { engine } from '../../../engine/engine.js';
 import { useEngineStore } from '../../../engine/useEngineStore.js';
 import { pickerPlacements } from '../pickerPlacement.js';
 import { useProjectStore } from '../store.js';
+import { RecordingActions } from './RecordingActions.js';
 import { RecordingList } from './RecordingList.js';
 import { refreshRecordingWaves } from './refreshRecordingWaves.js';
 
@@ -23,9 +26,14 @@ export const RecordingListPicker: FC = () => {
   const setRenamingRecordingId = useProjectStore(
     (state) => state.setRenamingRecordingId,
   );
+  const renaming = useProjectStore(
+    (state) => state.renamingRecordingId !== undefined,
+  );
   const recording = useEngineStore(isRecording);
   const open = anchorEl !== undefined;
   const sheet = useSheetScreen(open);
+  const cramped = useMediaQuery(lowScreen) && renaming;
+  const keyboardKeeperRef = useRef<HTMLInputElement>(null);
 
   useLayoutEffect(() => {
     if (!open || recording) return;
@@ -42,15 +50,25 @@ export const RecordingListPicker: FC = () => {
   return (
     <PickerWindow
       title={t('pages.project.recording.title')}
+      action={
+        cramped && (
+          <RecordingActions onlyCreate keyboardKeeperRef={keyboardKeeperRef} />
+        )
+      }
       anchorEl={anchorEl}
       placement={pickerPlacements.below}
       contentWidth={528}
+      disableGutters
       onClose={() => {
         setAnchorEl(undefined);
         setRenamingRecordingId(undefined);
       }}
     >
-      <RecordingList compact={sheet} />
+      <RecordingList
+        compact={sheet}
+        cramped={cramped}
+        keyboardKeeperRef={keyboardKeeperRef}
+      />
     </PickerWindow>
   );
 };
