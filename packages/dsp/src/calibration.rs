@@ -3,6 +3,7 @@ mod clicks;
 mod detector;
 pub(crate) mod frames;
 mod heard;
+mod purity;
 mod round;
 mod schedule;
 mod session;

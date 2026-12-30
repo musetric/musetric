@@ -7,6 +7,7 @@ mod fast_input;
 mod microphone;
 
 use std::{
+    cell::OnceCell,
     ffi::{CStr, c_char, c_void},
     fmt, mem,
     num::NonZeroI32,
@@ -23,6 +24,7 @@ pub use microphone::AAudioInput;
 
 use crate::{
     cores::{FastCores, Place},
+    monitoring::OutputKind,
     output::{AudioThread, CHANNELS, Failure, Granted, Output, Position, SAMPLE_RATE, VolumeTurn},
     route::DeviceChange,
     scheduler::{self, Kernel},
@@ -41,10 +43,11 @@ const LEGACY_UNTOLD_FRAMES: i32 = 768;
 const NOT_SPEAKER: &str = "the output is not the built-in speaker, the only one that plays through the maker's processing of the power saving path";
 
 type Stays = Box<dyn Fn(i32) -> Option<bool> + Send + Sync>;
+type KindOf = Box<dyn Fn(i32) -> Option<OutputKind> + Send + Sync>;
 
 static OUTPUTS: OnceLock<Stays> = OnceLock::new();
 
-static SPEAKERS: OnceLock<Stays> = OnceLock::new();
+static KINDS: OnceLock<KindOf> = OnceLock::new();
 
 pub fn follow_outputs(stays: impl Fn(i32) -> Option<bool> + Send + Sync + 'static) {
     if OUTPUTS.set(Box::new(stays)).is_err() {
@@ -52,9 +55,9 @@ pub fn follow_outputs(stays: impl Fn(i32) -> Option<bool> + Send + Sync + 'stati
     }
 }
 
-pub fn know_speakers(is_speaker: impl Fn(i32) -> Option<bool> + Send + Sync + 'static) {
-    if SPEAKERS.set(Box::new(is_speaker)).is_err() {
-        log::warn!("the built-in speakers are known already");
+pub fn know_outputs(kind_of: impl Fn(i32) -> Option<OutputKind> + Send + Sync + 'static) {
+    if KINDS.set(Box::new(kind_of)).is_err() {
+        log::warn!("the kinds of the outputs are known already");
     }
 }
 
@@ -212,6 +215,7 @@ pub struct AAudio {
     granted: Granted,
     cores: Option<FastCores>,
     started_nanos: i64,
+    kind: OnceCell<Option<OutputKind>>,
 }
 
 struct Builder(*mut sys::AAudioStreamBuilder);
@@ -262,11 +266,12 @@ impl AAudio {
         self.granted.device_id.as_deref()?.parse().ok()
     }
 
-    fn is_on_speaker(&self) -> bool {
-        self.opened_device()
-            .zip(SPEAKERS.get())
-            .and_then(|(device, is_speaker)| is_speaker(device))
-            .unwrap_or(false)
+    fn plays_through(&self, wanted: OutputKind) -> bool {
+        let kind = self.kind.get_or_init(|| {
+            let (device, kind_of) = self.opened_device().zip(KINDS.get())?;
+            kind_of(device)
+        });
+        *kind == Some(wanted)
     }
 
     fn ask_change(&self) -> DeviceChange {
@@ -364,8 +369,9 @@ impl Output for AAudio {
             granted: unsafe { granted(stream) },
             cores: scheduler::cores().and_then(|cores| FastCores::among(&cores)),
             started_nanos: Self::clock_nanos(),
+            kind: OnceCell::new(),
         };
-        if attempt.latency == Latency::DeepBuffer && !output.is_on_speaker() {
+        if attempt.latency == Latency::DeepBuffer && !output.plays_through(OutputKind::Speaker) {
             return Err(NOT_SPEAKER.to_owned());
         }
         if let Err(reason) = output.start() {
@@ -416,7 +422,11 @@ impl Output for AAudio {
     }
 
     fn is_built_in_speaker(&self) -> bool {
-        self.is_on_speaker()
+        self.plays_through(OutputKind::Speaker)
+    }
+
+    fn is_bluetooth(&self) -> bool {
+        self.plays_through(OutputKind::Bluetooth)
     }
 
     fn position(&self) -> Option<Position> {

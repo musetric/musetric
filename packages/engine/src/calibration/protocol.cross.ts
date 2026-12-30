@@ -48,6 +48,7 @@ export type RecordingLatencyCalibrationPeak = {
   onsetFrame: number;
   peakValue: number;
   noiseValue: number;
+  tone: number;
 };
 
 export type RecordingLatencyCalibrationClickVerdict =

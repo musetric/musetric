@@ -1,6 +1,5 @@
 package com.musetric.client
 
-import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -18,7 +17,7 @@ private const val STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
 private const val MUSIC = AudioManager.STREAM_MUSIC
 
 internal class OutputVolume(
-  private val activity: Activity,
+  private val context: Context,
   private val audioManager: AudioManager,
 ) {
   private val thread = HandlerThread("musetric-volume").apply { start() }
@@ -37,7 +36,7 @@ internal class OutputVolume(
 
   fun follow() {
     ContextCompat.registerReceiver(
-      activity,
+      context,
       changes,
       IntentFilter(VOLUME_CHANGED),
       null,
@@ -47,7 +46,7 @@ internal class OutputVolume(
   }
 
   fun release() {
-    activity.unregisterReceiver(changes)
+    context.unregisterReceiver(changes)
     thread.quitSafely()
   }
 

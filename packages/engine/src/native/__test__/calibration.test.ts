@@ -17,7 +17,13 @@ const microphone: EngineMicrophone = {
     throw new Error('The native engine hears its microphone itself');
   },
 };
-const peak = { clickFrame: 0, onsetFrame: 5232, peakValue: 1, noiseValue: 0 };
+const peak = {
+  clickFrame: 0,
+  onsetFrame: 5232,
+  peakValue: 1,
+  noiseValue: 0,
+  tone: 0.8,
+};
 const level = { clickIndex: 0, level: 0.5, quiet: 0.01 };
 
 const createStage = (clickCount = 5, refusal?: Error) => {

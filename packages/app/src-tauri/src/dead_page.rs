@@ -2,6 +2,8 @@
 use musetric_server::EmbeddedServer;
 use tauri::{Manager, Runtime, Webview};
 
+#[cfg(target_os = "android")]
+use crate::remote;
 use crate::{MAIN_WINDOW, engine};
 
 #[cfg(target_os = "windows")]
@@ -78,7 +80,11 @@ pub(crate) fn follow<R: Runtime>(webview: &Webview<R>) {
 
 #[cfg(not(target_os = "ios"))]
 fn load_again<R: Runtime>(webview: &Webview<R>) {
-    if let Err(error) = webview.reload() {
+    #[cfg(target_os = "android")]
+    let loaded = remote::renew_page(webview.app_handle());
+    #[cfg(not(target_os = "android"))]
+    let loaded = webview.reload();
+    if let Err(error) = loaded {
         log::error!(
             "could not load the page of {} again: {error}",
             webview.label()
