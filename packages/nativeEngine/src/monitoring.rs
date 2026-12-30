@@ -76,7 +76,7 @@ pub enum OutputKind {
 }
 
 impl OutputKind {
-    const fn is_headphones(self) -> bool {
+    pub(crate) const fn is_headphones(self) -> bool {
         matches!(self, Self::Wired | Self::Usb | Self::UsbHeadset)
     }
 
@@ -187,6 +187,9 @@ pub enum InputMode {
 
 pub trait FastInput: Sized {
     type Reader: Reader + 'static;
+    type Awaited;
+
+    fn await_output() -> Self::Awaited;
 
     fn open(
         device_id: Option<&str>,
@@ -603,6 +606,7 @@ impl Drop for Ending<'_> {
 
 impl MonitorThread {
     fn run<F: FastInput>(self, request: MonitoringRequest) {
+        let _awaited = F::await_output();
         self.note(|state| *state = MonitoringState::default());
         self.shared.monitoring.store(true, Ordering::Release);
         let MonitoringRequest {

@@ -14,11 +14,12 @@ use musetric_native_engine::{
         ReverbKind,
     },
     output::Failure,
+    unit_input::Ear,
 };
 
 use crate::fake::{
-    OUTPUT_LAG, Rounds, STAGE, Shelf, Stage, Studio, UNPLUGGED, UNTOLD, held, wait_for,
-    wait_in_song,
+    GONE, OUTPUT_LAG, Rounds, STAGE, Shelf, Stage, Studio, TAKEN_OVER, UNPLUGGED, UNTOLD, held,
+    move_the_output_by, wait_for, wait_in_song,
 };
 
 const FAST_BURST: i64 = 96;
@@ -51,7 +52,7 @@ impl<const N: usize> Reader for Lips<N> {
     fn read(&mut self, samples: &mut [f32]) -> Read {
         self.next += STAGE[N].skipped.swap(0, SeqCst);
         let from = self.next;
-        let held = STAGE[N].held_mouth.load(SeqCst) == self.mouth;
+        let held = STAGE[N].held_mouth.load(SeqCst) == self.mouth || STAGE[N].is_deaf();
         let frames = if held { 0 } else { STAGE[N].captured() - from };
         let count = samples
             .iter_mut()
@@ -78,10 +79,25 @@ struct Mouth<const N: usize> {
     behind: bool,
     mode: InputMode,
     number: i64,
+    joined: Option<Arc<()>>,
+}
+
+struct AwaitedMouth<const N: usize>;
+
+impl<const N: usize> Drop for AwaitedMouth<N> {
+    fn drop(&mut self) {
+        held(&STAGE[N].unit).forget_voice();
+    }
 }
 
 impl<const N: usize> FastInput for Mouth<N> {
     type Reader = Lips<N>;
+    type Awaited = AwaitedMouth<N>;
+
+    fn await_output() -> AwaitedMouth<N> {
+        held(&STAGE[N].unit).await_voice();
+        AwaitedMouth
+    }
 
     fn open(
         device_id: Option<&str>,
@@ -90,6 +106,11 @@ impl<const N: usize> FastInput for Mouth<N> {
     ) -> Result<(Self, Lips<N>), String> {
         if STAGE[N].fast_refused.load(SeqCst) {
             return Err("the fast microphone is taken".to_owned());
+        }
+        let joined = STAGE[N].one_unit.load(SeqCst).then(|| Arc::new(()));
+        if let Some(heard) = &joined {
+            let ear = Ear::Voice(failure.clone());
+            held(&STAGE[N].unit).join(Arc::clone(heard), ear)?;
         }
         STAGE[N].note(match mode {
             InputMode::LowLatency => "mouth opened",
@@ -113,6 +134,7 @@ impl<const N: usize> FastInput for Mouth<N> {
             },
             behind,
             mode,
+            joined,
         };
         let lips = Lips {
             next: STAGE[N].captured(),
@@ -156,11 +178,14 @@ impl<const N: usize> FastInput for Mouth<N> {
 
 impl<const N: usize> Drop for Mouth<N> {
     fn drop(&mut self) {
+        if let Some(heard) = &self.joined {
+            held(&STAGE[N].unit).leave(heard);
+        }
         STAGE[N].note("mouth closed");
     }
 }
 
-fn kind_of(device_id: &str) -> Option<OutputKind> {
+pub(crate) fn kind_of(device_id: &str) -> Option<OutputKind> {
     match device_id {
         HEADPHONES => Some(OutputKind::UsbHeadset),
         INTERFACE => Some(OutputKind::Usb),
@@ -1064,4 +1089,122 @@ fn plays_the_voice_in_usb_headphones_without_a_probe_at_any_level() {
     assert_eq!(state.coupling, None);
     assert_eq!(state.muted, None);
     studio.native.monitoring().close().expect("it closes");
+}
+
+const EARBUDS_BY_AIR: &str = "5";
+const WIRED: &str = "6";
+
+fn put_on<const N: usize>(device: &str) {
+    let number = device.parse().expect("a number");
+    STAGE[N].output_device.store(number, SeqCst);
+}
+
+fn change_output<const N: usize>(code: NonZeroI32, device: &str) {
+    move_the_output_by::<N>(code, device.parse().expect("a number"));
+}
+
+fn openings<const N: usize>() -> usize {
+    held(&STAGE[N].openings).len()
+}
+
+fn hears<const N: usize>() -> bool {
+    STAGE[N].unit_hears.load(SeqCst)
+}
+
+fn play_on_the_speaker_of_one_unit<const N: usize>() -> Studio<N> {
+    STAGE[N].one_unit.store(true, SeqCst);
+    put_on::<N>(SPEAKER);
+    let studio = Studio::open();
+    studio.play(OUTPUT_LAG as f64).expect("the song plays");
+    studio
+}
+
+fn await_the_voice<const N: usize>(
+    studio: &Studio<N>,
+) -> (mpsc::Receiver<String>, mpsc::Receiver<Heard>) {
+    let (lost, gone) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    let asked = request(2_000.0, lost, changed);
+    let opened = studio.native.monitoring().open::<Mouth<N>>(asked);
+    assert!(
+        matches!(opened, Ok(OpenedMonitoring::Muted(Refusal::Output(_)))),
+        "{opened:?}"
+    );
+    (gone, told)
+}
+
+#[test]
+fn opens_the_output_once_for_headphones_and_the_voice_that_awaits_them() {
+    let studio = play_on_the_speaker_of_one_unit::<170>();
+    let (gone, _) = await_the_voice(&studio);
+    change_output::<170>(TAKEN_OVER, EARBUDS_BY_AIR);
+    assert!(!hears::<170>(), "Bluetooth opened with the microphone");
+    let before = openings::<170>();
+    put_on::<170>(WIRED);
+    STAGE[170].lose_output_by(TAKEN_OVER);
+    wait_for_sound::<170>();
+    thread::sleep(SOME_ROUTE_READS);
+    assert_eq!(openings::<170>() - before, 1, "the output opened again");
+    change_output::<170>(GONE, SPEAKER);
+    assert!(!hears::<170>(), "the speaker opened with the microphone");
+    wait_for("the closed voice", || {
+        (mouths::<170>() == (1, 1)).then_some(())
+    });
+    assert!(gone.try_recv().is_err(), "the voice was told as lost");
+    studio.native.monitoring().close().expect("it closes");
+    change_output::<170>(TAKEN_OVER, WIRED);
+    assert!(!hears::<170>(), "nobody awaits a voice");
+}
+
+fn expect_the_song_without_a_voice<const N: usize>(
+    studio: &Studio<N>,
+    gone: &mpsc::Receiver<String>,
+) {
+    let reason = gone
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the loss is told");
+    assert!(reason.contains("does not start"), "{reason}");
+    assert!(gone.try_recv().is_err(), "the loss was told twice");
+    let from = STAGE[N].played_frames();
+    wait_for("the output after the loss", || {
+        (STAGE[N].played_frames() > from).then_some(())
+    });
+    assert!(held(&studio.page.closures).is_empty(), "the song stopped");
+}
+
+#[test]
+fn plays_the_song_on_without_a_voice_whose_microphone_does_not_start() {
+    let studio = play_on_the_speaker_of_one_unit::<171>();
+    STAGE[171].unit_refuses_input.store(true, SeqCst);
+    let (awaited, _) = await_the_voice(&studio);
+    put_on::<171>(WIRED);
+    STAGE[171].lose_output_by(TAKEN_OVER);
+    expect_the_song_without_a_voice(&studio, &awaited);
+    STAGE[171].unit_refuses_input.store(false, SeqCst);
+    change_output::<171>(TAKEN_OVER, SPEAKER);
+    let (heard, _) = await_the_voice(&studio);
+    put_on::<171>(WIRED);
+    STAGE[171].lose_output_by(TAKEN_OVER);
+    wait_for_sound::<171>();
+    STAGE[171].unit_refuses_input.store(true, SeqCst);
+    STAGE[171].lose_output();
+    expect_the_song_without_a_voice(&studio, &heard);
+}
+
+#[test]
+fn opens_a_usb_interface_with_the_microphone_only_once_the_voice_was_heard_there() {
+    interface_with_headphones(&STAGE[172]);
+    STAGE[172].singer.store(true, SeqCst);
+    let studio = play_on_the_speaker_of_one_unit::<172>();
+    let (gone, told) = await_the_voice(&studio);
+    for expected in [2, 1] {
+        let before = openings::<172>();
+        put_on::<172>(INTERFACE);
+        STAGE[172].lose_output_by(TAKEN_OVER);
+        wait_for_voice::<172>(&told);
+        assert_eq!(openings::<172>() - before, expected);
+        change_output::<172>(TAKEN_OVER, SPEAKER);
+        assert!(!hears::<172>(), "the speaker opened with the microphone");
+    }
+    assert!(gone.try_recv().is_err(), "the voice was told as lost");
 }

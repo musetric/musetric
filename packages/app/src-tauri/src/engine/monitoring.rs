@@ -519,6 +519,8 @@ pub(super) fn simulate_monitoring_route<R: Runtime>(
         ),
         Ordering::Release,
     );
+    #[cfg(target_os = "ios")]
+    musetric_native_engine::apple::session_ports::simulate_output_kind(simulated);
     app.state::<Engine>()
         .with(|native| native.monitoring().simulate_route(simulated))
 }
