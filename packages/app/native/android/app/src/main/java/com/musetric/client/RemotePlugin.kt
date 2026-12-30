@@ -12,6 +12,7 @@ import app.tauri.plugin.Plugin
 
 private const val OUTPUT_GONE_ORDER = "outputGone"
 private const val PLAY_WITHOUT_FOCUS_ORDER = "playWithoutFocus"
+private const val PAGE_GONE_ORDER = "pageGone"
 
 internal class NowPlaying(
   val playing: Boolean,
@@ -58,6 +59,8 @@ internal object NativeEngine {
   fun loseOutput() = order(OUTPUT_GONE_ORDER)
 
   fun missAudioFocus() = order(PLAY_WITHOUT_FOCUS_ORDER)
+
+  fun losePage() = order(PAGE_GONE_ORDER)
 }
 
 private fun milliseconds(seconds: Double): Long = (seconds * 1000).toLong()

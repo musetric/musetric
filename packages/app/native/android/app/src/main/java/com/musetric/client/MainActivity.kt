@@ -6,9 +6,13 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
+
+private var deadPageUrl: String? = null
 
 class MainActivity : TauriActivity() {
   private var mainWebView: WebView? = null
+  private var pageDead = false
   private val receivedSongs by lazy { ReceivedSongs(this) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,6 +23,22 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     receivedSongs.start(intent, savedInstanceState)
     enableEdgeToEdge()
+  }
+
+  override fun onStart() {
+    super.onStart()
+    if (pageDead) {
+      recreate()
+    }
+  }
+
+  fun meetDeadPage(webView: WebView) {
+    pageDead = true
+    deadPageUrl = webView.url
+    NativeEngine.losePage()
+    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+      recreate()
+    }
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -38,6 +58,12 @@ class MainActivity : TauriActivity() {
     finished.destroy()
   }
 
+  private fun loadDeadPage(webView: WebView) {
+    val url = deadPageUrl ?: return
+    deadPageUrl = null
+    webView.post { webView.post { webView.loadUrl(url) } }
+  }
+
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     mainWebView = webView
@@ -51,5 +77,6 @@ class MainActivity : TauriActivity() {
     attachSystemBack(this, webView)
     attachSystemGestures(webView)
     receivedSongs.attach(webView)
+    loadDeadPage(webView)
   }
 }

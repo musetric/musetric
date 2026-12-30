@@ -183,13 +183,22 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   or the output counts as unknown; a USB accessory, often a dock or a car with
   speakers, counts as an output of another kind. iOS plays the voice too. On macOS
   and Windows the app plays none, and the page never asks for it.
-- The native engine closes with the main window, and on Windows, macOS and iOS also
-  when the page's process died, since no page is left to stop the song
-  (`src-tauri/src/dead_page.rs`). A take in progress is kept, and the page is loaded
-  again. Tauri has the hook for it only on macOS and iOS, where it takes the place
-  of Tauri's own reload. On Windows the app listens to `ProcessFailed` of WebView2
-  itself. On macOS and Windows the app so loads the hidden page that processes songs
-  again too. A page that only doesn't answer is alive.
+- The native engine closes with the main window, and also when the page's process
+  died, since no page is left to stop the song (`src-tauri/src/dead_page.rs`). A take
+  in progress is kept, and the page is loaded again. Tauri has the hook for it only on
+  macOS and iOS, where it takes the place of Tauri's own reload. On Windows the app
+  listens to `ProcessFailed` of WebView2 itself. On macOS and Windows the app so loads
+  the hidden page that processes songs again too. A page that only doesn't answer is
+  alive.
+- Android closes an app whose `WebViewClient` doesn't answer `onRenderProcessGone`,
+  and the client is wry's. `src-tauri/.cargo/config.toml` gives wry's build that
+  method, which calls `meetDeadPage` of `MainActivity.kt`: the engine closes by the
+  `pageGone` order, and the activity is made anew, since a WebView can't be used after
+  its process, at once in front and otherwise when the app comes back. Its new page
+  loads the old one's address after the one that wry loads first. The hidden page
+  answers for itself. `EnginePlugin` outlives the activity, so it listens to the
+  system through the application and asks for the microphone through the activity
+  that is shown.
 - An app without the native engine, on Linux always, records as a browser
   does: the page captures through `getUserMedia` of its WebView.
 - On Windows the app grants the microphone to the embedded host's origin in

@@ -1,6 +1,5 @@
 package com.musetric.client
 
-import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -15,7 +14,7 @@ private const val JUST_NOW_MS = 1000L
 private fun now() = SystemClock.elapsedRealtime()
 
 internal class OutputLosses(
-  private val activity: Activity,
+  private val context: Context,
   private val devices: AudioDevices,
 ) {
   private var noisyUntil = 0L
@@ -33,14 +32,14 @@ internal class OutputLosses(
 
   fun follow() {
     ContextCompat.registerReceiver(
-      activity,
+      context,
       noisy,
       IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
       ContextCompat.RECEIVER_NOT_EXPORTED,
     )
   }
 
-  fun release() = activity.unregisterReceiver(noisy)
+  fun release() = context.unregisterReceiver(noisy)
 
   fun stays(deviceId: Int): Boolean {
     val goes = now() < noisyUntil || devices.kindOf(deviceId) == null
