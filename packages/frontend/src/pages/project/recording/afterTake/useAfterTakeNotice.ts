@@ -8,7 +8,7 @@ import {
   judgeTakeLoudness,
 } from '@musetric/engine';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { endpoints } from '../../../../api/index.js';
 import { type Notice } from '../../../../app/notices/notice.js';
 import { engine } from '../../../../engine/engine.js';
@@ -16,6 +16,7 @@ import { useEngineStore } from '../../../../engine/useEngineStore.js';
 import { useProjectStore } from '../../store.js';
 import { type TakeSong } from '../../takeSong.js';
 import { calibrateAnew } from '../../voiceCalibration/calibrateAnew.js';
+import { logLoudness } from '../logLoudness.js';
 import { useLoudnessNotice } from '../useLoudnessNotice.js';
 import {
   correctBoth,
@@ -67,7 +68,10 @@ const useSaidTake = (project: api.project.Item): SaidTake | undefined => {
     (state) => state.voiceCalibrationPrompt !== undefined,
   );
   const take = useEngineStore((state) =>
-    calibrating || isRecording(state) || state.octaveHint?.notice
+    calibrating ||
+    state.songAside ||
+    isRecording(state) ||
+    state.octaveHint?.notice
       ? undefined
       : state.heardTake,
   );
@@ -121,15 +125,27 @@ export const useAfterTakeNotice = (
   const describeLoudness = useLoudnessNotice();
   const describeWord = useTakeWordNotice(song);
   const [correctedId, setCorrectedId] = useState<string>();
+  const saidWord = said?.word;
+  useEffect(() => {
+    if (saidWord && isLoudnessWord(saidWord)) {
+      logLoudness('after a take', saidWord);
+    }
+  }, [saidWord]);
   if (!said) {
     return undefined;
   }
 
   const { take, word } = said;
   const { takeId } = take;
-  const onClose = () => {
+  const quieten = () => {
     const { quietTakeWords, setQuietTakeWords } = useProjectStore.getState();
     setQuietTakeWords([...quietTakeWords, word.kind]);
+  };
+  const onClose = () => {
+    if (isLoudnessWord(word)) {
+      logLoudness('after a take', word, 'close');
+    }
+    quieten();
   };
   const notice = { id: `take-${takeId}-${word.kind}`, onClose };
   if (!isLoudnessWord(word)) {
@@ -143,16 +159,18 @@ export const useAfterTakeNotice = (
     setCorrectedId(undefined);
     const { heardTake } = engine.store.get();
     if (status !== 'failed' && heardTake?.takeId === takeId) {
-      onClose();
+      quieten();
     }
   };
   const calibrate = () => {
+    logLoudness('after a take', word, 'calibrate');
     void correctBy(correctTake);
     calibrateAnew(song);
   };
   const actions = {
     waiting: correctedId === takeId,
     onFix: () => {
+      logLoudness('after a take', word, 'fix');
       void correctBy(correctBoth);
     },
     onCalibrate: word.kind === 'far' && !refused ? calibrate : undefined,

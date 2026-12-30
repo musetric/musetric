@@ -702,7 +702,8 @@ impl OutputThread {
     fn stop_for(&self, change: DeviceChange, stand: Option<f64>) -> bool {
         let records = self.audio.records();
         let plays = self.audio.plays();
-        let stops = records || change == DeviceChange::Gone;
+        let runs = records && !self.audio.closes_take();
+        let stops = runs || change == DeviceChange::Gone;
         if stops {
             self.audio.pause(stand);
         } else {

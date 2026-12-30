@@ -96,6 +96,7 @@ pub struct Player {
     playing: bool,
     held: Held,
     own_place: bool,
+    waiting: Option<Remote>,
     mounted: bool,
     recording: Writing,
     input_latency: f64,
@@ -152,6 +153,7 @@ impl Player {
             playing: false,
             held: Held::default(),
             own_place: false,
+            waiting: None,
             mounted: false,
             recording: Writing::new(sample_rate),
             input_latency: 0.0,
@@ -256,6 +258,7 @@ impl Player {
             self.recording
                 .hear(Hearing { at, frames }, input, &mut self.outbox);
             self.recording.keep_silence(at, frames);
+            self.end_waiting();
             if let Some(step) = self.glide.advance(at) {
                 self.publish_glide(step, false);
             }
@@ -303,8 +306,15 @@ impl Player {
         self.recording.active()
     }
 
+    #[must_use]
+    pub const fn closes_take(&self) -> bool {
+        self.recording.drains()
+    }
+
     pub fn close_recording(&mut self) -> usize {
-        self.recording.close(&mut self.outbox)
+        let kept = self.recording.close(&mut self.outbox);
+        self.end_waiting();
+        kept
     }
 
     pub fn stand_at(&mut self, output_frame: f64) {

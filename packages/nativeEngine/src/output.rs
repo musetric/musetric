@@ -389,6 +389,10 @@ impl AudioThread {
         self.held_callback().records()
     }
 
+    pub(crate) fn closes_take(&self) -> bool {
+        self.held_callback().closes_take()
+    }
+
     pub(crate) fn take_changes(&self) {
         self.held_callback().take_changes();
     }

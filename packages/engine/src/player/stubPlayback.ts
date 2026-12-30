@@ -8,6 +8,7 @@ export const createEngineStubPlayback = (
 ): EnginePlayback => ({
   boot: async () => Promise.resolve(false),
   readPauses: () => 0,
+  watchPlay: () => () => false,
   readPlaying: () => false,
   play: async () => Promise.resolve(false),
   stop: async () => Promise.resolve(0),
