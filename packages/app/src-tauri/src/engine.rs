@@ -698,6 +698,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
             microphone::set_input_gain,
             monitoring::open_monitoring,
             monitoring::close_monitoring,
+            monitoring::set_app_left,
             monitoring::set_monitor_level,
             monitoring::set_monitor_reverb,
             monitoring::monitoring_state,

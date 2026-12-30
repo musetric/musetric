@@ -10,7 +10,8 @@ import { useProjectStore } from '../store.js';
 const lost = { kind: 'lost' } as const;
 
 export type UnheardVoice =
-  Exclude<MonitoringRefusal, { kind: 'output' }> | typeof lost;
+  | Exclude<MonitoringRefusal, { kind: 'output' } | { kind: 'left' }>
+  | typeof lost;
 
 const findUnheard = (monitoring: MonitoringState): UnheardVoice | undefined => {
   if (monitoring.status === 'lost') {
@@ -20,9 +21,12 @@ const findUnheard = (monitoring: MonitoringState): UnheardVoice | undefined => {
     return undefined;
   }
   const { refusal } = monitoring;
+  if (refusal.kind === 'output' || refusal.kind === 'left') {
+    return undefined;
+  }
   const awaitsOutput =
     monitoring.status === 'muted' && refusal.kind === 'unknownOutput';
-  return refusal.kind === 'output' || awaitsOutput ? undefined : refusal;
+  return awaitsOutput ? undefined : refusal;
 };
 
 type Told = {

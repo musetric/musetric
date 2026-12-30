@@ -107,6 +107,12 @@ export const createEngineMonitoring = (
     }
   };
 
+  const tellAppLeft = () => {
+    if (isMonitoring(store.get())) {
+      bridge?.setAppLeft(document.hidden).catch(report);
+    }
+  };
+
   const follow = (change: MonitoringChange) => {
     if (change.opening !== opening) {
       return;
@@ -152,6 +158,10 @@ export const createEngineMonitoring = (
     setMonitoring({ status: 'opening' });
     try {
       const phone = await preparePhone();
+      if (stale()) {
+        return;
+      }
+      await voice.setAppLeft(document.hidden);
       if (stale()) {
         return;
       }
@@ -308,6 +318,9 @@ export const createEngineMonitoring = (
     });
   };
 
+  if (bridge) {
+    document.addEventListener('visibilitychange', tellAppLeft);
+  }
   bridge?.listenMonitoring(follow);
   bridge?.listenEngineOpened(() => {
     if (isMonitoring(store.get())) {

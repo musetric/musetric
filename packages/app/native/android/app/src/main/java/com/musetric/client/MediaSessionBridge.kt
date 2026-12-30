@@ -239,9 +239,11 @@ internal class MediaSessionBridge(
   }
 
   private fun play() {
-    if (!NativeEngine.open || takeAudioFocus()) {
-      send(PLAY_COMMAND)
+    if (NativeEngine.open && !takeAudioFocus()) {
+      NativeEngine.missAudioFocus()
+      return
     }
+    send(PLAY_COMMAND)
   }
 
   private fun pause(reason: String) {

@@ -26,6 +26,12 @@ impl Remote {
     }
 
     fn order(&self, order: player::Remote) -> Result<(), Refused> {
+        let state = if self.route.sounding.plays() {
+            "plays"
+        } else {
+            "stands"
+        };
+        log::info!("the system orders {order:?} while the song {state}");
         let held = self.route.data.upgrade().ok_or(Refused::Closed)?;
         let mut data = held.lock().map_err(|_| Refused::Closed)?;
         data.control

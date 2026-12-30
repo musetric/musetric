@@ -155,6 +155,38 @@ describe('the voice in the headphones', () => {
     ]);
   });
 
+  it('keeps its volume while the app is left, and is heard again after it', async () => {
+    const stand = openStand();
+    const opened = stand.monitoring.setPercent(70);
+    await stand.answer(0, heard);
+    await opened;
+    stand.leaveApp(true);
+    expect(stand.calls.at(-1)).toBe('left');
+    stand.tell({ type: 'monitoring', opening: 1, muted: { kind: 'left' } });
+    expect(stand.store.get()).toMatchObject({
+      monitoring: { status: 'muted', refusal: { kind: 'left' } },
+      monitorPercent: 70,
+    });
+    stand.leaveApp(false);
+    expect(stand.calls.at(-1)).toBe('back');
+    stand.tell({ type: 'monitoring', opening: 1, delayMs: 14.2 });
+    expect(stand.store.get()).toMatchObject({
+      monitoring: heardState,
+      monitorPercent: 70,
+    });
+  });
+
+  it('tells the engine that the app is left before it opens the voice there', async () => {
+    const stand = openStand();
+    stand.leaveApp(true);
+    expect(stand.calls).toEqual([]);
+    void stand.monitoring.setPercent(100);
+    await vi.waitFor(() => {
+      expect(stand.calls).toContain('open default 1');
+    });
+    expect(stand.calls).toContain('left');
+  });
+
   it.each([
     ['plays on', heard],
     ['stays refused', { kind: 'refused', refusal: late }],

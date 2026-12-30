@@ -37,6 +37,8 @@ export const openStand = (
     getItem: storage.get.bind(storage),
     setItem: storage.set.bind(storage),
   });
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal('document', page);
   const store = createStore(initialEngineState);
   const listeners = new Set<(change: MonitoringChange) => void>();
   const engineOpened = new Set<() => void>();
@@ -55,6 +57,10 @@ export const openStand = (
     },
     closeMonitoring: async () => {
       calls.push('close');
+      return Promise.resolve();
+    },
+    setAppLeft: async (left) => {
+      calls.push(left ? 'left' : 'back');
       return Promise.resolve();
     },
     setMonitorLevel: async (level) => {
@@ -119,6 +125,10 @@ export const openStand = (
     ];
     await route.refresh();
   };
+  const leaveApp = (left: boolean) => {
+    page.hidden = left;
+    page.dispatchEvent(new Event('visibilitychange'));
+  };
   const reopenEngine = () => {
     for (const listener of engineOpened) {
       listener();
@@ -131,6 +141,7 @@ export const openStand = (
     tell,
     answer,
     plug,
+    leaveApp,
     reopenEngine,
     calls,
     phones,
