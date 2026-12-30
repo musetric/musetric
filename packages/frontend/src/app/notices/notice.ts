@@ -33,6 +33,7 @@ export type Notice = {
   second?: NoticeButton;
   closable?: boolean;
   waits?: boolean;
+  folded?: boolean;
   behindWindows?: boolean;
   onSeen?: () => void;
   onClose?: () => void;
