@@ -383,11 +383,14 @@ take on a fourth thread and needs no hold on the `Native` while it waits:
   again. The request's `moved` tells the page the new `latency_frames` on this
   thread before the capture hears through it, while the engine's state is held, so
   the page hears of the move before any notice heard through the new round trip;
-  like `lost`, it only passes the word on. A take on a microphone whose round trip
-  moved after `open` answered is refused (`Refused::MicrophoneMoved`), since the
-  page has timed it by the old one. The page shows nothing for it and nothing
-  retries it: the user presses Record again, which opens a new microphone. A move
-  before the answer is in the answer.
+  like `lost`, it only passes the word on. An output that opens again, as when
+  headphones are pulled and the speaker takes over, may stay in time by less than
+  its own burst, and a calibration would then end by the first readings beyond it.
+  So the round trip moves at once when the new opening leaves less than 40 ms of
+  the margin. A take on a microphone whose round trip moved after `open` answered
+  is refused (`Refused::MicrophoneMoved`), since the page has timed it by the old
+  one. The page shows nothing for it and nothing retries it: the user presses Record
+  again, which opens a new microphone. A move before the answer is in the answer.
 - The page lays a take by the calibrated correction of its pair of output and
   microphone, which it looks up right after `open` answered, so the engine
   remembers the device that played at the answer (`Granted::device_id`). A take
@@ -1032,9 +1035,9 @@ any other as another kind.
   each end of a take above, the places of lost and late frames, nothing of a take
   on the page, a try of a loop that is whole, plays from memory and goes when the page
   lists it no more, and a calibration that finds how far behind the song the microphone
-  hears it, also once an output became slower while no take ran, and one that fails
-  when that happens during it, and a measure of the voice level on the microphone of
-  a take with no monitoring, refused while no microphone is open. Monitoring there, against a fake fast input:
+  hears it, also once an output became slower or opened again with a longer way while
+  no take ran, and one that fails when that happens during it, and a measure of the
+  voice level on the microphone of a take with no monitoring, refused while no microphone is open. Monitoring there, against a fake fast input:
   headphones play the voice and tell its delay, a voice opened on any other output
   waits muted with no input open, tells each new kind of output and is heard once
   headphones come, and an input that cannot open then is told, a voice later than
