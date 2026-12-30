@@ -12,8 +12,8 @@ use musetric_native_engine::{
 };
 
 use crate::fake::{
-    BUILT_IN_SPEAKER, GONE, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED, held, move_the_output_by,
-    wait_for,
+    BUILT_IN_SPEAKER, GONE, HEADPHONES, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED, held,
+    move_the_output_by, wait_for,
 };
 
 const ROOM: i64 = 432;
@@ -146,6 +146,50 @@ fn cut_a_take<const N: usize>(told: RouteChange) -> (Studio<N>, Arc<Shelf>) {
     (studio, shelf)
 }
 
+fn begin_a_calibration<const N: usize>(studio: &Studio<N>) {
+    let heard = STAGE[N].played_frames();
+    studio.native.calibrate(0.0).expect("the microphone hears");
+    wait_for("the first click", || {
+        (STAGE[N].loudest_since(heard) > 0.0).then_some(())
+    });
+}
+
+fn count_ends<const N: usize>(studio: &Studio<N>) -> usize {
+    let notices = held(&studio.page.notices);
+    notices
+        .iter()
+        .filter(|notice| matches!(notice, Notice::Done { .. } | Notice::Failed { .. }))
+        .count()
+}
+
+fn plug_back_in_a_calibration<const N: usize>() {
+    let studio = listen::<N>();
+    studio.answering(|| {
+        begin_a_calibration(&studio);
+        move_the_output_by::<N>(GONE, BUILT_IN_SPEAKER);
+        assert_eq!(wait_told(&studio), [OUTPUT_GONE]);
+        begin_a_calibration(&studio);
+        move_the_output_by::<N>(UNPLUGGED, HEADPHONES);
+        assert_eq!(wait_told_both(&studio), [OUTPUT_GONE, OUTPUT_TAKEN_OVER]);
+        let quiet_from = STAGE[N].played_frames();
+        thread::sleep(LONGER_THAN_CLICKS_APART);
+        assert!(STAGE[N].loudest_since(quiet_from) <= 0.0);
+        assert_eq!(count_ends(&studio), 0, "the change is told by nothing else");
+    });
+}
+
+fn stand_in_a_calibration<const N: usize>() {
+    let studio = listen::<N>();
+    studio.answering(|| {
+        begin_a_calibration(&studio);
+        move_the_output_by::<N>(UNPLUGGED, HEADPHONES);
+        wait_for("the end of the calibration", || {
+            (count_ends(&studio) > 0).then_some(())
+        });
+        assert!(held(&studio.page.route).is_empty());
+    });
+}
+
 fn is_stopped<const N: usize>(studio: &Studio<N>) -> bool {
     let acks = studio.events(PlayerEventKind::Ack);
     acks.last().is_some_and(|ack| ack[2] < 1.0)
@@ -253,6 +297,18 @@ fn tells_an_output_that_took_over_unsaid_by_the_one_that_opened() {
         move_the_output_by::<142>(UNPLUGGED, BUILT_IN_SPEAKER);
         assert_eq!(wait_told(&studio), [OUTPUT_TAKEN_OVER]);
     });
+}
+
+#[test]
+fn tells_an_output_that_the_microphone_comes_back_to_unsaid() {
+    plug_back_in_a_calibration::<153>();
+    plug_back_in_a_calibration::<154>();
+}
+
+#[test]
+fn tells_no_change_of_an_output_that_stood_still_and_opened_again() {
+    stand_in_a_calibration::<155>();
+    stand_in_a_calibration::<156>();
 }
 
 #[test]

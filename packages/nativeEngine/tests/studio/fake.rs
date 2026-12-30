@@ -30,7 +30,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 153;
+const STAGES: usize = 157;
 const SLOW_REOPENING: usize = 107;
 const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
@@ -41,7 +41,7 @@ const LONGEST_CATCH_UP: Duration = Duration::from_millis(50);
 const fn rest_of(stage: usize) -> Option<Duration> {
     match stage {
         89 | 113 => Some(Duration::from_millis(200)),
-        90 | 102 | 103 | 104 => Some(Duration::ZERO),
+        90 | 102 | 103 | 104 | 154 | 156 => Some(Duration::ZERO),
         _ => None,
     }
 }
@@ -68,6 +68,7 @@ const ROOM_FRAMES: i64 = 240_000;
 pub(crate) const UNPLUGGED: NonZeroI32 = NonZeroI32::new(-899).unwrap();
 pub(crate) const GONE: NonZeroI32 = NonZeroI32::new(-900).unwrap();
 pub(crate) const TAKEN_OVER: NonZeroI32 = NonZeroI32::new(-901).unwrap();
+pub(crate) const HEADPHONES: i64 = 3;
 pub(crate) const BUILT_IN_SPEAKER: i64 = 4;
 const BUILT_IN_MICROPHONE: &str = "8";
 
@@ -151,7 +152,7 @@ impl Stage {
             hiss: AtomicU32::new(0),
             played: Mutex::new(Vec::new()),
             output_failure: Mutex::new(None),
-            output_device: AtomicI64::new(3),
+            output_device: AtomicI64::new(HEADPHONES),
             nameless_output: AtomicBool::new(false),
             reopens_output: AtomicBool::new(false),
             openings: Mutex::new(Vec::new()),

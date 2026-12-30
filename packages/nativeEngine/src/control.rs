@@ -78,6 +78,7 @@ pub struct Control {
     output: Option<String>,
     output_built_in: bool,
     microphone_output: Option<String>,
+    microphone_last_output: Option<String>,
     spare: Vec<Vec<f32>>,
     refusals: Vec<Refusal>,
     lost_refusals: usize,
@@ -102,6 +103,7 @@ impl Control {
             output: None,
             output_built_in: false,
             microphone_output: None,
+            microphone_last_output: None,
             spare: Vec::new(),
             refusals: Vec::new(),
             lost_refusals: 0,
@@ -235,15 +237,26 @@ impl Control {
         true
     }
 
-    pub(crate) fn set_output(&mut self, device_id: Option<String>, built_in: bool) {
+    pub(crate) fn close_output(&mut self) {
+        self.output = None;
+        self.output_built_in = false;
+    }
+
+    pub(crate) fn open_output(&mut self, device_id: Option<String>, built_in: bool) -> bool {
         if self.microphone_output.is_none() {
             self.microphone_output.clone_from(&device_id);
+        }
+        let last = self.microphone_last_output.as_ref().zip(device_id.as_ref());
+        let moved = self.microphone.is_some() && last.is_some_and(|(before, now)| before != now);
+        if device_id.is_some() {
+            self.microphone_last_output.clone_from(&device_id);
         }
         self.output = device_id;
         self.output_built_in = built_in;
         if let Err(refused) = self.follow_system_volume(None) {
             log::warn!("the kept song holds the volume of the last output: {refused}");
         }
+        moved
     }
 
     pub fn hear_system_volume(
@@ -282,6 +295,7 @@ impl Control {
 
     pub(crate) fn pair_microphone(&mut self) {
         self.microphone_output.clone_from(&self.output);
+        self.microphone_last_output.clone_from(&self.output);
     }
 
     pub(crate) fn plays_elsewhere(&self) -> bool {
@@ -297,6 +311,7 @@ impl Control {
         self.microphone_built_in = built_in;
         self.round_trip = RoundTrip::Free;
         self.microphone_output = None;
+        self.microphone_last_output = None;
         Ok(())
     }
 
