@@ -1,6 +1,7 @@
 import { type api } from '@musetric/api';
 import {
   clampGainDb,
+  goalOverSingerDb,
   heardBlockSeconds,
   type HeardRun,
   hearLeadUnder,
@@ -23,7 +24,8 @@ const songLeftShare = 0.4;
 const loudRoomDb = 8;
 
 const isOutOfReach = (heard: SungLoudness, gainDb: number): boolean =>
-  heard.offsetDb !== undefined && gainDb - heard.offsetDb > mostGainDb;
+  heard.offsetDb !== undefined &&
+  gainDb - heard.offsetDb - goalOverSingerDb > mostGainDb;
 
 export type UnheardVoice = 'silent' | 'noisy';
 
