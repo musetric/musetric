@@ -1,5 +1,6 @@
 import { Box } from '@mui/material';
 import { type FC } from 'react';
+import { blockGap } from '../pageDistances.js';
 import { useProjectStore } from '../store.js';
 import { ProjectDetails } from './ProjectDetails.js';
 import { ProjectHeader } from './ProjectHeader.js';
@@ -56,13 +57,9 @@ export const ProjectContent: FC = () => {
         gridTemplateRows: layout.rows,
         gridTemplateColumns: layout.columns,
         alignContent: 'start',
-        columnGap: 2,
-        rowGap: { xs: 2, md: 1 },
-        mx: -2,
-        px: 2,
+        gap: blockGap,
         flexGrow: 1,
         minHeight: 0,
-        overflow: 'hidden',
         ...layout.shortScreen,
       }}
     >
