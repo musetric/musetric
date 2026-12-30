@@ -8,7 +8,7 @@ use axum::{
     response::Response,
     routing::get,
 };
-use musetric_db::{MASTER_TYPES, MasterType};
+use musetric_db::{BoxedError, MASTER_TYPES, MasterType, Reader};
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -181,16 +181,34 @@ async fn read_master_blob(
     .ok_or_else(|| missing_master(project_id, master))
 }
 
+pub(crate) fn read_stem_files(
+    database: &Reader,
+    project_id: i64,
+) -> Result<Map<String, Value>, BoxedError> {
+    let mut files = Map::new();
+    for stem in STEMS {
+        if let Some(blob_id) = database.master_blob(project_id, stem)? {
+            files.insert(stem.name().to_owned(), json!(blob_id));
+        }
+    }
+    Ok(files)
+}
+
 async fn send_stem_files(
     storage: &Arc<Storage>,
     project_id: i64,
 ) -> Result<Response<Body>, Failure> {
-    let mut files = Map::new();
-    for stem in STEMS {
-        let blob_id = read_master_blob(storage, project_id, stem).await?;
-        files.insert(stem.name().to_owned(), json!(blob_id));
-    }
-    Ok(json_response(&Value::Object(files)))
+    let files = read(storage, move |database| {
+        read_stem_files(database, project_id)
+    })
+    .await?;
+    let missing = STEMS
+        .into_iter()
+        .find(|stem| !files.contains_key(stem.name()));
+    missing.map_or_else(
+        || Ok(json_response(&Value::Object(files))),
+        |stem| Err(missing_master(project_id, stem)),
+    )
 }
 
 async fn send_master(

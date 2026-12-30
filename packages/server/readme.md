@@ -62,6 +62,9 @@ self-contained Cargo workspace with its own toolchain pin and lockfile.
   thread never waits: its samples are held in memory until the disk takes them.
 - The takes of the process stand in a line: one begun while the last is being
   saved is recorded after it, and is not refused.
+- Every socket is told the names of the song's stems, `project.opened`. A page that
+  comes back knows by them that the host still has its song. It asks nothing on
+  another connection for that, which may be one that died unnoticed.
 - A page that comes back asks for its take with `recording.resume`. The host takes
   it from the page's old socket, also from one it has not found dead yet, and only a
   take that nobody writes is answered with `recording.finished`.
