@@ -299,10 +299,9 @@ impl<O: Output> Stream<O> {
             .is_some_and(|(silence, time)| silence.lasted(time))
     }
 
-    fn follow_stand(&mut self, position: &Position, at: f64, plays: bool) -> Option<f64> {
-        let now = O::clock_nanos();
+    fn follow_stand(&mut self, found: Asked, plays: bool, now: i64) -> Option<f64> {
         let path = &self.output.granted().path;
-        let asked = Asked::follow(self.asked, Asked::of(position, at), path, now);
+        let asked = Asked::follow(self.asked, found, path, now);
         let waited = nanos_to_frames(now - asked.nanos);
         let stands = plays && waited >= stand_frames(self.output.granted());
         if stands && !asked.stood {
@@ -833,15 +832,16 @@ impl OutputThread {
 
     fn publish<O: Output>(&self, stream: &mut Stream<O>) {
         let plays = self.audio.load() != Load::Idle;
+        let now = O::clock_nanos();
         let found = stream.output.position();
         stream.progress.follow(found.map(|position| position.frame));
         let Some(position) = found else {
             return;
         };
-        stream.silence = Silence::follow(stream.silence, plays, &position, O::clock_nanos());
+        stream.silence = Silence::follow(stream.silence, plays, &position, now);
         let burst = f64::from(stream.output.granted().burst_frames);
         let at = stream.steady.follow(&position, burst);
-        let stand = stream.follow_stand(&position, at, plays);
+        let stand = stream.follow_stand(Asked::of(&position, at), plays, now);
         let Some((busy, recovery)) = stream.audio.clock_busy() else {
             return;
         };
@@ -906,15 +906,29 @@ mod tests {
         time::Instant,
     };
 
-    use super::{Opened, OutputThread, Settling};
+    use musetric_dsp::player::{Command, PlayerCommandKind};
+
+    use super::{Opened, OutputThread, Settling, Stream};
     use crate::{
         messenger::{Noted, Shared},
         output::{AudioThread, Failure, Granted, Output, Position},
         pages::Data,
     };
 
+    const MILLISECOND: i64 = 1_000_000;
+
+    thread_local! {
+        static NOW: Cell<i64> = const { Cell::new(0) };
+    }
+
+    fn pass(milliseconds: i64) {
+        NOW.set(NOW.get() + milliseconds * MILLISECOND);
+    }
+
     struct PlacedOutput {
         frame: Cell<i64>,
+        written: Cell<i64>,
+        stall: i64,
         granted: Granted,
     }
 
@@ -923,7 +937,7 @@ mod tests {
         const ATTEMPTS: &'static [()] = &[()];
 
         fn clock_nanos() -> i64 {
-            0
+            NOW.get()
         }
 
         fn open((): (), _: Option<&str>, _: AudioThread, _: Failure) -> Result<Self, String> {
@@ -937,11 +951,13 @@ mod tests {
             &self.granted
         }
         fn position(&self) -> Option<Position> {
+            let nanos = Self::clock_nanos();
+            pass(self.stall);
             Some(Position {
                 frame: self.frame.get(),
-                nanos: 0,
-                written: 7584,
-                written_nanos: 0,
+                nanos,
+                written: self.written.get(),
+                written_nanos: nanos,
             })
         }
         fn underruns(&self) -> i32 {
@@ -959,15 +975,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn publishes_the_sound_and_stand_across_separate_busy_stretches() {
+    fn opened(output: PlacedOutput) -> (OutputThread, Stream<PlacedOutput>) {
         let engine = crate::open(48_000);
         let audio = AudioThread::new(engine.callback).next_turn();
-        let shared = Arc::new(Shared::default());
         let (takes, _) = mpsc::channel();
         let worker = OutputThread {
             audio: audio.clone(),
-            shared: Arc::clone(&shared),
+            shared: Arc::new(Shared::default()),
             page: Arc::new(Noted::default()),
             takes,
             data: Arc::new(Mutex::new(Data {
@@ -977,25 +991,13 @@ mod tests {
             device_id: RefCell::new(None),
             heard_through: RefCell::new(None),
         };
-        let output = PlacedOutput {
-            frame: Cell::new(480),
-            granted: Granted {
-                path: "test".to_owned(),
-                device_id: None,
-                burst_frames: 96,
-                buffer_frames: 7584,
-                capacity_frames: 7584,
-                untold_frames: 0,
-                processed: false,
-            },
-        };
         let opened = Opened {
             output,
             opening: 1,
-            audio: audio.clone(),
+            audio,
             failure: Failure::of_this_thread(),
         };
-        let mut stream = opened.start(
+        let stream = opened.start(
             None,
             Settling {
                 before: None,
@@ -1003,6 +1005,59 @@ mod tests {
             },
             Vec::new(),
         );
+        (worker, stream)
+    }
+
+    fn granted(buffer_frames: i32) -> Granted {
+        Granted {
+            path: "test".to_owned(),
+            device_id: None,
+            burst_frames: 96,
+            buffer_frames,
+            capacity_frames: 7584,
+            untold_frames: 0,
+            processed: false,
+        }
+    }
+
+    #[test]
+    fn tells_no_stand_of_an_output_that_plays_though_its_thread_stalls_after_every_position() {
+        let (worker, mut stream) = opened(PlacedOutput {
+            frame: Cell::new(0),
+            written: Cell::new(0),
+            stall: 15,
+            granted: granted(192),
+        });
+        let mut data = worker.data.lock().expect("the data are held");
+        let frame_count = 480_000.0;
+        let mount = data.control.apply(Command::Mount { frame_count });
+        mount.expect("the mount fits");
+        let play = f64::from(PlayerCommandKind::Play as u8);
+        let played = data.control.send_words(&[play, 1.0, 1.0, 0.0, 0.0, 0.0]);
+        played.expect("the play fits");
+        drop(data);
+
+        for round in 1..=5 {
+            render(&stream.audio, 10);
+            pass(20);
+            stream.output.frame.set(960 * round);
+            stream.output.written.set(960 * round + 192);
+            worker.publish(&mut stream);
+            let clock = worker.shared.clock().expect("a clock is published");
+            assert_eq!(clock.stand, None, "in the round {round}");
+        }
+    }
+
+    #[test]
+    fn publishes_the_sound_and_stand_across_separate_busy_stretches() {
+        let (worker, mut stream) = opened(PlacedOutput {
+            frame: Cell::new(480),
+            written: Cell::new(7584),
+            stall: 0,
+            granted: granted(7584),
+        });
+        let audio = stream.audio.clone();
+        let shared = Arc::clone(&worker.shared);
         render(&audio, 1);
         audio.while_held(|| render(&audio, 4));
         render(&audio, 50);

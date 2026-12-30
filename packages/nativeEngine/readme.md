@@ -163,7 +163,9 @@ on three threads of its own beside the platform's audio thread:
   burst and 10 ms at least, stands: the clock tells the page where the sound
   was heard when the stream last asked (`Clock::stand`), until it asks again
   or another one opens, and the page's cursor waits there
-  ([#1832](https://github.com/musetric/musetric/issues/1832)). A burst rendered
+  ([#1832](https://github.com/musetric/musetric/issues/1832)). The time is read
+  before the position, so a thread that the system does not run between the two
+  tells no stand of an output that plays. A burst rendered
   while the callback's lock was taken, or whose callback failed, is silence that
   is heard only when the output plays it: the clock takes it off the place heard
   as it sounds, not when it is written, and tells a stand where it begins, so the
