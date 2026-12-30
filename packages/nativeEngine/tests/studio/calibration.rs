@@ -17,6 +17,8 @@ use crate::fake::{
 
 const ROOM: i64 = 432;
 const SLOWER: i64 = 8_000;
+const BARELY_IN_TIME: i64 = 6_200;
+const SOMEWHAT_SLOWER: i64 = 2_300;
 const SEARCH_LEAD: f64 = 2_400.0;
 const HALF_MILLISECOND: f64 = 24.0;
 const SLOW_PAGE: Duration = Duration::from_millis(200);
@@ -140,6 +142,41 @@ fn keeps_a_microphone_without_a_take_beside_an_output_that_became_slower() {
         Err("the microphone hears farther behind the song than when it opened".to_owned()),
         "a take is timed by the round trip of the page"
     );
+}
+
+#[test]
+fn gives_a_microphone_its_margin_again_beside_an_output_that_opened_again() {
+    let studio = Studio::<17>::open();
+    STAGE[17].echo.store(ROOM, SeqCst);
+    studio.listen().expect("the microphone opens");
+    studio.native.set_input_gain(0.0).expect("the engine runs");
+
+    STAGE[17].slower.store(BARELY_IN_TIME, SeqCst);
+    move_the_output_by::<17>(TAKEN_OVER, BUILT_IN_SPEAKER);
+
+    let latency_frames = studio.moved.try_recv().expect("the round trip moved");
+    let expected = (OUTPUT_LAG + BARELY_IN_TIME + MARGIN) as f64;
+    assert!((latency_frames - expected).abs() < 1.0, "{latency_frames}");
+    let plan = studio
+        .native
+        .calibrate(latency_frames - SEARCH_LEAD)
+        .expect("the microphone hears");
+    let latency = measure_clear_clicks(&studio, plan.click_count);
+    let rise = latency - latency_frames - ROOM as f64;
+    assert!((0.0..HALF_MILLISECOND).contains(&rise), "{rise}");
+}
+
+#[test]
+fn keeps_the_round_trip_of_a_microphone_whose_margin_an_output_that_opened_again_leaves() {
+    let studio = Studio::<21>::open();
+    let opened = studio.listen().expect("the microphone opens");
+
+    STAGE[21].slower.store(SOMEWHAT_SLOWER, SeqCst);
+    move_the_output_by::<21>(TAKEN_OVER, BUILT_IN_SPEAKER);
+
+    assert!(studio.moved.try_recv().is_err(), "the round trip moved");
+    let shelf = Arc::new(Shelf::default());
+    assert_eq!(studio.start(opened.latency_frames.round(), &shelf), Ok(()));
 }
 
 #[test]

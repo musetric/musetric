@@ -1,4 +1,5 @@
 use std::{
+    mem,
     num::NonZeroI32,
     sync::{
         Arc, Mutex,
@@ -29,6 +30,7 @@ const RETURN_POLL: Duration = Duration::from_millis(5);
 const ROUND_TRIP_MARGIN_FRAMES: f64 = 7_200.0;
 const INPUT_LATENCY_FRAMES: f64 = 960.0;
 const OUTRUN_TIME: Duration = Duration::from_millis(500);
+const SPARE_FRAMES: f64 = 1_920.0;
 const FRAMES_PER_NANO: f64 = SAMPLE_RATE as f64 / 1e9;
 const UNTIMED_INPUTS: [(&str, UntimedInput); 1] = [(
     "MT2111",
@@ -235,6 +237,8 @@ struct Listening<I> {
     moved: Option<Box<dyn FnMut(f64) + Send>>,
     stood: Stood,
     outrun: Outrun,
+    opening: u64,
+    is_cramped: bool,
 }
 
 impl<I: Input> Listening<I> {
@@ -265,8 +269,12 @@ impl<I: Input> Listening<I> {
             };
         }
         if let Some(clock) = heard {
-            let in_time = output_frames(&clock) + INPUT_LATENCY_FRAMES <= self.latency_frames;
-            self.outrun.follow(in_time, Instant::now());
+            let needed_frames = output_frames(&clock) + INPUT_LATENCY_FRAMES;
+            let spare_frames = self.latency_frames - needed_frames;
+            self.outrun.follow(spare_frames >= 0.0, Instant::now());
+            if mem::replace(&mut self.opening, clock.opening) != clock.opening {
+                self.is_cramped = spare_frames < SPARE_FRAMES;
+            }
             self.clock.meet_opening(clock.opening);
             self.clock.follow(
                 Moment {
@@ -452,6 +460,8 @@ impl InputThread {
                 since: Instant::now(),
             },
             outrun: Outrun::default(),
+            opening: output.opening,
+            is_cramped: false,
         })
     }
 
@@ -489,6 +499,9 @@ impl InputThread {
             return Err(End::Lost(Loss::unknown(Cut::Output)));
         }
         listening.follow(self.heard());
+        if mem::take(&mut listening.is_cramped) {
+            self.move_round_trip(listening);
+        }
         if let Ok(mut counts) = self.counts.lock() {
             *counts = listening.counts();
         }
@@ -512,7 +525,7 @@ impl InputThread {
         listening.clock.move_round_trip(latency_frames);
         drop(data);
         log::info!(
-            "the output became slower than the round trip of the microphone, which hears {latency_frames} frames behind the song now"
+            "the output became slower, and the microphone hears {latency_frames} frames behind the song now"
         );
         listening.latency_frames = latency_frames;
         listening.outrun = Outrun::default();
