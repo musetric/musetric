@@ -5,6 +5,7 @@ import { endpoints } from '../../../api/index.js';
 import { routes } from '../../../app/router/routes.js';
 import { ProjectHomeButton } from '../buttons/ProjectHomeButton.js';
 import { ProjectHeaderMenu } from '../menu/ProjectHeaderMenu.js';
+import { groupGap } from '../pageDistances.js';
 
 export const ProjectHeader: FC = () => {
   const { projectId } = routes.project.useAssertMatch();
@@ -17,8 +18,9 @@ export const ProjectHeader: FC = () => {
         gridArea: 'header',
         alignSelf: 'start',
         alignItems: 'center',
-        gap: 1,
+        gap: groupGap,
         minWidth: 0,
+        zIndex: 1,
       }}
     >
       <ProjectHomeButton />

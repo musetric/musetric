@@ -2,6 +2,7 @@ import { Stack } from '@mui/material';
 import { type FC, type ReactNode } from 'react';
 import { safeAreaPadding } from '../../app/theme/safeArea.js';
 import { getPageBackground } from './pageBackground.js';
+import { blockGap, groupGap, pageEdge } from './pageDistances.js';
 
 export type ProjectLayoutProps = {
   children: ReactNode;
@@ -17,10 +18,11 @@ export const ProjectLayout: FC<ProjectLayoutProps> = (props) => {
         {
           height: '100dvh',
           position: 'relative',
-          gap: 2,
+          overflow: 'clip',
+          gap: blockGap,
         },
         (theme) => ({
-          ...safeAreaPadding(theme, 2),
+          ...safeAreaPadding(theme, pageEdge),
           bgcolor: framed ? getPageBackground(theme) : undefined,
         }),
       ]}
@@ -28,7 +30,7 @@ export const ProjectLayout: FC<ProjectLayoutProps> = (props) => {
       {heading && (
         <Stack
           direction='row'
-          sx={{ gap: 2, alignItems: 'center', position: 'relative' }}
+          sx={{ gap: groupGap, alignItems: 'center', position: 'relative' }}
         >
           {heading}
         </Stack>

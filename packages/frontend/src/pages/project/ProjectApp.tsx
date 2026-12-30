@@ -15,6 +15,7 @@ import { MediaSessionSync } from './mediaSession/MediaSessionSync.js';
 import { HeadphonesQuestion } from './mix/HeadphonesQuestion.js';
 import { MixPicker } from './mix/MixPicker.js';
 import { MixdownDialog } from './mixdown/MixdownDialog.js';
+import { blockGap } from './pageDistances.js';
 import { PlacesSync } from './places/PlacesSync.js';
 import { PlaybackPanel } from './player/PlaybackPanel.js';
 import { ProjectContent } from './ProjectContent/index.js';
@@ -58,7 +59,7 @@ export const ProjectApp: FC<ProjectAppProps> = (props) => {
 
   return (
     <ProjectLayout framed>
-      <Stack sx={{ width: '100%', flexGrow: 1, minHeight: 0, gap: 2 }}>
+      <Stack sx={{ width: '100%', flexGrow: 1, minHeight: 0, gap: blockGap }}>
         <ProjectContent />
         <PlaybackPanel />
       </Stack>

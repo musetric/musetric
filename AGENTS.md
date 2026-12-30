@@ -66,6 +66,7 @@
 - Do not introduce unnecessary Material UI customization. Prefer the built-in variants, spacing, and visual design by default, but preserve existing behavior and established UI output when custom styling is already serving a real purpose.
 - When a Material UI component already exposes a dedicated prop for a layout or visual option, prefer that prop over `sx` only if the result stays behaviorally and visually equivalent; use `sx` whenever it is needed to preserve the current result or to express styling that the component props do not cover.
 - Do not add `minHeight` or `minWidth` without extreme necessity.
+- A box that holds things owns its padding and the `gap` between them; what lies inside has no margin and does not know its neighbours. The room a finger needs lies over the page, through `::after`, and is not a distance. The edge of the song's page, the gap between its blocks and the gap inside a group are one number each, in `packages/frontend/src/pages/project/pageDistances.ts`.
 
 **Shaders**
 
