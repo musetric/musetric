@@ -393,6 +393,10 @@ impl AudioThread {
         self.held_callback().closes_take()
     }
 
+    pub(crate) fn microphone_had_take(&self) -> bool {
+        self.held_callback().microphone_had_take()
+    }
+
     pub(crate) fn take_changes(&self) {
         self.held_callback().take_changes();
     }
@@ -666,6 +670,8 @@ pub trait Output: Sized {
     }
 
     fn describe_failure(code: NonZeroI32) -> String;
+
+    fn end_take() {}
 
     #[must_use]
     fn reopens(_code: NonZeroI32) -> bool {

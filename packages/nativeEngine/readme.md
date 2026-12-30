@@ -880,6 +880,9 @@ before the unit starts:
 
 - For a take or a calibration it is enabled on every port, and an output that plays
   without it fails with a code that reopens it at once with the same buffer.
+- A take ends with the unit that it was sung through, so the next unit opens without
+  its microphone (`Output::end_take`), also while the page has not closed it yet. A
+  new microphone asks for it anew.
 - For the voice it is enabled only while monitoring awaits it
   (`FastInput::await_output`) and only on headphones, so headphones that are plugged
   in open with the microphone at once and the song has one gap, and the speaker or

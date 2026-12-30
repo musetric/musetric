@@ -187,6 +187,11 @@ impl Output for CoreAudio {
     }
 
     #[cfg(target_os = "ios")]
+    fn end_take() {
+        route::end_take();
+    }
+
+    #[cfg(target_os = "ios")]
     fn reopens(code: NonZeroI32) -> bool {
         route::reopens(code)
     }

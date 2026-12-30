@@ -116,6 +116,7 @@ pub fn capture(options: CaptureOptions) -> (Box<Capture>, CaptureClock) {
         read: vec![0.0; READ_FRAMES],
         quantum: [0.0; QUANTUM],
         keeps_place: false,
+        had_take: false,
     };
     (Box::new(capture), clock)
 }
@@ -156,6 +157,7 @@ pub struct Capture {
     read: Vec<f32>,
     quantum: [f32; QUANTUM],
     keeps_place: bool,
+    had_take: bool,
 }
 
 impl Capture {
@@ -165,6 +167,15 @@ impl Capture {
 
     pub(crate) const fn is_built_in(&self) -> bool {
         self.built_in
+    }
+
+    pub(crate) const fn start_take(&mut self) {
+        self.keep_place(false);
+        self.had_take = true;
+    }
+
+    pub(crate) const fn had_take(&self) -> bool {
+        self.had_take
     }
 
     pub(crate) const fn keep_place(&mut self, keeps: bool) {
