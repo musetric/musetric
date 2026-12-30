@@ -383,6 +383,12 @@ pub(super) fn follow_turn(audio: &AudioThread) -> Result<(), AudioError> {
     Ok(())
 }
 
+pub(super) fn end_take() {
+    if let Ok(mut slot) = SLOT.lock() {
+        slot.input.end_take();
+    }
+}
+
 pub(super) fn stream_has_turn() -> bool {
     SLOT.lock().is_ok_and(|slot| {
         let audio = slot

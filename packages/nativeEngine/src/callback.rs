@@ -217,6 +217,12 @@ impl Callback {
         self.player.closes_take()
     }
 
+    pub(crate) fn microphone_had_take(&self) -> bool {
+        self.capture
+            .as_ref()
+            .is_some_and(|capture| capture.had_take())
+    }
+
     pub(crate) fn pause(&mut self, stand: Option<f64>) {
         if let Some(frame) = stand {
             self.player.stand_at(frame);
@@ -435,7 +441,7 @@ impl Callback {
                 if let Command::Transport(Transport::StartRecording { .. }) = command
                     && let Some(capture) = &mut self.capture
                 {
-                    capture.keep_place(false);
+                    capture.start_take();
                 }
                 self.player.apply(at, command);
                 return None;

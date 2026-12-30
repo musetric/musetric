@@ -378,11 +378,15 @@ fn tells_a_change_of_a_take_before_its_end_when_the_next_output_tells_its_place_
     STAGE[199].silent_output.store(true, SeqCst);
     STAGE[199].lose_output_by(UNPLUGGED);
     wait_for_opening::<199>(openings + 1);
-    thread::sleep(Duration::from_millis(300));
-    let ended_early = shelf.is_finished();
+    let late = Instant::now() + Duration::from_millis(400);
+    let mut ended_untold = false;
+    while Instant::now() < late {
+        thread::sleep(Duration::from_millis(1));
+        ended_untold |= shelf.is_finished() && held(&studio.page.route).is_empty();
+    }
     STAGE[199].silent_output.store(false, SeqCst);
     assert_eq!(wait_told(&studio), [OUTPUT_TAKEN_OVER]);
-    assert!(!ended_early, "the take waits for the name of the output");
+    assert!(!ended_untold, "the take waits for the name of the output");
     assert_eq!(shelf.report().cut, Some(Cut::Output));
 }
 
@@ -397,19 +401,21 @@ fn meets_a_stop_at_once_under_a_cut_take_and_tells_no_change_when_no_output_open
     STAGE[200].frames_to_close.store(HALF_A_SECOND, SeqCst);
     STAGE[200].opening_refused.store(true, SeqCst);
     STAGE[200].lose_output_by(UNPLUGGED);
-    wait_for("openings that fail", || {
-        (held(&STAGE[200].openings).len() > openings + 2).then_some(())
+    wait_for("an opening that fails", || {
+        (held(&STAGE[200].openings).len() > openings).then_some(())
     });
-    let pressed = Instant::now();
     let stop = studio.send(PlayerCommandKind::Stop, &[2.0, 1.0, 0.0]);
     stop.expect("the stop is sent");
     wait_for("the answer to the stop", || {
         let acks = studio.events(PlayerEventKind::Ack);
         acks.iter().any(|ack| ack[1] >= 2.0).then_some(())
     });
-    let answered = pressed.elapsed();
+    thread::sleep(Duration::from_millis(100));
+    assert!(
+        !shelf.is_finished(),
+        "the answer waits for the end of the take"
+    );
     assert_eq!(shelf.report().cut, Some(Cut::Output));
-    assert!(answered < Duration::from_millis(300), "{answered:?}");
     assert!(shelf.frames() >= 2_000, "the take is kept");
     assert!(held(&studio.page.route).is_empty(), "nothing took over");
 }

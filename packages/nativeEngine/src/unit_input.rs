@@ -21,6 +21,7 @@ pub enum Wanted {
 struct Listener<H> {
     heard: Arc<H>,
     ear: Ear,
+    is_past: bool,
 }
 
 struct Awaited {
@@ -94,8 +95,8 @@ impl<H> UnitInput<H> {
 
     #[must_use]
     pub fn wanted_on(&self, kind: OutputKind) -> Wanted {
-        let mut ears = self.listeners.iter().flatten().map(|found| &found.ear);
-        if ears.any(|ear| matches!(ear, Ear::Take)) {
+        let mut listeners = self.listeners.iter().flatten();
+        if listeners.any(|found| matches!(found.ear, Ear::Take) && !found.is_past) {
             return Wanted::Take;
         }
         if self.plays_voice_on(kind) {
@@ -162,8 +163,18 @@ impl<H> UnitInput<H> {
                 opened.failure.report(self.hears);
             }
         }
-        *place = Some(Listener { heard, ear });
+        *place = Some(Listener {
+            heard,
+            ear,
+            is_past: false,
+        });
         Ok(())
+    }
+
+    pub fn end_take(&mut self) {
+        for found in self.listeners.iter_mut().flatten() {
+            found.is_past = matches!(found.ear, Ear::Take);
+        }
     }
 
     pub fn leave(&mut self, heard: &Arc<H>) -> Option<Arc<H>> {
@@ -178,9 +189,9 @@ impl<H> UnitInput<H> {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroI32;
+    use std::{num::NonZeroI32, sync::Arc};
 
-    use super::{UnitInput, Wanted};
+    use super::{Ear, UnitInput, Wanted};
     use crate::{monitoring::OutputKind, output::Failure};
 
     const HEARS: NonZeroI32 = NonZeroI32::new(1).unwrap();
@@ -209,5 +220,20 @@ mod tests {
     #[test]
     fn asks_a_new_unit_for_the_voice_after_a_rested_one_refused_its_input() {
         assert_eq!(next_after_a_failed(false), [Wanted::Voice; 3]);
+    }
+
+    #[test]
+    fn opens_without_the_microphone_of_a_past_take_and_asks_for_the_next() {
+        let mut input = UnitInput::new(HEARS, UNHEARD);
+        let past = Arc::new(());
+        input.join(Arc::clone(&past), Ear::Take).expect("room");
+        input.end_take();
+        let failure = Failure::of_this_thread();
+        let wanted = input.open(OutputKind::Speaker, failure.clone());
+        assert_eq!((wanted, failure.code()), (Wanted::Nothing, None));
+        input.leave(&past);
+        input.join(Arc::new(()), Ear::Take).expect("room");
+        assert_eq!(failure.code(), Some(HEARS));
+        assert_eq!(input.wanted_on(OutputKind::Speaker), Wanted::Take);
     }
 }

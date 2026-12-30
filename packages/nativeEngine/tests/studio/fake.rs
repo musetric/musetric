@@ -28,12 +28,12 @@ use musetric_native_engine::{
     remote::Card,
     route::{DeviceChange, RouteChange},
     take::{TakeReport, TakeStore},
-    unit_input::{UnitInput, Wanted},
+    unit_input::{Ear as UnitEar, UnitInput, Wanted},
 };
 
 use crate::monitoring::kind_of;
 
-const STAGES: usize = 201;
+const STAGES: usize = 209;
 const SLOW_REOPENING: usize = 107;
 const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
@@ -550,10 +550,8 @@ impl<const N: usize> Output for Speaker<N> {
             }
         }
         if STAGE[N].opening_refused.load(SeqCst) {
-            for _ in 0..20 {
-                STAGE[N].written.fetch_add(BURST, SeqCst);
-                thread::sleep(Duration::from_millis(1));
-            }
+            STAGE[N].written.fetch_add(20 * BURST, SeqCst);
+            thread::sleep(Duration::from_millis(20));
             return Err("the speaker does not open".to_owned());
         }
         STAGE[N].open_unit(&failure)?;
@@ -597,6 +595,10 @@ impl<const N: usize> Output for Speaker<N> {
 
     fn describe_failure(code: NonZeroI32) -> String {
         format!("the speaker failed with {code}")
+    }
+
+    fn end_take() {
+        held(&STAGE[N].unit).end_take();
     }
 
     fn reopens(code: NonZeroI32) -> bool {
@@ -672,7 +674,7 @@ impl<const N: usize> Reader for Ear<N> {
         }
         self.next += STAGE[N].skipped.swap(0, SeqCst);
         let from = self.next;
-        let deaf = STAGE[N].deaf.load(SeqCst);
+        let deaf = STAGE[N].deaf.load(SeqCst) || STAGE[N].is_deaf();
         let turned = STAGE[N].turns_at.load(SeqCst);
         let given = STAGE[N].captured();
         let until = if from < turned {
@@ -704,6 +706,7 @@ impl<const N: usize> Drop for Ear<N> {
 pub(crate) struct Plug<const N: usize> {
     granted: GrantedInput,
     origin: i64,
+    joined: Option<Arc<()>>,
 }
 
 impl<const N: usize> Input for Plug<N> {
@@ -712,6 +715,10 @@ impl<const N: usize> Input for Plug<N> {
     fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, Ear<N>), String> {
         if STAGE[N].refused.load(SeqCst) {
             return Err("the microphone is taken".to_owned());
+        }
+        let joined = STAGE[N].one_unit.load(SeqCst).then(|| Arc::new(()));
+        if let Some(heard) = &joined {
+            held(&STAGE[N].unit).join(Arc::clone(heard), UnitEar::Take)?;
         }
         STAGE[N].note("microphone opened");
         *held(&STAGE[N].failure) = Some(failure);
@@ -728,6 +735,7 @@ impl<const N: usize> Input for Plug<N> {
                 capacity_frames: 24_000,
             },
             origin,
+            joined,
         };
         let ear = Ear {
             origin,
@@ -763,7 +771,8 @@ impl<const N: usize> Input for Plug<N> {
         }
         let captured = STAGE[N].captured();
         let (run, frame) = STAGE[N].number(captured, self.origin);
-        (!STAGE[N].unplaced.load(SeqCst)).then(|| Captured {
+        let unplaced = STAGE[N].unplaced.load(SeqCst) || STAGE[N].is_deaf();
+        (!unplaced).then(|| Captured {
             run,
             moment: Moment {
                 frame: frame as f64,
@@ -779,6 +788,9 @@ impl<const N: usize> Input for Plug<N> {
 
 impl<const N: usize> Drop for Plug<N> {
     fn drop(&mut self) {
+        if let Some(heard) = &self.joined {
+            held(&STAGE[N].unit).leave(heard);
+        }
         STAGE[N].note("microphone closed");
     }
 }

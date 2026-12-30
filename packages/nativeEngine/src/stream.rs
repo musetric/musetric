@@ -673,7 +673,7 @@ impl OutputThread {
             underruns: stream.all_underruns(),
         };
         let stood = stream.stood.or_else(|| stream.heard_when_lost());
-        self.leave(&stream.audio, stood);
+        self.leave::<O>(&stream.audio, stood);
         let met = failed
             .as_ref()
             .map_or_default(|(_, change)| self.meet_change(*change, stood));
@@ -692,8 +692,11 @@ impl OutputThread {
         self.open_again(closed, found.meeting(met))
     }
 
-    fn leave(&self, audio: &AudioThread, stand: Option<f64>) {
+    fn leave<O: Output>(&self, audio: &AudioThread, stand: Option<f64>) {
         audio.leave_turn(stand);
+        if audio.microphone_had_take() {
+            O::end_take();
+        }
         if let Ok(mut data) = self.data.lock() {
             data.control.close_output();
         }
@@ -775,7 +778,7 @@ impl OutputThread {
             heard: stream.heard,
             underruns: stream.all_underruns(),
         };
-        self.leave(&stream.audio, None);
+        self.leave::<O>(&stream.audio, None);
         self.route.stop_listening();
         let met = Met {
             stopped: self.stop_for(DeviceChange::TakenOver, None),
