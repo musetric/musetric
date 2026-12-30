@@ -17,10 +17,11 @@ export const ProjectHomeButton: FC = () => {
         sx={{
           p: 0.5,
           '@media (any-pointer: coarse)': {
-            width: 44,
-            height: 44,
-            mx: '-10px',
-            '&::after': { content: '""', position: 'absolute', inset: 0 },
+            '&::after': {
+              content: '""',
+              position: 'absolute',
+              inset: '-12px',
+            },
           },
         }}
       >

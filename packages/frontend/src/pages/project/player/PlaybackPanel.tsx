@@ -9,6 +9,7 @@ import { SpectrogramViewToggle } from '../buttons/viewToggle/SpectrogramViewTogg
 import { LoopButton } from '../loop/LoopButton.js';
 import { LoopCountOverMicrophone } from '../loop/LoopCount.js';
 import { MixButton } from '../mix/MixButton.js';
+import { blockGap, groupGap } from '../pageDistances.js';
 import { PlayerProgress } from './PlayerProgress.js';
 import { singleRowMinWidth } from './singleRow.js';
 
@@ -22,7 +23,7 @@ const phoneRowSx = (theme: Theme) => ({
   flexDirection: 'row',
   alignItems: 'center',
   justifyContent: 'space-between',
-  columnGap: 1,
+  gap: groupGap,
   [theme.breakpoints.up(singleRowMinWidth)]: {
     display: 'contents',
     '& .MuiToggleButton-root': { minWidth: 68 },
@@ -30,7 +31,7 @@ const phoneRowSx = (theme: Theme) => ({
 });
 
 export const PlaybackPanel: FC = () => (
-  <Stack sx={{ width: '100%', position: 'relative' }}>
+  <Stack sx={{ width: '100%', position: 'relative', gap: blockGap }}>
     <LoopCountOverMicrophone />
     <PlayerProgress />
     <Box
@@ -38,8 +39,7 @@ export const PlaybackPanel: FC = () => (
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'stretch',
-        rowGap: 1,
-        columnGap: 1,
+        gap: groupGap,
         [theme.breakpoints.up(singleRowMinWidth)]: {
           display: 'grid',
           alignItems: 'center',

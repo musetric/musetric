@@ -22,6 +22,7 @@ import { LoopClosing, useClosedLoop } from '../loop/LoopClosing.js';
 import { LoopTries } from '../loop/LoopTries.js';
 import { loopTriesHeight } from '../loop/LoopTriesOnPicture.js';
 import { oneLineScreen } from '../mix/rowLayout.js';
+import { groupGap } from '../pageDistances.js';
 import { useProjectStore } from '../store.js';
 import { useSeekDrag } from './useSeekDrag.js';
 
@@ -110,7 +111,7 @@ const SongProgress: FC<SongProgressProps> = (props) => {
         alignItems: 'center',
         flexGrow: 1,
         minWidth: 0,
-        gap: 2,
+        gap: 3.5,
       }}
     >
       <Typography
@@ -124,7 +125,7 @@ const SongProgress: FC<SongProgressProps> = (props) => {
       />
       <Box
         ref={ref}
-        sx={{ flexGrow: 1, mx: 1.5, position: 'relative', display: 'flex' }}
+        sx={{ flexGrow: 1, position: 'relative', display: 'flex' }}
       >
         <Slider
           ref={sliderRef}
@@ -171,9 +172,8 @@ export const PlayerProgress: FC = () => {
   return (
     <Stack
       sx={{
-        gap: 1,
-        mb: 1,
-        [oneLineScreen]: { flexDirection: 'row', alignItems: 'end', mb: 0 },
+        gap: groupGap,
+        [oneLineScreen]: { flexDirection: 'row', alignItems: 'end' },
       }}
     >
       {looping && fixed && !pictureOpen && (
