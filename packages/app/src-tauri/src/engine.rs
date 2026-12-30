@@ -159,10 +159,8 @@ impl Page for PageChannel {
             "type": "clock",
             "frame": clock.frame,
             "nanos": clock.nanos,
-            "written": clock.written,
-            "readNanos": clock.read_nanos,
+            "aheadFrames": clock.ahead,
             "xruns": clock.xruns,
-            "bufferFrames": clock.buffer_frames,
             "burstFrames": clock.burst_frames,
             "processed": clock.processed,
         });

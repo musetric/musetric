@@ -164,6 +164,7 @@ mod tests {
         nanos: 2_000_000_000,
         written: 48_000.0,
         read_nanos: 2_000_000_000,
+        ahead: 0.0,
         xruns: 0,
         allocations: 0,
         buffer_frames: 0,

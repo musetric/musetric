@@ -121,7 +121,6 @@ export const createStageOutputClock = (
       open: noop,
       close: noop,
       update: noop,
-      reopen: noop,
     },
     renders: () =>
       native ? renderNative() : performance.now() >= standsUntilMs,

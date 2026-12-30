@@ -40,7 +40,6 @@ const createStage = async () => {
     port: commands.port2,
     onOpened: () => undefined,
     onClock: () => undefined,
-    onReopened: () => undefined,
   });
   const page = playerChannel.outbound(commands.port1);
   const booted = new Promise<void>((resolve) => {

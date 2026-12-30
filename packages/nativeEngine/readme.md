@@ -248,10 +248,12 @@ on three threads of its own beside the platform's audio thread:
   leaves the messenger the clock and the report under one lock, so the page never
   reads a clock on the wrong side of a return. It sleeps and is never parked: on
   Windows a park with a timeout ends on a tick of the system's timer, after 16 ms,
-  and a seek waits for two of them. Once the stream rests, the clock posted every
-  100 ms is the last one again, and the page takes such a repeat for no reading:
-  its delay is the largest of the last readings, and the repeats of one low reading
-  would push the others out, by as much as the readings swing with a burst.
+  and a seek waits for two of them. `Clock::ahead` is how far the output is filled
+  past the place heard right after a burst: the most of the last 500 readings,
+  some 10 s. Until the next burst it falls by a whole one, 33 ms on the power
+  saving path of the Galaxy S24. The page gets a clock every 100 ms, which is
+  three such bursts, so out of its own readings it would take one point between
+  two bursts, always the same, for the delay.
 
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.

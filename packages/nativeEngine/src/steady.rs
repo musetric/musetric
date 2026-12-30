@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use crate::output::{Position, frames_to_f64, nanos_to_frames};
 
 const READINGS: usize = 100;
+const AHEAD_READINGS: usize = 500;
 const LONG_BURST_FRAMES: f64 = 960.0;
 const CALM_NANOS: i64 = 100_000_000;
 const LONGEST_CLIMB_NANOS: i64 = 500_000_000;
@@ -13,6 +14,7 @@ pub(crate) struct Steady {
     last: Option<(i64, i64)>,
     began: Option<i64>,
     calm_since: i64,
+    aheads: VecDeque<f64>,
 }
 
 impl Steady {
@@ -27,6 +29,7 @@ impl Steady {
                 .is_none_or(|mean| (reading - mean).abs() > burst)
             {
                 self.readings.clear();
+                self.aheads.clear();
                 self.calm_since = position.written_nanos;
             }
             if self.readings.len() == READINGS {
@@ -37,6 +40,18 @@ impl Steady {
         }
         self.mean()
             .map_or(frames_to_f64(position.frame), |mean| mean + sounds)
+    }
+
+    pub(crate) fn most_ahead(&mut self, ahead: f64) -> f64 {
+        if self.aheads.len() == AHEAD_READINGS {
+            self.aheads.pop_front();
+        }
+        self.aheads.push_back(ahead);
+        self.aheads.iter().copied().fold(0.0, f64::max)
+    }
+
+    pub(crate) fn forget_aheads(&mut self) {
+        self.aheads.clear();
     }
 
     pub(crate) const fn calm(&self, now: i64) -> bool {
@@ -62,7 +77,7 @@ impl Steady {
 #[cfg(test)]
 mod tests {
     use super::Steady;
-    use crate::output::{Position, nanos_to_frames};
+    use crate::output::{Position, frames_to_f64, nanos_to_frames};
 
     const PERIOD: i64 = 20_000_000;
 
@@ -99,6 +114,41 @@ mod tests {
             (moved - 314.0).abs() < 0.01,
             "a true move came as {moved} ms"
         );
+    }
+
+    #[test]
+    fn tells_how_far_ahead_an_output_is_filled_whatever_the_moment_of_the_reading() {
+        const BURST: i64 = 1_600;
+        const MOST_AHEAD: i64 = 7_392;
+        const READING_FRAMES: i64 = 973;
+        for phase in [0, 400, 800, 1_200] {
+            let mut steady = Steady::default();
+            let mut least = f64::MAX;
+            let mut told = 0.0;
+            for step in 0..200 {
+                let heard = phase + step * READING_FRAMES;
+                let ahead = frames_to_f64(MOST_AHEAD - heard % BURST);
+                least = least.min(ahead);
+                told = steady.most_ahead(ahead);
+            }
+            let filled = frames_to_f64(MOST_AHEAD);
+            assert!(filled - least > 1_500.0, "the readings stand at {least}");
+            assert!(
+                filled - told < 48.0,
+                "from {phase} the output is {told} ahead"
+            );
+        }
+    }
+
+    #[test]
+    fn follows_an_output_that_is_filled_further_and_forgets_one_that_moved() {
+        let mut steady = Steady::default();
+        steady.follow(&told(0, 30), 960.0);
+        assert_eq!(steady.most_ahead(1_088.0), 1_088.0);
+        assert_eq!(steady.most_ahead(1_343.0), 1_343.0);
+        assert_eq!(steady.most_ahead(1_100.0), 1_343.0);
+        steady.follow(&told(1, 130), 960.0);
+        assert_eq!(steady.most_ahead(1_100.0), 1_100.0);
     }
 
     #[test]
