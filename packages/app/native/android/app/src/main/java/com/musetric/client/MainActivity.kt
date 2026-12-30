@@ -33,9 +33,12 @@ class MainActivity : TauriActivity() {
   }
 
   fun meetDeadPage(webView: WebView) {
-    pageDead = true
     deadPageUrl = webView.url
-    NativeEngine.losePage()
+    NativeEngine.losePage(::renewPage)
+  }
+
+  private fun renewPage() {
+    pageDead = true
     if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
       recreate()
     }
@@ -58,10 +61,13 @@ class MainActivity : TauriActivity() {
     finished.destroy()
   }
 
-  private fun loadDeadPage(webView: WebView) {
+  override fun onWebViewHistoryChanged(webView: WebView) {
+    super.onWebViewHistoryChanged(webView)
     val url = deadPageUrl ?: return
     deadPageUrl = null
-    webView.post { webView.post { webView.loadUrl(url) } }
+    if (url != webView.url) {
+      webView.loadUrl(url)
+    }
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -77,6 +83,5 @@ class MainActivity : TauriActivity() {
     attachSystemBack(this, webView)
     attachSystemGestures(webView)
     receivedSongs.attach(webView)
-    loadDeadPage(webView)
   }
 }

@@ -192,13 +192,14 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   alive.
 - Android closes an app whose `WebViewClient` doesn't answer `onRenderProcessGone`,
   and the client is wry's. `src-tauri/.cargo/config.toml` gives wry's build that
-  method, which calls `meetDeadPage` of `MainActivity.kt`: the engine closes by the
-  `pageGone` order, and the activity is made anew, since a WebView can't be used after
-  its process, at once in front and otherwise when the app comes back. Its new page
-  loads the old one's address after the one that wry loads first. The hidden page
-  answers for itself. `EnginePlugin` outlives the activity, so it listens to the
-  system through the application and asks for the microphone through the activity
-  that is shown.
+  method, which calls `meetDeadPage` of `MainActivity.kt`. A WebView can't be used
+  after its process, so the activity is made anew, and its page goes on to the address
+  of the old one. In the background this waits until the app comes back. It always
+  waits until the engine has closed: wry keeps only eight messages for the main
+  thread, the events of an open engine fill them while the activity is made, and the
+  main thread would then wait for itself. The hidden page answers for itself.
+  `EnginePlugin` outlives the activity, so it listens to the system through the
+  application and asks for the microphone through the activity that is shown.
 - An app without the native engine, on Linux always, records as a browser
   does: the page captures through `getUserMedia` of its WebView.
 - On Windows the app grants the microphone to the embedded host's origin in

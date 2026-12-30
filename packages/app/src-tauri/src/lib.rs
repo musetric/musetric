@@ -26,7 +26,12 @@ mod assets;
 mod blocking;
 #[cfg(desktop)]
 mod closing;
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "ios"))]
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "android"
+))]
 mod dead_page;
 #[cfg(desktop)]
 mod download;

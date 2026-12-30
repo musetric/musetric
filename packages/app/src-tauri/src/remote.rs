@@ -13,12 +13,12 @@ use musetric_native_engine::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{
-    AppHandle, Manager, Runtime, async_runtime,
+    AppHandle, Manager, Runtime,
     ipc::Channel,
     plugin::{Builder, PluginHandle, TauriPlugin},
 };
 
-use crate::engine;
+use crate::{MAIN_WINDOW, dead_page};
 
 const PLUGIN_NAME: &str = "remote";
 const PLUGIN_PACKAGE: &str = "com.musetric.client";
@@ -75,8 +75,10 @@ impl Order {
                 Ok(())
             }
             Self::PageGone => {
-                log::error!("the page's process ended, and the page is loaded again");
-                async_runtime::spawn(engine::close_without_page(app.clone()));
+                log::error!("the page's process ended");
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                    dead_page::follow(window.as_ref());
+                }
                 Ok(())
             }
         }
@@ -149,4 +151,8 @@ pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, remote: Remote) -> Result<(
 
 pub(crate) fn release<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     run(app, "release", json!({}))
+}
+
+pub(crate) fn renew_page<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    run(app, "renewPage", json!({}))
 }
