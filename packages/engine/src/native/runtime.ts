@@ -58,7 +58,6 @@ export type NativeRuntimeOptions = {
   port: PlayerPort;
   onOpened: (opened: NativeOpened) => void;
   onClock: (clock: NativeClock) => void;
-  onReopened: () => void;
 };
 
 export const createNativeRuntime = (options: NativeRuntimeOptions) => {
@@ -135,7 +134,6 @@ export const createNativeRuntime = (options: NativeRuntimeOptions) => {
       options.onClock(event);
     } else if (event.type === 'reopened') {
       console.info('The native engine opened its output again:', event.report);
-      options.onReopened();
     } else if (event.type === 'closed') {
       console.info('The native engine found no output:', event.reason);
       port.methods.outputClosed();
