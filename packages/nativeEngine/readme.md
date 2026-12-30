@@ -952,6 +952,9 @@ any other failure with its reason, so that the page can say each in its own word
   9RT), 0 on an iPhone, whose session counts it all. A voice later than `request.most_frames`, or one whose
   delay is unknown, is refused, and its input closed: the voice is heard only once
   its delay passed.
+- A delay is too late only when it stays so for 2 s, wherever it is judged. Till then
+  the voice is silent and nothing is told: after a stall of the phone the output tells
+  a delay of 70 ms and more for up to a second, and its own again after that.
 
 Then it follows the voice every 20 ms:
 
@@ -961,9 +964,10 @@ Then it follows the voice every 20 ms:
   hears no voice until its route is known. A route that is refused mutes it and
   closes its input, so no microphone stays open that nothing hears, and it waits as
   at the opening: the next headphones open the input again and tell its delay. A
-  delay that grew past the rule after a wider buffer keeps it muted, with the reason
-  in `state()`; while it is muted so, its delay is checked again every 20 ms, so a
-  delay that was unknown for a moment, or came back under the rule, unmutes it.
+  delay that stays past the rule on a new opening does the same, with the reason in
+  `state()`: the next opening of the output is judged anew. While the voice is muted
+  for a delay that is unknown, the delay is read again every 20 ms, so one unknown
+  for a moment unmutes it.
 - `request.changed` is told the state when the voice is muted or heard again, when
   the kind of its refusal changes, and when a new opening of the output brings a new
   delay; a check that only finds the same refusal again tells nothing.
@@ -1099,7 +1103,8 @@ any other as another kind.
   headphones play the voice and tell its delay, a voice opened on any other output
   waits muted with no input open, tells each new kind of output and is heard once
   headphones come, and an input that cannot open then is told, a voice later than
-  its rule or of an unknown delay is refused unheard and its input closed, an input
+  its rule or of an unknown delay is refused unheard and its input closed, one that is
+  late only for a second is heard with nothing told, an input
   that stands behind is opened again, a new
   output that is the speaker is silent from its first call until headphones come
   back, with its input closed meanwhile and opened again by the headphones, with

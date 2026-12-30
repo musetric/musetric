@@ -241,7 +241,7 @@ export const createEngineMonitoring = (
   };
 
   const openVoice = async () => {
-    if (!bridge || isMonitoring(store.get())) {
+    if (!bridge || (isMonitoring(store.get()) && canHearVoice(store.get()))) {
       return;
     }
     await start(bridge);

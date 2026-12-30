@@ -33,7 +33,7 @@ use musetric_native_engine::{
 
 use crate::monitoring::kind_of;
 
-const STAGES: usize = 196;
+const STAGES: usize = 197;
 const SLOW_REOPENING: usize = 107;
 const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);

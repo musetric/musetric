@@ -269,6 +269,22 @@ describe('the voice in the headphones', () => {
     expect(canHearVoice(stand.store.get())).toBe(true);
   });
 
+  it('tries a voice again that came back too late', async () => {
+    const stand = openStand();
+    const opened = stand.monitoring.setPercent(70);
+    await stand.answer(0, heard);
+    await opened;
+    stand.tell({ type: 'monitoring', opening: 1, muted: late });
+    expect(canHearVoice(stand.store.get())).toBe(false);
+    const again = stand.monitoring.open();
+    await stand.answer(1, heard);
+    await again;
+    expect(stand.store.get()).toMatchObject({
+      monitoring: heardState,
+      monitorPercent: 70,
+    });
+  });
+
   it('opens the voice silent during a calibration', async () => {
     const stand = openStand();
     stand.store.update((state) => {
