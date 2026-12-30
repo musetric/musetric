@@ -1,6 +1,7 @@
 use super::{
     analysis::{Peak, Verdict, verdict},
     frames::{to_f64, to_index, to_sample},
+    purity::tone_share,
     schedule::{CLICK_COUNT, CLICK_FREQUENCY, longest_window},
 };
 use crate::{band_pass::BandPass, render::js_round};
@@ -74,18 +75,23 @@ impl Quiet {
     }
 }
 
-fn mean_level(levels: &[f32]) -> f64 {
-    let sum: f64 = levels.iter().map(|level| f64::from(*level)).sum();
-    if levels.is_empty() {
+fn level(sample: f32) -> f64 {
+    f64::from(sample).abs()
+}
+
+fn mean_level(sound: &[f32]) -> f64 {
+    let sum: f64 = sound.iter().copied().map(level).sum();
+    if sound.is_empty() {
         0.0
     } else {
-        sum / to_f64(levels.len())
+        sum / to_f64(sound.len())
     }
 }
 
 struct Window {
     click_frame: f64,
-    levels: Vec<f32>,
+    sample_rate: f64,
+    sound: Vec<f32>,
     level_sum: f64,
     peak_offset: usize,
     peak_value: f64,
@@ -95,10 +101,11 @@ struct Window {
 }
 
 impl Window {
-    fn new(capacity: usize) -> Self {
+    fn new(sample_rate: f64) -> Self {
         Self {
             click_frame: 0.0,
-            levels: Vec::with_capacity(capacity),
+            sample_rate,
+            sound: Vec::with_capacity(longest_window(sample_rate)),
             level_sum: 0.0,
             peak_offset: 0,
             peak_value: 0.0,
@@ -110,8 +117,8 @@ impl Window {
 
     fn reset(&mut self, click_frame: f64, length: usize) {
         self.click_frame = click_frame;
-        self.levels.clear();
-        self.levels.resize(length, 0.0);
+        self.sound.clear();
+        self.sound.resize(length, 0.0);
         self.level_sum = 0.0;
         self.peak_offset = 0;
         self.peak_value = 0.0;
@@ -122,18 +129,20 @@ impl Window {
 
     fn onset_offset(&self) -> usize {
         let threshold = self.peak_value * ONSET_RATIO;
-        self.levels[..self.peak_offset]
+        self.sound[..self.peak_offset]
             .iter()
-            .position(|level| f64::from(*level) >= threshold)
+            .position(|sample| level(*sample) >= threshold)
             .unwrap_or(self.peak_offset)
     }
 
     fn peak(&self) -> Peak {
+        let onset = self.onset_offset();
         Peak {
             click_frame: self.click_frame,
-            onset_frame: self.click_frame + to_f64(self.onset_offset()),
+            onset_frame: self.click_frame + to_f64(onset),
             peak_value: self.peak_value,
-            noise_value: mean_level(&self.levels),
+            noise_value: mean_level(&self.sound),
+            tone: tone_share(&self.sound[onset..], self.sample_rate),
         }
     }
 
@@ -142,17 +151,19 @@ impl Window {
         if onset == 0 {
             return None;
         }
-        let lead = mean_level(&self.levels[..onset]);
+        let lead = mean_level(&self.sound[..onset]);
+        let so_far = to_index(filled).min(self.sound.len());
         let rising = Peak {
             click_frame: self.click_frame,
             onset_frame: self.click_frame + to_f64(onset),
             peak_value: self.peak_value,
             noise_value: lead,
+            tone: tone_share(&self.sound[onset..so_far], self.sample_rate),
         };
         if verdict(&rising) == Verdict::Missed {
             return None;
         }
-        let length = to_f64(self.levels.len());
+        let length = to_f64(self.sound.len());
         Some(Peak {
             noise_value: (self.level_sum + lead * (length - filled)) / length,
             ..rising
@@ -187,12 +198,11 @@ pub struct Detector {
 impl Detector {
     #[must_use]
     pub fn new(sample_rate: f64) -> Self {
-        let capacity = longest_window(sample_rate);
         Self {
             sample_rate,
             click_frames: [0.0; CLICK_COUNT],
             end_frame: 0.0,
-            windows: (0..CLICK_COUNT).map(|_| Window::new(capacity)).collect(),
+            windows: (0..CLICK_COUNT).map(|_| Window::new(sample_rate)).collect(),
             band_pass: click_band(sample_rate),
             quiet: Quiet::new(sample_rate),
             level_period: js_round(LEVEL_PERIOD_SECONDS * sample_rate),
@@ -328,7 +338,8 @@ impl Detector {
         if !sample.is_finite() {
             return Step::Fail;
         }
-        let value = self.band_pass.filter(f64::from(sample)).abs();
+        let heard = self.band_pass.filter(f64::from(sample));
+        let value = heard.abs();
         self.quiet.add(value);
         self.send_level(frame, value);
         self.advance_click_index(frame);
@@ -343,8 +354,8 @@ impl Detector {
             return Step::Finish;
         }
         let offset = to_index(frame - click.click_frame);
-        if let Some(level) = click.levels.get_mut(offset) {
-            *level = to_sample(value);
+        if let Some(kept) = click.sound.get_mut(offset) {
+            *kept = to_sample(heard);
         }
         click.level_sum += value;
         click.block_peak_value = click.block_peak_value.max(value);
