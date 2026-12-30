@@ -25,7 +25,7 @@ use crate::{
 const WATCH_PERIOD: Duration = Duration::from_millis(100);
 const ASK_PERIOD: Duration = Duration::from_secs(1);
 const PAGE_LIMIT: Duration = Duration::from_secs(10);
-const FLUSH_LIMIT: Duration = Duration::from_secs(1);
+const FLUSH_LIMIT: Duration = Duration::from_millis(1_500);
 pub(crate) const END_LIMIT: Duration = Duration::from_secs(2);
 const STORE_LIMIT_FRAMES: u64 = 10 * SAMPLE_RATE as u64;
 
@@ -168,12 +168,11 @@ struct Running {
 
 impl Running {
     fn tell_end(&self) {
-        let closer = if self.closed.is_some() {
-            "the limit of 1 s"
+        if self.closed.is_some() {
+            self.tell_drain(&name_limit(FLUSH_LIMIT));
         } else {
-            "its drain"
-        };
-        self.tell_drain(closer);
+            self.tell_drain("its drain");
+        }
     }
 
     fn tell_drain(&self, closer: &str) {
@@ -483,7 +482,7 @@ impl Recorder {
             if running.closed.is_none() && waited >= FLUSH_LIMIT {
                 self.close_at_limit();
             } else if waited >= END_LIMIT {
-                self.end_at_limit("the limit of 2 s");
+                self.end_at_limit(END_LIMIT);
             }
             return;
         }
@@ -496,7 +495,7 @@ impl Recorder {
 
     fn close_at_limit(&mut self) {
         match self.links.audio.close_take() {
-            Closing::Idle => self.end_at_limit("the limit of 1 s"),
+            Closing::Idle => self.end_at_limit(FLUSH_LIMIT),
             Closing::Drained { passed } => tell_passed(passed),
             Closing::Closed { passed, kept } => {
                 tell_passed(passed);
@@ -507,9 +506,9 @@ impl Recorder {
         }
     }
 
-    fn end_at_limit(&mut self, limit: &str) {
+    fn end_at_limit(&mut self, limit: Duration) {
         for running in &self.takes {
-            running.tell_drain(limit);
+            running.tell_drain(&name_limit(limit));
         }
         self.finish(|_| true);
     }
@@ -557,11 +556,14 @@ impl Links {
     }
 }
 
+fn name_limit(limit: Duration) -> String {
+    format!("the limit of {} s", limit.as_secs_f64())
+}
+
 fn tell_passed(passed: usize) {
     if passed > 0 {
-        log::info!(
-            "the limit of 1 s passed {passed} frames that the microphone had given to the take"
-        );
+        let limit = name_limit(FLUSH_LIMIT);
+        log::info!("{limit} passed {passed} frames that the microphone had given to the take");
     }
 }
 
