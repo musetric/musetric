@@ -11,7 +11,10 @@ use musetric_native_engine::{
 };
 
 use crate::{
-    fake::{OUTPUT_LAG, STAGE, Studio, UNPLUGGED, held, wait_for, wait_in_song},
+    fake::{
+        BUILT_IN_SPEAKER, OUTPUT_LAG, STAGE, Studio, TAKEN_OVER, UNPLUGGED, held,
+        move_the_output_by, wait_for, wait_in_song,
+    },
     monitoring::{
         Heard, Mouth, SOME_ROUTE_READS, SPEAKER, WIRED, hears, kind_of, mouths, openings, put_on,
         request, rests, wait_for_sound,
@@ -95,6 +98,12 @@ fn wait_for_rest<const N: usize>(count: usize) {
     });
 }
 
+fn wait_for_the_closed_voice<const N: usize>(count: usize) {
+    wait_for("the closed voice", || {
+        (mouths::<N>() == (count, count)).then_some(())
+    });
+}
+
 fn press_play<const N: usize>(studio: &Studio<N>) {
     let pressed = studio.press_play(OUTPUT_LAG as f64, 0.0);
     pressed.expect("the song plays");
@@ -143,9 +152,7 @@ fn lets_the_output_rest_under_a_cover_and_opens_it_once_after() {
     let (studio, voice) = hear_oneself::<175>();
     studio.native.monitoring().cover_app(true);
     wait_for_rest::<175>(1);
-    wait_for("the closed voice", || {
-        (mouths::<175>() == (1, 1)).then_some(())
-    });
+    wait_for_the_closed_voice::<175>(1);
     blink(&studio);
     studio.native.monitoring().cover_app(true);
     outputs::<175>(1, 1);
@@ -207,6 +214,132 @@ fn comes_back_with_a_play_that_meets_the_voice_as_it_goes() {
         remote.pause().expect("the pause is sent");
     }
     voice.is_kept();
+}
+
+fn play_with_a_refused_microphone<const N: usize>(studio: &Studio<N>, voice: &Voice) {
+    studio.native.monitoring().cover_app(true);
+    wait_for_the_closed_voice::<N>(mouths::<N>().0);
+    thread::sleep(SOME_ROUTE_READS);
+    let before = openings::<N>();
+    STAGE[N].unit_refuses_input.store(true, SeqCst);
+    let played = studio.native.remote().play();
+    played.expect("the play is sent");
+    wait_for_the_opening::<N>(before + 2);
+    let from = STAGE[N].played_frames();
+    thread::sleep(SOME_ROUTE_READS);
+    assert!(STAGE[N].played_frames() > from, "the song does not play");
+    assert_eq!(openings::<N>(), before + 2, "it was refused twice");
+    assert!(!hears::<N>());
+    voice.is_kept();
+    voice.tells(&[]);
+}
+
+fn is_ended(voice: &Voice) {
+    let reason = voice.gone.recv_timeout(Duration::from_secs(5));
+    let told = reason.expect("the refusal is told");
+    assert!(told.contains("does not start"), "{told}");
+}
+
+#[test]
+fn plays_on_with_a_microphone_refused_under_a_cover_and_asks_once_more_in_front() {
+    let (studio, voice) = hear_oneself::<191>();
+    for refused_in_front in [false, true] {
+        play_with_a_refused_microphone(&studio, &voice);
+        let before = openings::<191>();
+        STAGE[191]
+            .unit_refuses_input
+            .store(refused_in_front, SeqCst);
+        studio.native.monitoring().cover_app(false);
+        if refused_in_front {
+            is_ended(&voice);
+            continue;
+        }
+        wait_for_sound::<191>();
+        thread::sleep(SOME_ROUTE_READS);
+        assert_eq!(openings::<191>(), before + 1, "the output opened again");
+        voice.is_kept();
+        voice.tells(&[]);
+        let paused = studio.native.remote().pause();
+        paused.expect("the pause is sent");
+    }
+}
+
+#[test]
+fn opens_once_in_front_after_a_refusal_and_a_pause_under_a_cover() {
+    let (studio, voice) = hear_oneself::<192>();
+    play_with_a_refused_microphone(&studio, &voice);
+    let rested = rests::<192>();
+    let paused = studio.native.remote().pause();
+    paused.expect("the pause is sent");
+    wait_for_rest::<192>(rested + 1);
+    STAGE[192].unit_refuses_input.store(false, SeqCst);
+    let before = openings::<192>();
+    outputs::<192>(before, rested + 1);
+    studio.native.monitoring().cover_app(false);
+    wait_for_sound::<192>();
+    outputs::<192>(before + 1, rested + 1);
+    voice.is_kept();
+    voice.tells(&[]);
+}
+
+#[test]
+fn waits_for_headphones_pulled_after_a_refusal_under_a_cover() {
+    let (studio, voice) = hear_oneself::<193>();
+    play_with_a_refused_microphone(&studio, &voice);
+    STAGE[193].unit_refuses_input.store(false, SeqCst);
+    move_the_output_by::<193>(TAKEN_OVER, BUILT_IN_SPEAKER);
+    thread::sleep(SOME_ROUTE_READS);
+    voice.tells(&[Refusal::Output(OutputKind::Speaker)]);
+    studio.native.monitoring().cover_app(false);
+    thread::sleep(SOME_ROUTE_READS);
+    assert!(!hears::<193>(), "the speaker opened with the microphone");
+    voice.tells(&[]);
+    put_on::<193>(WIRED);
+    STAGE[193].lose_output_by(TAKEN_OVER);
+    wait_for_sound::<193>();
+    voice.is_kept();
+}
+
+fn wait_for_the_refusal<const N: usize>() {
+    wait_for("the opening that is refused", || {
+        STAGE[N].refusing.load(SeqCst).then_some(())
+    });
+}
+
+#[test]
+fn counts_a_refusal_by_the_moment_of_its_opening() {
+    let (studio, voice) = hear_oneself::<194>();
+    let monitoring = studio.native.monitoring();
+    monitoring.cover_app(true);
+    wait_for_rest::<194>(1);
+    STAGE[194].unit_refuses_input.store(true, SeqCst);
+    STAGE[194].refusal_held.store(true, SeqCst);
+    let played = studio.native.remote().play();
+    played.expect("the play is sent");
+    wait_for_the_refusal::<194>();
+    monitoring.cover_app(false);
+    thread::sleep(LONGER_THAN_A_BLINK);
+    STAGE[194].unit_refuses_input.store(false, SeqCst);
+    STAGE[194].refusal_held.store(false, SeqCst);
+    wait_for_sound::<194>();
+    outputs::<194>(4, 2);
+    voice.is_kept();
+    voice.tells(&[]);
+}
+
+#[test]
+fn ends_a_voice_refused_in_front_though_a_cover_came_before_the_answer() {
+    let (studio, voice) = hear_oneself::<195>();
+    press_play(&studio);
+    wait_for_the_song(&studio);
+    STAGE[195].unit_refuses_input.store(true, SeqCst);
+    STAGE[195].refusal_held.store(true, SeqCst);
+    STAGE[195].lose_output_by(TAKEN_OVER);
+    wait_for_the_refusal::<195>();
+    studio.native.monitoring().cover_app(true);
+    thread::sleep(COVERED);
+    STAGE[195].refusal_held.store(false, SeqCst);
+    is_ended(&voice);
 }
 
 fn wait_for_the_opening<const N: usize>(count: usize) {
@@ -333,9 +466,7 @@ fn leaves_and_comes_back_in_a_playing_song_with_no_opening() {
     wait_for_the_song(&studio);
     monitoring.cover_app(true);
     monitoring.leave_app(true);
-    wait_for("the closed voice", || {
-        (mouths::<182>() == (1, 1)).then_some(())
-    });
+    wait_for_the_closed_voice::<182>(1);
     outputs::<182>(1, 0);
     monitoring.leave_app(false);
     thread::sleep(COVERED);

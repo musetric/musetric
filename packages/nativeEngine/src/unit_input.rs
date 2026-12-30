@@ -1,4 +1,4 @@
-use std::{mem, num::NonZeroI32, sync::Arc};
+use std::{num::NonZeroI32, sync::Arc, time::Instant};
 
 use crate::{monitoring::OutputKind, output::Failure};
 
@@ -32,14 +32,15 @@ struct Opened {
     kind: OutputKind,
     failure: Failure,
     wanted: Wanted,
-    refuses_voice: bool,
+    at: Instant,
+    refused_at: Option<Instant>,
 }
 
 pub struct UnitInput<H> {
     listeners: [Option<Listener<H>>; LISTENERS],
     awaited: Option<Awaited>,
     opened: Option<Opened>,
-    refuses_voice: bool,
+    refused_at: Option<Instant>,
     hears: NonZeroI32,
     unheard: NonZeroI32,
 }
@@ -51,7 +52,7 @@ impl<H> UnitInput<H> {
             listeners: [None, None],
             awaited: None,
             opened: None,
-            refuses_voice: false,
+            refused_at: None,
             hears,
             unheard,
         }
@@ -70,6 +71,14 @@ impl<H> UnitInput<H> {
 
     pub fn forget_voice(&mut self) {
         self.awaited = None;
+        if let Some(opened) = &mut self.opened {
+            opened.refused_at = None;
+        }
+    }
+
+    #[must_use]
+    pub fn refused_at(&self) -> Option<Instant> {
+        self.opened.as_ref()?.refused_at
     }
 
     #[must_use]
@@ -97,9 +106,9 @@ impl<H> UnitInput<H> {
     }
 
     pub fn open(&mut self, kind: OutputKind, failure: Failure) -> Wanted {
-        let refuses_voice = mem::take(&mut self.refuses_voice);
+        let refused_at = self.refused_at.take();
         let wanted = match self.wanted_on(kind) {
-            Wanted::Voice if refuses_voice => Wanted::Nothing,
+            Wanted::Voice if refused_at.is_some() => Wanted::Nothing,
             found => found,
         };
         if wanted == Wanted::Nothing && self.plays_voice_on(kind) {
@@ -109,7 +118,8 @@ impl<H> UnitInput<H> {
             kind,
             failure,
             wanted,
-            refuses_voice,
+            at: Instant::now(),
+            refused_at,
         });
         wanted
     }
@@ -124,8 +134,8 @@ impl<H> UnitInput<H> {
 
     pub fn fail_opening(&mut self, unit_is_new: bool) {
         let opened = self.opened.take();
-        self.refuses_voice =
-            unit_is_new && opened.is_some_and(|found| found.wanted == Wanted::Voice);
+        let refused = opened.filter(|found| unit_is_new && found.wanted == Wanted::Voice);
+        self.refused_at = refused.map(|found| found.at);
     }
 
     pub fn close(&mut self) {
@@ -145,7 +155,7 @@ impl<H> UnitInput<H> {
         if let Some(opened) = &self.opened {
             let asks = match ear {
                 Ear::Take => true,
-                Ear::Voice(_) if opened.refuses_voice => return Err(NOT_STARTED),
+                Ear::Voice(_) if opened.refused_at.is_some() => return Err(NOT_STARTED),
                 Ear::Voice(_) => plays_voice,
             };
             if asks && opened.wanted == Wanted::Nothing {

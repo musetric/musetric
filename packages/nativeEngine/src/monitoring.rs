@@ -196,6 +196,8 @@ pub trait FastInput: Sized {
 
     fn await_output(device_id: Option<&str>, usb_headphones: bool) -> Self::Awaited;
 
+    fn refused_at() -> Option<Instant>;
+
     fn open(
         device_id: Option<&str>,
         mode: InputMode,
@@ -263,11 +265,36 @@ struct Simulated {
     stall: Arc<Mutex<Option<u64>>>,
 }
 
+#[derive(Default)]
+struct Cover {
+    since: Option<Instant>,
+    until: Option<Instant>,
+}
+
+impl Cover {
+    fn change(&mut self, covered: bool) {
+        let now = Instant::now();
+        if !covered {
+            self.until.get_or_insert(now);
+            return;
+        }
+        if !self.holds(now, UNCOVERED) {
+            self.since = Some(now);
+        }
+        self.until = None;
+    }
+
+    fn holds(&self, at: Instant, after: Duration) -> bool {
+        self.since.is_some_and(|since| since <= at)
+            && self.until.is_none_or(|until| at < until + after)
+    }
+}
+
 struct Asked {
     level: AtomicU32,
     wet: AtomicU32,
     left: AtomicBool,
-    covered: AtomicBool,
+    cover: Mutex<Cover>,
 }
 
 impl Asked {
@@ -276,7 +303,7 @@ impl Asked {
             level: AtomicU32::new(1.0_f32.to_bits()),
             wet: AtomicU32::new(0.0_f32.to_bits()),
             left: AtomicBool::new(false),
-            covered: AtomicBool::new(false),
+            cover: Mutex::default(),
         }
     }
 
@@ -362,7 +389,6 @@ impl Monitoring {
                     closing,
                     report,
                     left: Cell::new(false),
-                    covered_at: Cell::new(None),
                     #[cfg(feature = "measure")]
                     simulated,
                 };
@@ -380,7 +406,12 @@ impl Monitoring {
     }
 
     pub fn cover_app(&self, covered: bool) {
-        self.asked.covered.store(covered, Ordering::Release);
+        let mut cover = self
+            .asked
+            .cover
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        cover.change(covered);
     }
 
     pub fn set_level(&self, level: f32) -> Result<(), String> {
@@ -591,7 +622,6 @@ struct MonitorThread {
     closing: Arc<AtomicBool>,
     report: Report<Result<OpenedMonitoring, Refusal>>,
     left: Cell<bool>,
-    covered_at: Cell<Option<Instant>>,
     #[cfg(feature = "measure")]
     simulated: Simulated,
 }
@@ -668,13 +698,23 @@ impl MonitorThread {
         self.shared.monitoring.store(true, Ordering::Release);
         let mut answered = false;
         let ended = loop {
+            let awaited = F::await_output(ask.device_id.as_deref(), ask.usb_headphones);
             let reason = self.hear::<F>(&ask, &mut answered);
-            if !self.left.get() {
+            let refused_at = F::refused_at();
+            drop(awaited);
+            if self.left.get() {
+                self.tell_opened(&ask, OpenedMonitoring::Muted(Refusal::Left), answered);
+                answered = true;
+            } else if reason.is_some()
+                && refused_at.is_some_and(|at| self.covers(at, Duration::ZERO))
+            {
+                log::info!(
+                    "the microphone was refused under a cover, the voice waits for the front"
+                );
+            } else {
                 break reason;
             }
-            self.tell_opened(&ask, OpenedMonitoring::Muted(Refusal::Left), answered);
-            answered = true;
-            if !self.wait_front() {
+            if !self.wait_front(&ask) {
                 break None;
             }
         };
@@ -683,9 +723,20 @@ impl MonitorThread {
         }
     }
 
-    fn wait_front(&self) -> bool {
+    fn wait_front(&self, ask: &Ask) -> bool {
         self.shared.voice_waits.store(true, Ordering::Release);
-        while (self.is_covered() || self.asked.left.load(Ordering::Acquire)) && !self.is_closing() {
+        let mut asks_at = Instant::now();
+        while !self.is_closing() {
+            let left = self.asked.left.load(Ordering::Acquire);
+            if !left && !self.covers(Instant::now(), Duration::ZERO) {
+                break;
+            }
+            if left {
+                self.tell_heard(ask, None, Some(Refusal::Left));
+            } else if Instant::now() >= asks_at {
+                self.waits_for_headphones(ask);
+                asks_at = Instant::now() + ROUTE_PERIOD;
+            }
             thread::park_timeout(PERIOD);
         }
         self.left.set(false);
@@ -693,7 +744,6 @@ impl MonitorThread {
     }
 
     fn hear<F: FastInput>(&self, ask: &Ask, answered: &mut bool) -> Option<String> {
-        let _awaited = F::await_output(ask.device_id.as_deref(), ask.usb_headphones);
         if !*answered && let Some(kind) = silent_route(ask) {
             self.tell_opened(ask, OpenedMonitoring::Muted(Refusal::Output(kind)), false);
             *answered = true;
@@ -785,7 +835,7 @@ impl MonitorThread {
         let mut waits = muted;
         let mut asks_at = Instant::now();
         let found = loop {
-            let covered = self.rests_covered();
+            let covered = self.rests_covered(UNCOVERED);
             if (waits || covered) && Instant::now() >= asks_at {
                 waits = self.waits_for_headphones(ask);
                 asks_at = Instant::now() + ROUTE_PERIOD;
@@ -822,18 +872,17 @@ impl MonitorThread {
         self.left.get() || self.is_closing()
     }
 
-    fn is_covered(&self) -> bool {
-        let covered = self.asked.covered.load(Ordering::Acquire);
-        if covered {
-            self.covered_at.set(Some(Instant::now()));
-        }
-        covered
+    fn covers(&self, at: Instant, after: Duration) -> bool {
+        self.asked
+            .cover
+            .lock()
+            .is_ok_and(|cover| cover.holds(at, after))
     }
 
-    fn rests_covered(&self) -> bool {
-        let lately = |at: Instant| at.elapsed() < UNCOVERED;
-        let covered = self.is_covered() || self.covered_at.get().is_some_and(lately);
-        covered && !self.shared.listening.load(Ordering::Acquire) && !self.sounding.plays()
+    fn rests_covered(&self, after: Duration) -> bool {
+        self.covers(Instant::now(), after)
+            && !self.shared.listening.load(Ordering::Acquire)
+            && !self.sounding.plays()
     }
 
     fn started(&self) -> Option<Started> {
@@ -873,7 +922,7 @@ impl MonitorThread {
                 self.shared.voice_waits.store(false, Ordering::Release);
                 return Ok(started);
             }
-            covered = covered && self.rests_covered();
+            covered = covered && self.rests_covered(UNCOVERED);
             self.shared.voice_waits.store(covered, Ordering::Release);
             if covered {
                 began = Instant::now();
@@ -1254,7 +1303,7 @@ impl MonitorThread {
                 self.take_back(voice);
                 return Parted::Ended(None);
             }
-            if self.rests_covered() {
+            if self.rests_covered(Duration::ZERO) {
                 self.take_back(voice);
                 return Parted::Muted(None);
             }

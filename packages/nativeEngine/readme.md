@@ -993,7 +993,10 @@ Then it follows the voice every 20 ms:
   the voice, and an output that opens for a Play or for a voice just asked for is not
   closed before it sounds. The voice comes back once the app has been uncovered for
   200 ms, since iOS uncovers it for 5 to 70 ms between two covers, or at once with a
-  Play, which opens the output once, with the voice. A voice of a left app waits for
+  Play, which opens the output once, with the voice. An output
+  that opened under a cover and did not start with the microphone plays on without it,
+  and the voice waits for the front with nothing told. There it asks for the microphone
+  once more, and a refusal in front ends it. A voice of a left app waits for
   both, `leave_app(false)` and `cover_app(false)`. Both may be said in any order and
   twice. Only iOS says it.
 
@@ -1101,7 +1104,7 @@ any other as another kind.
   not start with the microphone, a voice asked for while `current` reads the speaker
   opens no output there, and one asked for anew in playing headphones opens none
   either, a cover lets the output of a standing song rest and touches no playing song,
-  count, take, try or calibration, a route
+  count, take, try or calibration, a microphone refused under it is asked for in front, a route
   that cannot be asked mutes it, an input a call of the output and 4 bursts behind is no lag, an input opened
   again is muted until its delay is known and heard once it is, a thread that
   panics mutes the voice and tells it, an input that cannot come back is told

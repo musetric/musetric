@@ -2,7 +2,7 @@ use std::{
     num::NonZeroI32,
     sync::{Arc, Mutex, atomic::Ordering::SeqCst, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use musetric_dsp::player::PlayerCommandKind;
@@ -97,6 +97,10 @@ impl<const N: usize> FastInput for Mouth<N> {
     fn await_output(device_id: Option<&str>, usb_headphones: bool) -> AwaitedMouth<N> {
         held(&STAGE[N].unit).await_voice(device_id, usb_headphones);
         AwaitedMouth
+    }
+
+    fn refused_at() -> Option<Instant> {
+        held(&STAGE[N].unit).refused_at()
     }
 
     fn open(
