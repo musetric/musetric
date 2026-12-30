@@ -3,11 +3,11 @@ import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { applyInputLatencyEstimate } from '../calibration/estimate.js';
 import { watchSungTake } from '../calibration/sungTake.js';
 import { type Store } from '../common/store.js';
+import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineRouteRuns } from '../route/index.js';
 import { whenOutputChosen } from '../route/outputChosen.js';
 import {
-  type EngineState,
   getActiveRecording,
   getInputShareFrameCount,
   getRecordingLatencyFrameCount,
@@ -50,7 +50,7 @@ export type CreateEngineRecorderOptions = {
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
   route: EngineRouteRuns;
-  store: Store<EngineState>;
+  store: Store<EngineStoreState>;
   position: EnginePosition;
   seeks: EngineSeeks;
   endTake: () => void;
@@ -67,7 +67,9 @@ export const createEngineRecorder = (
   let currentSession: RecordingSession | undefined = undefined;
 
   const requestStop = (session: RecordingSession) => {
-    session.onRoute.end();
+    if (!session.stoppedItself) {
+      session.onRoute.end();
+    }
     session.stopRequested = true;
     session.stopped.resolve();
   };
@@ -133,6 +135,7 @@ export const createEngineRecorder = (
     }
 
     await finishTake(session);
+    keepSungPass(session, store.get(), frameIndex);
     if (seeks.read().revision !== revision) {
       return;
     }
@@ -279,6 +282,7 @@ export const createEngineRecorder = (
 
       session.unsubscribePlayback = store.subscribe(isPlaying, (playing) => {
         if (!playing && currentSession === session) {
+          session.stoppedItself = store.get().session !== 'stopping';
           void requestSessionStop(session, false);
         }
       });
