@@ -194,10 +194,11 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   and the client is wry's. `src-tauri/.cargo/config.toml` gives wry's build that
   method, which calls `meetDeadPage` of `MainActivity.kt`. A WebView can't be used
   after its process, so the activity is made anew, and its page goes on to the address
-  of the old one. In the background this waits until the app comes back. It always
-  waits until the engine has closed: wry keeps only eight messages for the main
-  thread, the events of an open engine fill them while the activity is made, and the
-  main thread would then wait for itself. The hidden page answers for itself.
+  of the old one. In the background this waits until the app comes back, and the
+  system's card goes until then, since nothing would answer it. It always waits until
+  the engine has closed: wry keeps only eight messages for the main thread, the events
+  of an open engine fill them while the activity is made, and the main thread would
+  then wait for itself. The hidden page answers for itself.
   `EnginePlugin` outlives the activity, so it listens to the system through the
   application and asks for the microphone through the activity that is shown.
 - An app without the native engine, on Linux always, records as a browser

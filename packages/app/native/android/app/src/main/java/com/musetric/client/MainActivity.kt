@@ -13,6 +13,7 @@ private var deadPageUrl: String? = null
 class MainActivity : TauriActivity() {
   private var mainWebView: WebView? = null
   private var pageDead = false
+  private var releaseCard: () -> Unit = {}
   private val receivedSongs by lazy { ReceivedSongs(this) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +40,7 @@ class MainActivity : TauriActivity() {
 
   private fun renewPage() {
     pageDead = true
+    releaseCard()
     if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
       recreate()
     }
@@ -75,7 +77,7 @@ class MainActivity : TauriActivity() {
     mainWebView = webView
     attachPageInsets(this, webView)
     shareDownloads(this, webView)
-    attachMediaSession(this, webView)
+    releaseCard = attachMediaSession(this, webView)
     attachPlaybackRefreshRate(this, webView)
     attachDeviceLog(this, webView)
     attachEngineClock(webView)

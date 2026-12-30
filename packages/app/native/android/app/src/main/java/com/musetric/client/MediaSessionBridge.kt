@@ -328,7 +328,7 @@ internal class MediaSessionBridge(
     )
 }
 
-internal fun attachMediaSession(activity: AppCompatActivity, webView: WebView) {
+internal fun attachMediaSession(activity: AppCompatActivity, webView: WebView): () -> Unit {
   val bridge = MediaSessionBridge(activity, webView)
   webView.addJavascriptInterface(bridge, BRIDGE_NAME)
   activity.lifecycle.addObserver(
@@ -342,4 +342,5 @@ internal fun attachMediaSession(activity: AppCompatActivity, webView: WebView) {
       }
     },
   )
+  return bridge::release
 }
