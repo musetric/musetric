@@ -443,7 +443,10 @@ fn open_engine<R: Runtime>(
     #[cfg(target_os = "android")]
     remote::follow(app, native.remote())?;
     #[cfg(target_os = "ios")]
-    engine.follow(Some(SystemWatch::follow(&native.remote())))?;
+    engine.follow(Some(SystemWatch::follow(
+        &native.remote(),
+        &native.monitoring(),
+    )))?;
     #[cfg(target_os = "macos")]
     engine.follow(Some(SystemWatch::follow(
         &native.remote(),

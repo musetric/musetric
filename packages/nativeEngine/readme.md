@@ -295,6 +295,11 @@ app, from the start of the engine to its end, whether a stream is open or not:
   fades it out, tells it of no interruption and plays on from there when the app is
   back, so the song stops at the notice that the app left the screen. With the mode it
   plays on.
+- What covers the app and what leaves it is told to the voice, not to the song:
+  `cover_app(true)` when the app is about to be no longer active, `leave_app(true)` in
+  the background, sooner than the page learns of it, and both are taken
+  back when the app is active again. The notices tell it, since the state of the app
+  still reads active inside the first of them.
 - The output in use is gone while no stream has the song: from a Play, a loss or a
   stream that closes to open again with the microphone, until the next one takes the
   song over, which would then start on the speaker. The notice's previous route tells
@@ -988,6 +993,20 @@ Then it follows the voice every 20 ms:
   same refusal. `leave_app(false)` opens the voice again in the output that plays
   then: it waits for one without a limit, as for a new output, and one that
   `request.current` tells to be no headphones stays at rest.
+- `cover_app(true)` says that something covers the app, which is still on the screen:
+  a Control Center, the notices, a prompt of the system. While no song plays and no
+  microphone of a take is open, the voice closes its input and the output rests, so
+  that the player of the system shows Play, and nothing is told, since the voice comes
+  back by itself. A song that plays, a count, a take, a try and a calibration go on with
+  the voice, and an output that opens for a Play or for a voice just asked for is not
+  closed before it sounds. The voice comes back once the app has been uncovered for
+  200 ms, since iOS uncovers it for 5 to 70 ms between two covers, or at once with a
+  Play, which opens the output once, with the voice. An output
+  that opened under a cover and did not start with the microphone plays on without it,
+  and the voice waits for the front with nothing told. There it asks for the microphone
+  once more, and a refusal in front ends it. A voice of a left app waits for
+  both, `leave_app(false)` and `cover_app(false)`. Both may be said in any order and
+  twice. Only iOS says it.
 
 A platform implements `monitoring::FastInput` for it, which `lib.rs` names
 `SystemFastInput`: on Android an AAudio input of low latency, exclusive if the
@@ -1092,7 +1111,8 @@ any other as another kind.
   USB interface not confirmed as headphones, and once without the voice when it does
   not start with the microphone, a voice asked for while `current` reads the speaker
   opens no output there, and one asked for anew in playing headphones opens none
-  either, a route
+  either, a cover lets the output of a standing song rest and touches no playing song,
+  count, take, try or calibration, a microphone refused under it is asked for in front, a route
   that cannot be asked mutes it, an input a call of the output and 4 bursts behind is no lag, an input opened
   again is muted until its delay is known and heard once it is, a thread that
   panics mutes the voice and tells it, an input that cannot come back is told

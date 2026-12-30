@@ -18,6 +18,8 @@ use axum::{Router, middleware::from_fn_with_state};
 
 use musetric_jobs::Queue;
 
+pub(crate) use audio::read_stem_files;
+
 use crate::{
     analysis::{ExecutorTurn, models::ModelPins},
     kept_log::KeptLog,

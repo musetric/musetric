@@ -204,7 +204,11 @@ impl Native {
             Arc::clone(&shared),
             route.clone(),
         ));
-        let monitoring = Arc::new(Monitoring::new(Arc::clone(&data), Arc::clone(&shared)));
+        let monitoring = Arc::new(Monitoring::new(
+            Arc::clone(&data),
+            Arc::clone(&shared),
+            route.sounding.clone(),
+        ));
         let links = Links {
             data: Arc::clone(&data),
             shared: Arc::clone(&shared),

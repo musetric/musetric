@@ -1,9 +1,12 @@
-use std::num::NonZeroI32;
+use std::{num::NonZeroI32, time::Instant};
 
 use super::{
     permission::{Permission, record_permission},
     ring::{CoreAudioReader, Heard},
-    session::{AwaitedVoice, InputRoute, Listener, PATH, describe_input_loss, input_change},
+    session::{
+        AwaitedVoice, InputRoute, Listener, PATH, describe_input_loss, input_change,
+        voice_refused_at,
+    },
 };
 use crate::{
     capture::Captured,
@@ -98,6 +101,10 @@ impl FastInput for RemoteIoVoice {
 
     fn await_output(device_id: Option<&str>, usb_headphones: bool) -> AwaitedVoice {
         AwaitedVoice::new(device_id, usb_headphones)
+    }
+
+    fn refused_at() -> Option<Instant> {
+        voice_refused_at()
     }
 
     fn behind_frames(&self) -> i64 {
