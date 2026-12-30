@@ -11,23 +11,27 @@ import { type api } from '@musetric/api';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { routes } from '../../../app/router/routes.js';
+import { windowEdge } from '../../../components/window/windowSizes.js';
 import { chooseRecording } from '../loop/loopActions.js';
 import { useProjectStore } from '../store.js';
 import { useActivateRecording } from './recordingChange.js';
 import {
-  getRecordingColumns,
-  type RecordingLayout,
+  recordingCheckSize,
+  recordingColumns,
+  recordingGap,
+  recordingRowHeight,
+  recordingTextSize,
 } from './recordingLayout.js';
 import { RecordingNameField } from './RecordingNameField.js';
 import { RecordingWave } from './RecordingWave.js';
 
 export type RecordingRowProps = {
   recording: api.recording.Item;
-  layout: RecordingLayout;
+  waveHeight: number;
 };
 
 export const RecordingRow: FC<RecordingRowProps> = (props) => {
-  const { recording, layout } = props;
+  const { recording, waveHeight } = props;
   const { t } = useTranslation();
   const { projectId } = routes.project.useAssertMatch();
   const renaming = useProjectStore(
@@ -37,11 +41,12 @@ export const RecordingRow: FC<RecordingRowProps> = (props) => {
 
   const rowSx = (theme: Theme) => ({
     display: 'grid',
-    gridTemplateColumns: getRecordingColumns(layout),
+    gridTemplateColumns: recordingColumns,
+    columnGap: `${recordingGap}px`,
     alignItems: 'center',
     width: '100%',
-    minHeight: layout.rowHeight,
-    px: `${layout.sidePadding}px`,
+    minHeight: recordingRowHeight,
+    px: `${windowEdge}px`,
     boxSizing: 'border-box' as const,
     textAlign: 'left' as const,
     backgroundColor: recording.active
@@ -52,13 +57,27 @@ export const RecordingRow: FC<RecordingRowProps> = (props) => {
   const cells = (
     <>
       <Box sx={{ display: 'flex', color: 'primary.main' }}>
-        {recording.active && <CheckRoundedIcon fontSize='small' />}
+        {recording.active && (
+          <CheckRoundedIcon sx={{ fontSize: recordingCheckSize }} />
+        )}
       </Box>
       {renaming ? (
         <RecordingNameField recording={recording} />
       ) : (
-        <Stack sx={{ pr: 3, minWidth: 0 }}>
-          <Typography variant='body2' noWrap>
+        <Stack sx={{ minWidth: 0 }}>
+          <Typography
+            noWrap={recording.lost}
+            sx={[
+              { fontSize: recordingTextSize, lineHeight: 1.2 },
+              !recording.lost && {
+                display: '-webkit-box',
+                WebkitBoxOrient: 'vertical',
+                WebkitLineClamp: 2,
+                overflow: 'hidden',
+                overflowWrap: 'anywhere',
+              },
+            ]}
+          >
             {recording.name}
           </Typography>
           {recording.lost && (
@@ -70,7 +89,7 @@ export const RecordingRow: FC<RecordingRowProps> = (props) => {
       )}
       <Box
         sx={{
-          height: layout.waveHeight,
+          height: waveHeight,
           borderRadius: 1,
           overflow: 'hidden',
           bgcolor: 'background.default',
@@ -79,7 +98,7 @@ export const RecordingRow: FC<RecordingRowProps> = (props) => {
         <RecordingWave
           recordingId={recording.id}
           active={recording.active}
-          height={layout.waveHeight}
+          height={waveHeight}
         />
       </Box>
     </>

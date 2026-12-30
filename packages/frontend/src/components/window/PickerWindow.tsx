@@ -12,21 +12,28 @@ import {
   sheetBottomPadding,
   sheetMaxHeight,
   sheetSides,
+  windowEdge,
 } from './windowSizes.js';
 
 const sheetWidth = 640;
-
-const bodySx = { minHeight: 0, overflowY: 'auto', px: 4, pt: 1 } as const;
 
 export type PickerWindowProps = WindowHeadProps & {
   anchorEl: Element | undefined;
   placement: Required<Pick<PopoverProps, 'anchorOrigin' | 'transformOrigin'>>;
   contentWidth: number;
+  disableGutters?: boolean;
   children: ReactNode;
 };
 
 export const PickerWindow: FC<PickerWindowProps> = (props) => {
-  const { anchorEl, placement, contentWidth, children, ...head } = props;
+  const {
+    anchorEl,
+    placement,
+    contentWidth,
+    disableGutters = false,
+    children,
+    ...head
+  } = props;
   const { title, onClose } = head;
   const open = anchorEl !== undefined;
   const sheet = useSheetScreen(open);
@@ -43,6 +50,12 @@ export const PickerWindow: FC<PickerWindowProps> = (props) => {
       observer.disconnect();
     };
   }, [popoverPaper]);
+
+  const bodySx = {
+    minHeight: 0,
+    overflowY: 'auto',
+    px: disableGutters ? 0 : `${windowEdge}px`,
+  } as const;
 
   if (sheet) {
     return (
@@ -81,16 +94,16 @@ export const PickerWindow: FC<PickerWindowProps> = (props) => {
           ref: setPopoverPaper,
           role: 'dialog',
           'aria-label': title,
-          sx: (theme) => ({
+          sx: {
             display: 'flex',
             flexDirection: 'column',
-            width: `calc(${contentWidth}px + ${theme.spacing(8)})`,
-          }),
+            width: contentWidth + 2 * windowEdge,
+          },
         },
       }}
     >
       <WindowHead {...head} />
-      <Stack sx={{ ...bodySx, pb: 4 }}>{children}</Stack>
+      <Stack sx={{ ...bodySx, pb: `${windowEdge}px` }}>{children}</Stack>
     </Popover>
   );
 };

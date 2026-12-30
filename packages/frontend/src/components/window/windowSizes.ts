@@ -1,7 +1,10 @@
-export const windowHeight = { head: 48, above: 4, below: 16 };
+export const windowEdge = 12;
 
-export const heightAroundContent =
-  windowHeight.head + windowHeight.above + windowHeight.below;
+export const windowCross = { size: 36, corner: 4 };
+
+export const windowHead = windowCross.corner + windowCross.size;
+
+export const heightAroundContent = windowHead + windowEdge;
 
 export const sheetMaxHeight =
   'calc(var(--visible-height, 100dvh) - env(safe-area-inset-top) - 8px)';
@@ -9,7 +12,7 @@ export const sheetMaxHeight =
 const bottomInset =
   'max(0px, env(safe-area-inset-bottom) - (100lvh - var(--visible-height, 100lvh)))';
 
-export const sheetBottomPadding = `max(18px, ${bottomInset})`;
+export const sheetBottomPadding = `max(${windowEdge}px, ${bottomInset})`;
 
 export const sheetSides = {
   left: 'env(safe-area-inset-left)',

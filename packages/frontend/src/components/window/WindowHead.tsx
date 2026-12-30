@@ -1,6 +1,7 @@
 import { Stack, Typography } from '@mui/material';
 import { type FC, type ReactNode } from 'react';
 import { WindowCross } from './WindowCross.js';
+import { windowCross, windowEdge } from './windowSizes.js';
 
 export type WindowHeadProps = {
   title: string;
@@ -16,7 +17,14 @@ export const WindowHead: FC<WindowHeadProps> = (props) => {
   return (
     <Stack
       direction='row'
-      sx={{ flexShrink: 0, alignItems: 'center', gap: 1, pt: 1, pr: 1, pl: 4 }}
+      sx={{
+        flexShrink: 0,
+        alignItems: 'center',
+        gap: 1,
+        pt: `${windowCross.corner}px`,
+        pr: `${windowCross.corner}px`,
+        pl: `${windowEdge}px`,
+      }}
     >
       <Stack
         direction='row'

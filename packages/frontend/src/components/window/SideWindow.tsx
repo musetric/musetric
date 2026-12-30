@@ -5,6 +5,7 @@ import {
   sheetBottomPadding,
   sheetMaxHeight,
   sheetSides,
+  windowEdge,
 } from './windowSizes.js';
 
 export type SideWindowProps = WindowHeadProps & {
@@ -28,19 +29,18 @@ export const SideWindow: FC<SideWindowProps> = (props) => {
         paper: {
           role: 'dialog',
           'aria-label': title,
-          sx: (theme) =>
-            side
-              ? {
-                  width: `calc(${contentWidth}px + ${theme.spacing(8)} + ${sheetSides.right})`,
-                  pt: 'env(safe-area-inset-top)',
-                  pr: sheetSides.right,
-                }
-              : {
-                  ...sheetSides,
-                  maxHeight: sheetHeight
-                    ? `min(${sheetHeight}, ${sheetMaxHeight})`
-                    : sheetMaxHeight,
-                },
+          sx: side
+            ? {
+                width: `calc(${contentWidth + 2 * windowEdge}px + ${sheetSides.right})`,
+                pt: 'env(safe-area-inset-top)',
+                pr: sheetSides.right,
+              }
+            : {
+                ...sheetSides,
+                maxHeight: sheetHeight
+                  ? `min(${sheetHeight}, ${sheetMaxHeight})`
+                  : sheetMaxHeight,
+              },
         },
       }}
     >
@@ -51,7 +51,7 @@ export const SideWindow: FC<SideWindowProps> = (props) => {
           minHeight: 0,
           overflowY: 'auto',
           scrollPaddingBottom: '8px',
-          px: 4,
+          px: `${windowEdge}px`,
           pt: 3,
           pb: sheetBottomPadding,
         }}
