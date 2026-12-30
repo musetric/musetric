@@ -25,6 +25,7 @@ use musetric_native_engine::{
 };
 
 use crate::{
+    covered::cover_until,
     fake::{CODE, OUTPUT_LAG, STAGE, Studio, frame_at, held, wait_for},
     loop_tries::{Shown, Told},
 };
@@ -163,13 +164,12 @@ impl<const N: usize> Count<N> {
     }
 }
 
-#[test]
-fn takes_a_whole_try_counted_in_from_below_zero() {
-    let count = count_in::<124>(1.0);
-    let ended = wait_for("the end of the pass", || {
-        let mut ends = count.studio.events(PlayerEventKind::RecordingPassEnded);
-        ends.pop()
-    });
+fn ended_pass<const N: usize>(count: &Count<N>) -> Option<Vec<f64>> {
+    let mut ends = count.studio.events(PlayerEventKind::RecordingPassEnded);
+    ends.pop()
+}
+
+fn expect_a_whole_try<const N: usize>(count: &Count<N>, ended: &[f64]) {
     assert!(ended[1] > 0.0, "the pass is whole");
     let flushed = count.studio.send(PlayerCommandKind::FlushRecording, &[]);
     flushed.expect("the try ends");
@@ -186,7 +186,13 @@ fn takes_a_whole_try_counted_in_from_below_zero() {
         sung_late.abs() < 1.0,
         "it was sung {sung_late} frames after the loop's start"
     );
+}
 
+#[test]
+fn takes_a_whole_try_counted_in_from_below_zero() {
+    let count = count_in::<124>(1.0);
+    let ended = wait_for("the end of the pass", || ended_pass(&count));
+    expect_a_whole_try(&count, &ended);
     let played = STAGE[124].played_since(0);
     let sounding = played.iter().position(|sample| sample.abs() > 0.0);
     let sounded = sounding.expect("the song sounds") as f64;
@@ -196,6 +202,13 @@ fn takes_a_whole_try_counted_in_from_below_zero() {
         "the song began {heard_late} frames after its first frame"
     );
     assert!(held(&count.studio.page.failures).is_empty());
+}
+
+#[test]
+fn touches_no_count_and_no_try_under_a_cover() {
+    let count = count_in::<185>(1.0);
+    let ended = cover_until(&count.studio, || ended_pass(&count));
+    expect_a_whole_try(&count, &ended);
 }
 
 fn expect_the_card_with_the_song<const N: usize>(tempo: f64) {

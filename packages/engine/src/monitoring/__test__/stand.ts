@@ -3,12 +3,15 @@ import {
   type AudioOutputKind,
 } from '@musetric/audio/recording';
 import { expect, vi } from 'vitest';
+import { type EngineOutputClock } from '../../audioOutput/outputClock.js';
 import {
   type EngineAudioSession,
   type NativePhone,
 } from '../../audioSession/engineAudioSession.js';
+import { createEngineCalibration } from '../../calibration/index.js';
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
+import { type EnginePlayer } from '../../player/index.js';
 import { createStageRoute } from '../../route/__test__/route.fixtures.js';
 import { createEngineMonitoring } from '../index.js';
 import {
@@ -29,6 +32,7 @@ type Plugged = {
 export const openStand = (
   keptPercent?: string,
   storage = new Map<string, string>(),
+  awaitsHeadphones = false,
 ) => {
   if (keptPercent !== undefined) {
     storage.set('musetric.monitoring.voicePercent', keptPercent);
@@ -37,6 +41,8 @@ export const openStand = (
     getItem: storage.get.bind(storage),
     setItem: storage.set.bind(storage),
   });
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal('document', page);
   const store = createStore(initialEngineState);
   const listeners = new Set<(change: MonitoringChange) => void>();
   const engineOpened = new Set<() => void>();
@@ -44,17 +50,24 @@ export const openStand = (
   const calls: string[] = [];
   const phones: NativePhone[] = [];
   const corrections: (number | undefined)[] = [];
+  const usbAnswers: boolean[] = [];
   const bridge: MonitoringBridge = {
-    openMonitoring: async (deviceId, phone, opening, correction) => {
-      calls.push(`open ${deviceId ?? 'default'} ${opening}`);
-      phones.push(phone);
-      corrections.push(correction);
+    awaitsHeadphones: () => awaitsHeadphones,
+    openMonitoring: async (voice) => {
+      calls.push(`open ${voice.deviceId ?? 'default'} ${voice.opening}`);
+      phones.push(voice.phone);
+      corrections.push(voice.outputCorrectionFrames);
+      usbAnswers.push(voice.usbHeadphones);
       const answer = Promise.withResolvers<MonitoringOpening>();
       answers.push(answer);
       return answer.promise;
     },
     closeMonitoring: async () => {
       calls.push('close');
+      return Promise.resolve();
+    },
+    setAppLeft: async (left) => {
+      calls.push(left ? 'left' : 'back');
       return Promise.resolve();
     },
     setMonitorLevel: async (level) => {
@@ -94,6 +107,15 @@ export const openStand = (
     route,
     monitoring: bridge,
   });
+  createEngineCalibration({
+    engine: 'native',
+    sampleRate: 48_000,
+    route,
+    outputClock: fake<EngineOutputClock>({}),
+    audioSession,
+    store,
+    getPlayer: () => fake<EnginePlayer>({ sendLatency: () => undefined }),
+  });
   const tell = (change: MonitoringChange) => {
     for (const listener of listeners) {
       listener(change);
@@ -119,6 +141,10 @@ export const openStand = (
     ];
     await route.refresh();
   };
+  const leaveApp = (left: boolean) => {
+    page.hidden = left;
+    page.dispatchEvent(new Event('visibilitychange'));
+  };
   const reopenEngine = () => {
     for (const listener of engineOpened) {
       listener();
@@ -131,10 +157,12 @@ export const openStand = (
     tell,
     answer,
     plug,
+    leaveApp,
     reopenEngine,
     calls,
     phones,
     corrections,
+    usbAnswers,
     storage,
   };
 };

@@ -3,6 +3,14 @@ import { type NativePhone } from '../audioSession/engineAudioSession.js';
 import { type MonitorReverb } from './reverb.js';
 import { type MonitoringRefusal } from './voiceState.js';
 
+export type VoiceRequest = {
+  deviceId: string | undefined;
+  phone: NativePhone;
+  opening: number;
+  outputCorrectionFrames: number | undefined;
+  usbHeadphones: boolean;
+};
+
 export type MonitoringOpening =
   | { kind: 'heard'; deviceId: string; delayMs: number }
   | { kind: 'muted' | 'refused'; refusal: MonitoringRefusal };
@@ -51,13 +59,10 @@ export type MonitoringMeasure = {
 };
 
 export type MonitoringBridge = {
-  openMonitoring: (
-    deviceId: string | undefined,
-    phone: NativePhone,
-    opening: number,
-    outputCorrectionFrames: number | undefined,
-  ) => Promise<MonitoringOpening>;
+  awaitsHeadphones: () => boolean;
+  openMonitoring: (voice: VoiceRequest) => Promise<MonitoringOpening>;
   closeMonitoring: () => Promise<void>;
+  setAppLeft: (left: boolean) => Promise<void>;
   setMonitorLevel: (level: number) => Promise<void>;
   setMonitorReverb: (reverb: MonitorReverb) => Promise<void>;
   listenMonitoring: (

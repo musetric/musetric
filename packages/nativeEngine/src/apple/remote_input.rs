@@ -1,9 +1,12 @@
-use std::num::NonZeroI32;
+use std::{num::NonZeroI32, time::Instant};
 
 use super::{
     permission::{Permission, record_permission},
     ring::{CoreAudioReader, Heard},
-    session::{InputRoute, Listener, PATH, describe_input_loss, input_change},
+    session::{
+        AwaitedVoice, InputRoute, Listener, PATH, describe_input_loss, input_change,
+        voice_refused_at,
+    },
 };
 use crate::{
     capture::Captured,
@@ -11,6 +14,7 @@ use crate::{
     monitoring::{FastInput, InputMode},
     output::{Failure, SAMPLE_RATE},
     route::DeviceChange,
+    unit_input::Ear,
 };
 
 const NOT_GRANTED: &str = "the app has no permission to record";
@@ -26,6 +30,7 @@ impl SessionInput {
     fn start<Wrapped>(
         device_id: Option<&str>,
         failure: Failure,
+        ear: Ear,
         wrap: fn(Self) -> Wrapped,
     ) -> Result<(Wrapped, CoreAudioReader), String> {
         if !matches!(record_permission(), Permission::Granted) {
@@ -41,7 +46,7 @@ impl SessionInput {
             burst_frames: route.buffer_frames.cast_signed(),
             capacity_frames: heard.capacity_frames(),
         };
-        let listener = Listener::join(heard).map_err(|error| error.to_string())?;
+        let listener = Listener::join(heard, ear).map_err(|error| error.to_string())?;
         if let Some(frames) = listener.buffer_frames {
             granted.burst_frames = frames.cast_signed();
         }
@@ -60,7 +65,7 @@ impl Input for RemoteIoInput {
     type Reader = CoreAudioReader;
 
     fn open(device_id: Option<&str>, failure: Failure) -> Result<(Self, CoreAudioReader), String> {
-        SessionInput::start(device_id, failure, Self)
+        SessionInput::start(device_id, failure, Ear::Take, Self)
     }
 
     fn describe_failure(code: NonZeroI32) -> String {
@@ -92,6 +97,15 @@ pub struct RemoteIoVoice(SessionInput);
 
 impl FastInput for RemoteIoVoice {
     type Reader = CoreAudioReader;
+    type Awaited = AwaitedVoice;
+
+    fn await_output(device_id: Option<&str>, usb_headphones: bool) -> AwaitedVoice {
+        AwaitedVoice::new(device_id, usb_headphones)
+    }
+
+    fn refused_at() -> Option<Instant> {
+        voice_refused_at()
+    }
 
     fn behind_frames(&self) -> i64 {
         self.0.listener.held_frames()
@@ -114,7 +128,7 @@ impl FastInput for RemoteIoVoice {
         _: InputMode,
         failure: Failure,
     ) -> Result<(Self, CoreAudioReader), String> {
-        SessionInput::start(device_id, failure, Self)
+        SessionInput::start(device_id, failure.clone(), Ear::Voice(failure), Self)
     }
 
     fn describe_failure(code: NonZeroI32) -> String {

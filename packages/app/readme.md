@@ -174,6 +174,8 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   delay over the rule, a delay that is unknown, or a failure. It tells the page
   `monitoring` when the voice is muted or heard again and `monitoring lost` when
   monitoring ends on its own, both with the number of the opening the page gave.
+  `set_app_left` tells the engine that the page is hidden, where the voice waits
+  muted with its microphone closed.
   `set_monitor_level` sets its level, from 0 to 4096, and `set_monitor_reverb` the
   kind of its reverb, `room`, `plate` or `hall`, and its level, from 0 to 1,
   `monitoring_state` tells whether it is muted and why, and
@@ -181,13 +183,24 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   or the output counts as unknown; a USB accessory, often a dock or a car with
   speakers, counts as an output of another kind. iOS plays the voice too. On macOS
   and Windows the app plays none, and the page never asks for it.
-- The native engine closes with the main window, and on Windows, macOS and iOS also
-  when the page's process died, since no page is left to stop the song
-  (`src-tauri/src/dead_page.rs`). A take in progress is kept, and the page is loaded
-  again. Tauri has the hook for it only on macOS and iOS, where it takes the place
-  of Tauri's own reload. On Windows the app listens to `ProcessFailed` of WebView2
-  itself. On macOS and Windows the app so loads the hidden page that processes songs
-  again too. A page that only doesn't answer is alive.
+- The native engine closes with the main window, and also when the page's process
+  died, since no page is left to stop the song (`src-tauri/src/dead_page.rs`). A take
+  in progress is kept, and the page is loaded again. Tauri has the hook for it only on
+  macOS and iOS, where it takes the place of Tauri's own reload. On Windows the app
+  listens to `ProcessFailed` of WebView2 itself. On macOS and Windows the app so loads
+  the hidden page that processes songs again too. A page that only doesn't answer is
+  alive.
+- Android closes an app whose `WebViewClient` doesn't answer `onRenderProcessGone`,
+  and the client is wry's. `src-tauri/.cargo/config.toml` gives wry's build that
+  method, which calls `meetDeadPage` of `MainActivity.kt`. A WebView can't be used
+  after its process, so the activity is made anew, and its page goes on to the address
+  of the old one. In the background this waits until the app comes back, and the
+  system's card goes until then, since nothing would answer it. It always waits until
+  the engine has closed: wry keeps only eight messages for the main thread, the events
+  of an open engine fill them while the activity is made, and the main thread would
+  then wait for itself. The hidden page answers for itself.
+  `EnginePlugin` outlives the activity, so it listens to the system through the
+  application and asks for the microphone through the activity that is shown.
 - An app without the native engine, on Linux always, records as a browser
   does: the page captures through `getUserMedia` of its WebView.
 - On Windows the app grants the microphone to the embedded host's origin in
@@ -297,7 +310,8 @@ Tauri keeps a release build's lines back.
 
 What the native engine tells the page of a failure, of its output closed or open
 again and of a microphone lost is a line of the log too (`src-tauri/src/engine.rs`),
-so the log keeps what a notice said.
+so the log keeps what a notice said. So is each order of the system's controls, with
+whether the song played when it came (`packages/nativeEngine/src/remote.rs`).
 
 ## Toolchain
 

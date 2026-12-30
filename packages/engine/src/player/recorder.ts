@@ -3,11 +3,11 @@ import { type EngineAudioSession } from '../audioSession/engineAudioSession.js';
 import { applyInputLatencyEstimate } from '../calibration/estimate.js';
 import { watchSungTake } from '../calibration/sungTake.js';
 import { type Store } from '../common/store.js';
+import { type EngineStoreState } from '../ownState.js';
 import { type EngineProject } from '../project/index.js';
 import { type EngineRouteRuns } from '../route/index.js';
 import { whenOutputChosen } from '../route/outputChosen.js';
 import {
-  type EngineState,
   getActiveRecording,
   getInputShareFrameCount,
   getRecordingLatencyFrameCount,
@@ -19,7 +19,7 @@ import { settleLoopTry } from './loopTry.js';
 import { type EnginePlayback } from './playback.js';
 import { type EnginePosition } from './position.js';
 import { playPressed } from './pressPlay.js';
-import { type EngineSeeks } from './seeks.js';
+import { type EngineSeeks, watchPlace } from './seeks.js';
 import {
   closeTakeMicrophone,
   isStopRequested,
@@ -36,6 +36,7 @@ import { tellUnrecordedTake } from './unrecordedTake.js';
 
 export type EngineRecorder = {
   isCurrentTake: (takeId: string) => boolean;
+  isStoppedByRoute: () => boolean;
   record: (request: TakeRequest) => Promise<boolean>;
   cancel: () => void;
   stop: () => Promise<void>;
@@ -50,7 +51,7 @@ export type CreateEngineRecorderOptions = {
   outputClock: EngineOutputClock;
   audioSession: EngineAudioSession;
   route: EngineRouteRuns;
-  store: Store<EngineState>;
+  store: Store<EngineStoreState>;
   position: EnginePosition;
   seeks: EngineSeeks;
   endTake: () => void;
@@ -67,7 +68,9 @@ export const createEngineRecorder = (
   let currentSession: RecordingSession | undefined = undefined;
 
   const requestStop = (session: RecordingSession) => {
-    session.onRoute.end();
+    if (!session.stoppedItself) {
+      session.onRoute.end();
+    }
     session.stopRequested = true;
     session.stopped.resolve();
   };
@@ -122,7 +125,7 @@ export const createEngineRecorder = (
     }
 
     const frameIndex = await getEnginePlayback().stop();
-    const { revision } = seeks.read();
+    const isPlaceKept = watchPlace(seeks, getEnginePlayback().watchPlay());
     keepSungPass(session, store.get(), frameIndex);
     if (isTakeSung(session, frameIndex)) {
       session.onRoute.settleSung(true);
@@ -133,7 +136,8 @@ export const createEngineRecorder = (
     }
 
     await finishTake(session);
-    if (seeks.read().revision !== revision) {
+    keepSungPass(session, store.get(), frameIndex);
+    if (!isPlaceKept()) {
       return;
     }
     if (session.pass && frameIndex < session.pass.fromFrame) {
@@ -279,6 +283,7 @@ export const createEngineRecorder = (
 
       session.unsubscribePlayback = store.subscribe(isPlaying, (playing) => {
         if (!playing && currentSession === session) {
+          session.stoppedItself = store.get().session !== 'stopping';
           void requestSessionStop(session, false);
         }
       });
@@ -337,6 +342,7 @@ export const createEngineRecorder = (
 
   const ref: EngineRecorder = {
     isCurrentTake: (takeId) => currentSession?.takeId === takeId,
+    isStoppedByRoute: () => currentSession?.onRoute.isStopped() ?? false,
     record: async (request) => {
       if (currentSession) {
         const running = currentSession;

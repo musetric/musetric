@@ -39,9 +39,13 @@ impl Steady {
             .map_or(frames_to_f64(position.frame), |mean| mean + sounds)
     }
 
+    pub(crate) const fn calm(&self, now: i64) -> bool {
+        self.began.is_some() && now - self.calm_since >= CALM_NANOS
+    }
+
     pub(crate) fn climbs(&self, now: i64, burst: f64) -> bool {
         burst >= LONG_BURST_FRAMES
-            && now - self.calm_since < CALM_NANOS
+            && !self.calm(now)
             && self
                 .began
                 .is_some_and(|began| now - began < LONGEST_CLIMB_NANOS)

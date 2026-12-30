@@ -10,7 +10,11 @@ const open = () => {
   const finishRecording = vi.fn(async () => Promise.resolve());
   const refuse = createRefusedTake({
     store,
-    getPlayer: () => ({ stop, finishRecording }),
+    getPlayer: () => ({
+      stop,
+      finishRecording,
+      isTakeStoppedByRoute: () => false,
+    }),
   });
   return { store, stop, finishRecording, refuse };
 };

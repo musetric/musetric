@@ -1,11 +1,7 @@
-import { getOutputKind } from '@musetric/engine';
+import { headphonesAreOn, mayPlayToSpeakers } from '@musetric/engine';
 import { engine } from '../../../engine/engine.js';
 import { useProjectStore } from '../store.js';
-import { headphonesAreOn } from './keptAnswer.js';
 import { useOwnVoiceKnown } from './ownVoiceKnown.js';
-
-const mayPlayToSpeakers = () =>
-  getOutputKind(engine.store.get()) === 'usb' && !headphonesAreOn.load();
 
 const createOwnVoice = () => {
   let asking = false;
@@ -25,7 +21,7 @@ const createOwnVoice = () => {
     if (!allowed) {
       return;
     }
-    if (mayPlayToSpeakers()) {
+    if (mayPlayToSpeakers(engine.store.get())) {
       useProjectStore.getState().setHeadphonesQuestionOpen(true);
       return;
     }
@@ -44,7 +40,8 @@ const createOwnVoice = () => {
       const opens = monitorPercent === 0 && percent > 0;
       if (
         opens &&
-        (microphoneAccess.status !== 'allowed' || mayPlayToSpeakers())
+        (microphoneAccess.status !== 'allowed' ||
+          mayPlayToSpeakers(engine.store.get()))
       ) {
         void open();
         return;

@@ -37,6 +37,7 @@ const refusalSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('noise'), mostLevel: z.number() }),
   z.object({ kind: z.literal('take') }),
+  z.object({ kind: z.literal('left') }),
   z.object({ kind: z.literal('failed'), reason: z.string() }),
 ]);
 
@@ -116,16 +117,16 @@ const createMonitoringMeasure = (request: Request): MonitoringMeasure => ({
 export const createMonitoringBridge = (
   request: Request,
   listen: (listener: (event: Event) => void) => () => void,
-  listenEngineOpened: MonitoringBridge['listenEngineOpened'],
+  engine: Pick<MonitoringBridge, 'awaitsHeadphones' | 'listenEngineOpened'>,
 ): MonitoringBridge => ({
-  openMonitoring: async (deviceId, phone, opening, outputCorrectionFrames) =>
-    openingSchema.parse(
-      await request('open_monitoring', {
-        voice: { deviceId, phone, opening, outputCorrectionFrames },
-      }),
-    ),
+  ...engine,
+  openMonitoring: async (voice) =>
+    openingSchema.parse(await request('open_monitoring', { voice })),
   closeMonitoring: async () => {
     await request('close_monitoring');
+  },
+  setAppLeft: async (left) => {
+    await request('set_app_left', { left });
   },
   setMonitorLevel: async (level) => {
     await request('set_monitor_level', { level });
@@ -142,6 +143,5 @@ export const createMonitoringBridge = (
         listener(event);
       }
     }),
-  listenEngineOpened,
   voiceMeasure: measure ? createMonitoringMeasure(request) : undefined,
 });

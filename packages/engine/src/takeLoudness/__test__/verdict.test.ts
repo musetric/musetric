@@ -5,16 +5,24 @@ import { roomDb, singAlong, singLead } from './verdict.fixtures.js';
 describe('the loudness of a take against the singer', () => {
   const lead = singLead(30);
 
-  it('is fine when both sound alike', () => {
-    const voice = singAlong(lead, () => 1);
-    expect(judgeTakeLoudness({ lead, voice }).kind).toBe('fine');
+  it.each([
+    [-2, 'steady'],
+    [-1, 'fine'],
+    [0, 'fine'],
+    [3, 'fine'],
+    [4, 'steady'],
+  ])('at %i dB beside the singer is %s', (besideDb, kind) => {
+    const voice = singAlong(lead, () => besideDb);
+    const heard = judgeTakeLoudness({ lead, voice });
+    expect(heard.kind).toBe(kind);
+    expect(heard.offset?.offsetDb).toBeCloseTo(besideDb - 2, 1);
   });
 
   it('is steady when the whole take stands aside', () => {
     const voice = singAlong(lead, () => -3);
     const { kind, offset, sungSeconds } = judgeTakeLoudness({ lead, voice });
     expect(kind).toBe('steady');
-    expect(offset?.offsetDb).toBeCloseTo(-3, 1);
+    expect(offset?.offsetDb).toBeCloseTo(-5, 1);
     expect(sungSeconds).toBeCloseTo(26, 0);
   });
 
@@ -57,7 +65,7 @@ describe('the loudness of a take against the singer', () => {
     const voice = lead.map((level) => (level > roomDb ? -23 : -120));
     const { kind, offset, sungSeconds } = judgeTakeLoudness({ lead, voice });
     expect(kind).toBe('steady');
-    expect(offset?.offsetDb).toBeCloseTo(-3.7, 0);
+    expect(offset?.offsetDb).toBeCloseTo(-5.7, 0);
     expect(sungSeconds).toBeCloseTo(26, 0);
     const knocked = lead.map((_, block) => (block % 90 < 3 ? -30 : -120));
     expect(judgeTakeLoudness({ lead, voice: knocked }).kind).toBe('none');
@@ -75,7 +83,7 @@ describe('the loudness of a take against the singer', () => {
     const touched = voice.with(100, 0).with(101, 5).with(200, 0);
     const { kind, offset } = judgeTakeLoudness({ lead, voice: touched });
     expect(kind).toBe('fine');
-    expect(offset?.offsetDb).toBeCloseTo(0, 1);
+    expect(offset?.offsetDb).toBeCloseTo(-2, 1);
   });
 });
 

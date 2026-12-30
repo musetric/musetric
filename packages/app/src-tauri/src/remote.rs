@@ -18,6 +18,8 @@ use tauri::{
     plugin::{Builder, PluginHandle, TauriPlugin},
 };
 
+use crate::{MAIN_WINDOW, dead_page};
+
 const PLUGIN_NAME: &str = "remote";
 const PLUGIN_PACKAGE: &str = "com.musetric.client";
 const PLUGIN_CLASS: &str = "RemotePlugin";
@@ -56,16 +58,29 @@ enum Order {
     Toggle,
     Seek { seconds: f64 },
     OutputGone,
+    PlayWithoutFocus,
+    PageGone,
 }
 
 impl Order {
-    fn send(&self, remote: &Remote) -> Result<(), Refused> {
+    fn send<R: Runtime>(&self, app: &AppHandle<R>, remote: &Remote) -> Result<(), Refused> {
         match self {
             Self::Play => remote.play(),
             Self::Pause => remote.pause(),
             Self::Toggle => remote.toggle(),
             Self::Seek { seconds } => remote.seek(*seconds),
             Self::OutputGone => remote.lose_output(),
+            Self::PlayWithoutFocus => {
+                log::warn!("the song does not play: the system refused the audio focus");
+                Ok(())
+            }
+            Self::PageGone => {
+                log::error!("the page's process ended");
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                    dead_page::follow(window.as_ref());
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -122,9 +137,10 @@ pub(crate) fn card<R: Runtime>(app: &AppHandle<R>) -> Arc<dyn Card> {
 
 pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, remote: Remote) -> Result<(), String> {
     let card = card(app);
+    let ordered = app.clone();
     let orders = Channel::<Value>::new(move |body| {
         let order: Order = body.deserialize()?;
-        if let Err(error) = order.send(&remote) {
+        if let Err(error) = order.send(&ordered, &remote) {
             log::warn!("the native engine refused the system's order: {error}");
             card.clear();
         }
@@ -135,4 +151,8 @@ pub(crate) fn follow<R: Runtime>(app: &AppHandle<R>, remote: Remote) -> Result<(
 
 pub(crate) fn release<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     run(app, "release", json!({}))
+}
+
+pub(crate) fn renew_page<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    run(app, "renewPage", json!({}))
 }

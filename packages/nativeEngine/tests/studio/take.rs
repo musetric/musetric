@@ -326,7 +326,7 @@ fn keeps_all_that_the_microphone_gave_while_the_output_opens_again_for_over_a_se
     let last = STAGE[107].unplug();
     STAGE[107].lose_output();
     let opening = thread::spawn(|| {
-        thread::sleep(Duration::from_millis(1_100));
+        thread::sleep(Duration::from_millis(1_600));
         STAGE[107].opening_held.store(false, SeqCst);
     });
     assert_eq!(session.shelf.report().cut, Some(Cut::Output));
@@ -346,8 +346,13 @@ fn closes_a_take_at_the_limit_with_one_fade_and_adds_nothing_once_the_output_ope
     STAGE[108].clock_runs_while_held.store(true, SeqCst);
     STAGE[108].opening_held.store(true, SeqCst);
     let last = STAGE[108].unplug();
+    let began = Instant::now();
     STAGE[108].lose_output();
     assert_eq!(session.shelf.report().cut, Some(Cut::Output));
+    assert!(
+        began.elapsed() >= Duration::from_millis(1_500),
+        "the take waits for the output"
+    );
     let kept = (session.shelf.frames(), session.sung_to());
     let played = STAGE[108].played_frames();
     STAGE[108].opening_held.store(false, SeqCst);

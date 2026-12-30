@@ -8,6 +8,7 @@ export type MonitoringRefusal =
   | { kind: 'feedback'; couplingDb: number; mostLevel: number }
   | { kind: 'noise'; mostLevel: number }
   | { kind: 'take' }
+  | { kind: 'left' }
   | { kind: 'failed'; reason: string };
 
 export type MonitoringUnavailable = 'needsApp' | 'notOnComputer';

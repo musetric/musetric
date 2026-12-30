@@ -196,7 +196,10 @@ on three threads of its own beside the platform's audio thread:
   last clock puts at the first report of the loss, no further than what was
   written ([#1926](https://github.com/musetric/musetric/issues/1926)). A take
   that runs stops the song for any loss and is cut (`Cut::Output`), since it was
-  timed through the old output. Otherwise the song follows the output that took
+  timed through the old output. The cut take ends once it has heard the voice up to
+  the stop, or after 1.5 s (`FLUSH_LIMIT`) if the platform takes longer to open the
+  next output: an iPhone takes 0.75 to 0.8 s for headphones plugged in, and the
+  page hears of the change only then. Otherwise the song follows the output that took
   over, or the one the platform could not tell about. An output that is gone
   while nothing plays counts as a pause too: the page sees no change, but a Play
   or a Record pressed before the page heard of it starts nothing on the output
@@ -292,6 +295,11 @@ app, from the start of the engine to its end, whether a stream is open or not:
   fades it out, tells it of no interruption and plays on from there when the app is
   back, so the song stops at the notice that the app left the screen. With the mode it
   plays on.
+- What covers the app and what leaves it is told to the voice, not to the song:
+  `cover_app(true)` when the app is about to be no longer active, `leave_app(true)` in
+  the background, sooner than the page learns of it, and both are taken
+  back when the app is active again. The notices tell it, since the state of the app
+  still reads active inside the first of them.
 - The output in use is gone while no stream has the song: from a Play, a loss or a
   stream that closes to open again with the microphone, until the next one takes the
   song over, which would then start on the speaker. The notice's previous route tells
@@ -344,6 +352,9 @@ it takes the last state and sends nothing back:
   plays nothing: it was pressed before the pause was heard of.
 - After an order of the system, a Stop of the page leaves the song where the player
   has it, not where the page last saw it.
+- A Play of the system while a take closes waits in the player until the take is
+  flushed. A Pause, a second press of the one button for both or a Stop of the page
+  takes it back; the stops for the output that the take lost do not.
 - A range that was played once plays in a circle at the system's Play, as at the
   page's, and the page takes a song that it did not start for that.
 
@@ -426,7 +437,7 @@ engine a `take::TakeStore`; `command` refuses those words. It asks for the store
 with whether the song reaches the microphone: the device's own microphone
 (`Input::is_built_in`, or a phone's, which the page names), under the built-in
 speaker that the output opened on (`Output::is_built_in_speaker`, which Android
-answers through `know_speakers` and Windows by the kind of the endpoint). The
+answers through `know_outputs` and Windows by the kind of the endpoint). The
 output and the microphone stay the pair they were through the take, since any
 change of either cuts it,
 so the answer holds for every piece of the take
@@ -619,6 +630,14 @@ They are not read more often: since no position goes back, each early one read h
 next. For `SETTLES` after an opening, a position that puts the sound over 5 ms sooner
 than the last stream of the same path and device did is not told, and the song takes its
 turn by that stream's delay.
+On Bluetooth headphones Android knows the place of the sound only later. When they
+connected while a song played on the 9RT, it told the place in its own mixer for the
+first 0.28 s, 11 ms from the ear. Then it held that place for 0.17 s more, until the
+sound, 235 ms from the ear, came up to it. So on an output that `Output::is_bluetooth`
+names, the cursor starts by a supposed delay: the one the last Bluetooth output had, or
+250 ms before there was any. What the output tells is taken once it has not moved for
+0.1 s and is at least half the supposed delay, and after `BLUETOOTH_SETTLES` whatever
+it is, for headphones that really are that quick.
 Since a data callback can come after `AAudioStream_close` returned, what it reads
 is never freed and gives silence from then on.
 AAudio disconnects a stream both when its device goes and when another output takes
@@ -847,28 +866,41 @@ microphone.
 On iOS it is `apple/remote_input.rs`: bus 1 of the output's own RemoteIO unit, with
 no voice processing, so that both directions run on one IO cycle and one sample
 clock. It refuses to open without the permission to record, so the engine never
-asks for it. Opening puts the ring into one of the two places of a slot of
-`apple/session.rs`, one for a take's microphone and one for the voice of
-monitoring, which every opening of the unit reads and each cycle passes to both: bus 1 can be enabled only on a unit that is not
-initialized, so an output that plays without it fails with a code that reopens it
-at once with the same buffer, and one that opens later hears from the start. The
-unit's input callback pulls one channel at 48 kHz into a buffer allocated at the
+asks for it. Opening puts the ring into one of the two places of `unit_input.rs`,
+one for a take's microphone and one for the voice of monitoring, which each cycle
+passes to both. Bus 1 can be enabled only on a unit that is not initialized, so
+every opening of the unit decides it, by the port that the session plays to and
+before the unit starts:
+
+- For a take or a calibration it is enabled on every port, and an output that plays
+  without it fails with a code that reopens it at once with the same buffer.
+- For the voice it is enabled only while monitoring awaits it
+  (`FastInput::await_output`) and only on headphones, so headphones that are plugged
+  in open with the microphone at once and the song has one gap, and the speaker or
+  Bluetooth never opens with it. The session moves to the chosen microphone first,
+  so that no input changes under a running unit. The system does not say whether a
+  USB port is headphones or loudspeakers, so one counts as headphones only where
+  `request.usb_headphones` says that the user confirmed them.
+- A unit that does not start with the microphone of the voice alone opens once more
+  without it: the song plays on, and monitoring ends with the reason.
+
+The unit's input callback pulls one channel at 48 kHz into a buffer allocated at the
 opening, with the input's own stamp, and passes it to the ring as on a Mac, less the
-latency of the session's input, which every opening of the unit reads anew with the
-session active. Every opening of the unit begins a new run. A cycle that the unit
-does not render, or that finds the slot taken, counts as an overrun. Closing the
-input empties its place, and the bus stays enabled until the unit closes at the next
-Stop. The request's device is the UID of one of the session's available inputs, made
-the preferred one, or the system's choice; Bluetooth microphones are not among them,
-since the session leaves out HFP, which would take the song down to its rate. An
-interruption, a reset of the media services, and a route that moves to another
-input fail the input at once; a route that lists no input, as one may while the
-session is inactive between two openings, does not. `apple/session_ports.rs` gives
-the app the session's available inputs, the current one, the outputs of the route
-and a watch of their changes and of the engine's activation of the session, in the
-engine's category, each named by its port with " (Bluetooth)" after a Bluetooth
-one, as a Mac names its devices; `apple/permission.rs` asks for the permission to
-record once, when it is undetermined, and opens the app's settings.
+latency of the session's input, which every opening of the unit and every opening of
+the input reads anew with the session active. Every opening of the unit begins a new run. A cycle that the unit does
+not render, or that finds the slot taken, counts as an overrun. Closing the input
+empties its place, and the bus stays enabled until the unit closes at the next Stop.
+The request's device is the UID of one of the session's available inputs, made the
+preferred one, or the system's choice; Bluetooth microphones are not among them, since
+the session leaves out HFP, which would take the song down to its rate. An
+interruption, a reset of the media services, and a route that moves to another input
+fail the input at once; a route that lists no input, as one may while the session is
+inactive between two openings, does not. `apple/session_ports.rs` gives the app the
+session's available inputs, the current one, the outputs of the route and a watch of
+their changes and of the engine's activation of the session, in the engine's category,
+each named by its port with " (Bluetooth)" after a Bluetooth one, as a Mac names its
+devices; `apple/permission.rs` asks for the permission to record once, when it is
+undetermined, and opens the app's settings.
 
 ## Monitoring
 
@@ -882,9 +914,12 @@ delay, `OpenedMonitoring::Muted` while it waits for headphones, or a
 an output of no known kind, a delay later than the rule, a delay that is unknown, or
 any other failure with its reason, so that the page can say each in its own words:
 
-- It waits up to 3 s for an output that plays, and asks `request.route` the kind of
-  the output's device (`Granted::device_id`). Only wired and USB headphones pass: the
-  speaker, Bluetooth, HDMI, an output of another kind, one that does not tell its
+- Where `request.current` tells an output that is not headphones, it answers `Muted`
+  at once, opens no output for that and waits for headphones as below.
+- Else it waits up to 3 s for an output that plays, and asks `request.route` the kind of
+  the output's device (`Granted::device_id`). Only wired and USB headphones pass, a
+  bare USB device only with `request.usb_headphones`, since it may drive
+  loudspeakers: the speaker, Bluetooth, HDMI, an output of another kind, one that does not tell its
   device and one whose kind cannot be asked, as when `request.route` panics, answer
   `Muted` with the reason, open no input and wait for the next opening of the
   output. Each new output is asked again: a new kind of refusal is told to
@@ -893,6 +928,8 @@ any other failure with its reason, so that the page can say each in its own word
 - The request's `phone` is a take's: the voice of one of its built-in microphones
   passes the curve of its model, the one its take passes, and a headset's passes
   none.
+- While it runs it holds `F::await_output`, so that a platform whose microphone is
+  the input of the output's own unit opens both at once.
 - It opens the fast input `F` only then, under a running output, and hands its
   reader to the callback at once, with a cushion of the input's burst: an MMAP input
   of AAudio started before the output runs, or not read for 80 ms, runs over and
@@ -938,17 +975,38 @@ Then it follows the voice every 20 ms:
 - A thread of monitoring that panics still mutes the voice, gives its monitor back,
   so its input closes, and tells `request.lost`.
 - `set_level` takes a level from 0 to 4096 (+72 dB) and refuses any other, since the
-  level is the take's gain, up to +45 dB, raised by 9 dB and by the volume in the
+  level is the take's gain, up to +45 dB, raised by 5 dB and by the volume in the
   mix, up to 1.5 times,
   `set_reverb` the kind of the reverb and its level, from 0 to 1, and `close` takes
   the monitor back and closes its input. An output that rests stays open while monitoring runs,
   except while the voice waits muted by its route and `request.current`, the kind of
   the output the system plays to now, read with no output open, is not headphones:
-  then it rests as with no monitoring. The monitor reads that kind every 100 ms, and
+  then it rests as with no monitoring, and `request.changed` is told that kind, also
+  when it becomes another one or the app is back. The monitor reads that kind every 100 ms, and
   once it is headphones, or cannot be read, the output opens and its route is asked
   as above. iOS gives `current` from the audio session's route, since there an output
   that runs makes the system show the song as playing
   ([#1849](https://github.com/musetric/musetric/issues/1849)); Android gives none.
+- `leave_app(true)` says that the app is not in front. The voice falls silent and its
+  input closes, the state is muted by `Refusal::Left`, and the output rests as with
+  no monitoring, in headphones too. A voice opened meanwhile answers `Muted` with the
+  same refusal. `leave_app(false)` opens the voice again in the output that plays
+  then: it waits for one without a limit, as for a new output, and one that
+  `request.current` tells to be no headphones stays at rest.
+- `cover_app(true)` says that something covers the app, which is still on the screen:
+  a Control Center, the notices, a prompt of the system. While no song plays and no
+  microphone of a take is open, the voice closes its input and the output rests, so
+  that the player of the system shows Play, and nothing is told, since the voice comes
+  back by itself. A song that plays, a count, a take, a try and a calibration go on with
+  the voice, and an output that opens for a Play or for a voice just asked for is not
+  closed before it sounds. The voice comes back once the app has been uncovered for
+  200 ms, since iOS uncovers it for 5 to 70 ms between two covers, or at once with a
+  Play, which opens the output once, with the voice. An output
+  that opened under a cover and did not start with the microphone plays on without it,
+  and the voice waits for the front with nothing told. There it asks for the microphone
+  once more, and a refusal in front ends it. A voice of a left app waits for
+  both, `leave_app(false)` and `cover_app(false)`. Both may be said in any order and
+  twice. Only iOS says it.
 
 A platform implements `monitoring::FastInput` for it, which `lib.rs` names
 `SystemFastInput`: on Android an AAudio input of low latency, exclusive if the
@@ -1047,7 +1105,14 @@ any other as another kind.
   back, with its input closed meanwhile and opened again by the headphones, with
   each new kind of refusal told once, a voice that waits muted lets an output that
   rests rest while `current` reads the speaker, and opens it and is heard once it
-  reads wired headphones, while with no `current` the output stays open, a route
+  reads wired headphones, while with no `current` the output stays open, an output
+  whose unit has the microphone opens once for headphones and an awaited voice, with
+  no microphone on the speaker or Bluetooth, once with no microphone and no voice for a
+  USB interface not confirmed as headphones, and once without the voice when it does
+  not start with the microphone, a voice asked for while `current` reads the speaker
+  opens no output there, and one asked for anew in playing headphones opens none
+  either, a cover lets the output of a standing song rest and touches no playing song,
+  count, take, try or calibration, a microphone refused under it is asked for in front, a route
   that cannot be asked mutes it, an input a call of the output and 4 bursts behind is no lag, an input opened
   again is muted until its delay is known and heard once it is, a thread that
   panics mutes the voice and tells it, an input that cannot come back is told

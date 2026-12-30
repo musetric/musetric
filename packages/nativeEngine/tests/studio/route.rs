@@ -1,4 +1,5 @@
 use std::{
+    num::NonZeroI32,
     sync::{Arc, atomic::Ordering::SeqCst},
     thread,
     time::Duration,
@@ -12,14 +13,15 @@ use musetric_native_engine::{
 };
 
 use crate::fake::{
-    BUILT_IN_SPEAKER, GONE, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED, held, move_the_output_by,
-    wait_for,
+    BUILT_IN_SPEAKER, GONE, HEADPHONES, STAGE, Shelf, Studio, TAKEN_OVER, UNPLUGGED, held,
+    move_the_output_by, wait_for, wait_for_opening,
 };
 
 const ROOM: i64 = 432;
 const ROUND_GAP: f64 = 0.0;
 const ROUND_LEAD: f64 = 4_800.0;
 const LONGER_THAN_CLICKS_APART: Duration = Duration::from_millis(1_200);
+const LONGER_THAN_A_REST: Duration = Duration::from_millis(500);
 
 const OUTPUT_GONE: RouteChange = RouteChange {
     device: RouteDevice::Output,
@@ -146,6 +148,90 @@ fn cut_a_take<const N: usize>(told: RouteChange) -> (Studio<N>, Arc<Shelf>) {
     (studio, shelf)
 }
 
+fn begin_a_calibration<const N: usize>(studio: &Studio<N>) {
+    let heard = STAGE[N].played_frames();
+    studio.native.calibrate(0.0).expect("the microphone hears");
+    wait_for("the first click", || {
+        (STAGE[N].loudest_since(heard) > 0.0).then_some(())
+    });
+}
+
+fn count_ends<const N: usize>(studio: &Studio<N>) -> usize {
+    let notices = held(&studio.page.notices);
+    notices
+        .iter()
+        .filter(|notice| matches!(notice, Notice::Done { .. } | Notice::Failed { .. }))
+        .count()
+}
+
+fn plug_back_in_a_calibration<const N: usize>() {
+    let studio = listen::<N>();
+    studio.answering(|| {
+        begin_a_calibration(&studio);
+        move_the_output_by::<N>(GONE, BUILT_IN_SPEAKER);
+        assert_eq!(wait_told(&studio), [OUTPUT_GONE]);
+        begin_a_calibration(&studio);
+        move_the_output_by::<N>(UNPLUGGED, HEADPHONES);
+        assert_eq!(wait_told_both(&studio), [OUTPUT_GONE, OUTPUT_TAKEN_OVER]);
+        let quiet_from = STAGE[N].played_frames();
+        thread::sleep(LONGER_THAN_CLICKS_APART);
+        assert!(STAGE[N].loudest_since(quiet_from) <= 0.0);
+        assert_eq!(count_ends(&studio), 0, "the change is told by nothing else");
+    });
+}
+
+fn stand_in_a_calibration<const N: usize>() {
+    let studio = listen::<N>();
+    studio.answering(|| {
+        begin_a_calibration(&studio);
+        move_the_output_by::<N>(UNPLUGGED, HEADPHONES);
+        wait_for("the end of the calibration", || {
+            (count_ends(&studio) > 0).then_some(())
+        });
+        assert!(held(&studio.page.route).is_empty());
+    });
+}
+
+fn change_before_a_calibration<const N: usize>(first: i64, changes: &[(NonZeroI32, i64)]) {
+    STAGE[N].output_device.store(first, SeqCst);
+    let studio = listen::<N>();
+    studio.answering(|| {
+        thread::sleep(LONGER_THAN_A_REST);
+        assert!(
+            !STAGE[N].log().contains(&"speaker closed"),
+            "the microphone keeps a silent output open"
+        );
+        for (code, device) in changes {
+            move_the_output_by::<N>(*code, *device);
+        }
+        let known = held(&studio.page.route).clone();
+        begin_a_calibration(&studio);
+        let clicked = STAGE[N].played_frames();
+        thread::sleep(LONGER_THAN_CLICKS_APART);
+        assert!(STAGE[N].loudest_since(clicked) > 0.0, "the clicks go on");
+        assert_eq!(*held(&studio.page.route), known);
+        assert_eq!(count_ends(&studio), 0);
+    });
+}
+
+fn change_while_a_calibration_waits_for_its_output<const N: usize>() {
+    let studio = listen::<N>();
+    studio.answering(|| {
+        let openings = held(&STAGE[N].openings).len();
+        STAGE[N].opening_held.store(true, SeqCst);
+        STAGE[N].lose_output_by(UNPLUGGED);
+        wait_for_opening::<N>(openings + 1);
+        studio.native.calibrate(0.0).expect("the microphone hears");
+        STAGE[N].output_device.store(BUILT_IN_SPEAKER, SeqCst);
+        STAGE[N].opening_held.store(false, SeqCst);
+        assert_eq!(wait_told(&studio), [OUTPUT_TAKEN_OVER]);
+        let quiet_from = STAGE[N].played_frames();
+        thread::sleep(LONGER_THAN_CLICKS_APART);
+        assert!(STAGE[N].loudest_since(quiet_from) <= 0.0);
+        assert_eq!(count_ends(&studio), 0, "the change is told by nothing else");
+    });
+}
+
 fn is_stopped<const N: usize>(studio: &Studio<N>) -> bool {
     let acks = studio.events(PlayerEventKind::Ack);
     acks.last().is_some_and(|ack| ack[2] < 1.0)
@@ -236,6 +322,24 @@ fn keeps_a_take_up_to_any_changed_device_and_stops_the_song() {
 }
 
 #[test]
+fn tells_a_change_of_a_take_that_still_waits_for_an_output_slow_to_open() {
+    let studio = Studio::<167>::open();
+    let opened = studio.listen().expect("the microphone opens");
+    let recording = studio.record(opened.latency_frames);
+    let shelf = recording.expect("the take starts");
+    shelf.wait_for_frames(2_000);
+    STAGE[167].output_device.store(BUILT_IN_SPEAKER, SeqCst);
+    STAGE[167].opening_held.store(true, SeqCst);
+    STAGE[167].lose_output_by(UNPLUGGED);
+    thread::sleep(Duration::from_millis(1_200));
+    let ended_early = shelf.is_finished();
+    STAGE[167].opening_held.store(false, SeqCst);
+    assert_eq!(wait_told(&studio), [OUTPUT_TAKEN_OVER]);
+    assert!(!ended_early, "the take waits for the output");
+    assert_eq!(shelf.report().cut, Some(Cut::Output));
+}
+
+#[test]
 fn stops_a_song_only_for_an_output_that_is_gone() {
     assert!(change_under_a_song::<139>(OUTPUT_GONE));
     assert!(!change_under_a_song::<140>(OUTPUT_TAKEN_OVER));
@@ -253,6 +357,34 @@ fn tells_an_output_that_took_over_unsaid_by_the_one_that_opened() {
         move_the_output_by::<142>(UNPLUGGED, BUILT_IN_SPEAKER);
         assert_eq!(wait_told(&studio), [OUTPUT_TAKEN_OVER]);
     });
+}
+
+#[test]
+fn tells_an_output_that_the_microphone_comes_back_to_unsaid() {
+    plug_back_in_a_calibration::<153>();
+    plug_back_in_a_calibration::<154>();
+}
+
+#[test]
+fn tells_no_change_of_an_output_that_stood_still_and_opened_again() {
+    stand_in_a_calibration::<155>();
+    stand_in_a_calibration::<156>();
+}
+
+#[test]
+fn begins_a_calibration_on_an_output_that_changed_before_its_press() {
+    let out_and_back_in = [(GONE, BUILT_IN_SPEAKER), (UNPLUGGED, HEADPHONES)];
+    change_before_a_calibration::<157>(HEADPHONES, &out_and_back_in);
+    change_before_a_calibration::<158>(HEADPHONES, &out_and_back_in);
+    let only_in = [(UNPLUGGED, HEADPHONES)];
+    change_before_a_calibration::<159>(BUILT_IN_SPEAKER, &only_in);
+    change_before_a_calibration::<160>(BUILT_IN_SPEAKER, &only_in);
+}
+
+#[test]
+fn tells_an_output_that_changed_while_a_pressed_calibration_waited_for_it() {
+    change_while_a_calibration_waits_for_its_output::<161>();
+    change_while_a_calibration_waits_for_its_output::<162>();
 }
 
 #[test]
@@ -300,6 +432,34 @@ fn stops_a_song_that_went_on_when_the_system_then_tells_its_output_gone() {
     assert_eq!(told, [OUTPUT_TAKEN_OVER, OUTPUT_GONE]);
     let at_rest = pull_after_a_take_over::<147>(false);
     assert_eq!(at_rest, [OUTPUT_TAKEN_OVER]);
+}
+
+fn play_while_the_next_output_opens<const N: usize>(code: NonZeroI32, told: RouteChange) {
+    let studio = Studio::<N>::open();
+    let opened = studio.listen().expect("the microphone opens");
+    let stage = &STAGE[N];
+    studio.answering(|| {
+        let recording = studio.record(opened.latency_frames);
+        let shelf = recording.expect("the take starts");
+        shelf.wait_for_frames(24_000);
+        stage.opening_held.store(true, SeqCst);
+        stage.output_device.store(BUILT_IN_SPEAKER, SeqCst);
+        stage.lose_output_by(code);
+        assert_eq!(wait_told(&studio), [told]);
+        let ordered = studio.native.remote().play();
+        ordered.expect("the song is mounted");
+        stage.opening_held.store(false, SeqCst);
+        assert_eq!(shelf.report().cut, Some(Cut::Output));
+        wait_for("the song", || (!is_stopped(&studio)).then_some(()));
+        thread::sleep(LONGER_THAN_A_REST);
+        assert!(!is_stopped(&studio), "the song plays on after {told:?}");
+    });
+}
+
+#[test]
+fn plays_for_the_system_that_asked_while_the_next_output_opened_under_a_cut_take() {
+    play_while_the_next_output_opens::<78>(TAKEN_OVER, OUTPUT_TAKEN_OVER);
+    play_while_the_next_output_opens::<79>(GONE, OUTPUT_GONE);
 }
 
 #[test]

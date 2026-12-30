@@ -16,6 +16,13 @@ use crate::blocking::blocking;
 const MOST_DELAY_MS: f64 = 60.0;
 const FRAMES_PER_MS: f64 = 48.0;
 
+#[cfg(target_os = "ios")]
+const CURRENT_OUTPUT: Option<fn() -> Option<OutputKind>> =
+    Some(musetric_native_engine::apple::session_ports::current_output_kind);
+#[cfg(not(target_os = "ios"))]
+const CURRENT_OUTPUT: Option<fn() -> Option<OutputKind>> = None;
+pub(super) const AWAITS_HEADPHONES: bool = CURRENT_OUTPUT.is_some();
+
 #[cfg(feature = "measure")]
 static HEADPHONES_SIMULATED: AtomicBool = AtomicBool::new(false);
 
@@ -59,6 +66,7 @@ pub(super) enum PageRefusal {
     Feedback { coupling_db: f64, most_level: f64 },
     Noise { most_level: f64 },
     Take,
+    Left,
     Failed { reason: String },
 }
 
@@ -88,6 +96,7 @@ impl From<&Refusal> for PageRefusal {
                 most_level: f64::from(*most_level),
             },
             Refusal::Take => Self::Take,
+            Refusal::Left => Self::Left,
             Refusal::Failed(reason) => Self::Failed {
                 reason: reason.clone(),
             },
@@ -238,12 +247,12 @@ pub(super) fn follow_outputs<R: Runtime>(app: &AppHandle<R>) {
     let asked = app.clone();
     musetric_native_engine::follow_outputs(move |id| route::output_stays(&asked, id));
     let kinds = app.clone();
-    musetric_native_engine::know_speakers(move |id| {
+    musetric_native_engine::know_outputs(move |id| {
         #[cfg(feature = "measure")]
         if HEADPHONES_SIMULATED.load(Ordering::Acquire) {
-            return Some(false);
+            return Some(OutputKind::Wired);
         }
-        route::output_kind(&kinds, &id.to_string()).map(|kind| kind == OutputKind::Speaker)
+        route::output_kind(&kinds, &id.to_string())
     });
 }
 
@@ -258,6 +267,7 @@ pub(super) struct VoiceRequest {
     phone: PhoneMessage,
     opening: u32,
     output_correction_frames: Option<f64>,
+    usb_headphones: bool,
 }
 
 #[cfg(target_os = "android")]
@@ -279,13 +289,17 @@ fn open<R: Runtime>(
 ) -> Result<OpenedMonitoring, Refusal> {
     use std::sync::Arc;
 
-    use musetric_native_engine::{SystemFastInput, monitoring::MonitoringRequest};
+    use musetric_native_engine::{
+        SystemFastInput,
+        monitoring::{Current, MonitoringRequest},
+    };
 
     let VoiceRequest {
         device_id,
         phone,
         opening,
         output_correction_frames,
+        usb_headphones,
     } = request;
     let page = app.state::<Engine>().page().map_err(Refusal::Failed)?;
     let lost = Arc::clone(&page);
@@ -294,12 +308,8 @@ fn open<R: Runtime>(
         device_id,
         phone: cfg!(target_os = "android").then(|| phone.into()),
         route: output_route(app),
-        #[cfg(target_os = "ios")]
-        current: Some(Box::new(
-            musetric_native_engine::apple::session_ports::current_output_kind,
-        )),
-        #[cfg(target_os = "android")]
-        current: None,
+        current: CURRENT_OUTPUT.map(|read| Box::new(read) as Current),
+        usb_headphones,
         most_frames: MOST_DELAY_MS * FRAMES_PER_MS,
         output_correction_frames,
         lost: Box::new(move |reason| {
@@ -388,6 +398,14 @@ pub(super) async fn close_monitoring<R: Runtime>(app: AppHandle<R>) -> Result<()
             .close()
     })
     .await
+}
+
+#[tauri::command]
+pub(super) fn set_app_left<R: Runtime>(app: AppHandle<R>, left: bool) -> Result<(), String> {
+    app.state::<Engine>().with(|native| {
+        native.monitoring().leave_app(left);
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -509,6 +527,8 @@ pub(super) fn simulate_monitoring_route<R: Runtime>(
         ),
         Ordering::Release,
     );
+    #[cfg(target_os = "ios")]
+    musetric_native_engine::apple::session_ports::simulate_output_kind(simulated);
     app.state::<Engine>()
         .with(|native| native.monitoring().simulate_route(simulated))
 }

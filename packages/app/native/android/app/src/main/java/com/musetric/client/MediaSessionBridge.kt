@@ -239,9 +239,11 @@ internal class MediaSessionBridge(
   }
 
   private fun play() {
-    if (!NativeEngine.open || takeAudioFocus()) {
-      send(PLAY_COMMAND)
+    if (NativeEngine.open && !takeAudioFocus()) {
+      NativeEngine.missAudioFocus()
+      return
     }
+    send(PLAY_COMMAND)
   }
 
   private fun pause(reason: String) {
@@ -326,7 +328,7 @@ internal class MediaSessionBridge(
     )
 }
 
-internal fun attachMediaSession(activity: AppCompatActivity, webView: WebView) {
+internal fun attachMediaSession(activity: AppCompatActivity, webView: WebView): () -> Unit {
   val bridge = MediaSessionBridge(activity, webView)
   webView.addJavascriptInterface(bridge, BRIDGE_NAME)
   activity.lifecycle.addObserver(
@@ -340,4 +342,5 @@ internal fun attachMediaSession(activity: AppCompatActivity, webView: WebView) {
       }
     },
   )
+  return bridge::release
 }

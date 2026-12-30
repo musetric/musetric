@@ -11,6 +11,8 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
 private const val OUTPUT_GONE_ORDER = "outputGone"
+private const val PLAY_WITHOUT_FOCUS_ORDER = "playWithoutFocus"
+private const val PAGE_GONE_ORDER = "pageGone"
 
 internal class NowPlaying(
   val playing: Boolean,
@@ -29,6 +31,7 @@ internal class NowPlaying(
 
 internal object NativeEngine {
   private var orders: Channel? = null
+  private var renewPage: () -> Unit = {}
   var now: NowPlaying? = null
     private set
 
@@ -55,6 +58,22 @@ internal object NativeEngine {
   }
 
   fun loseOutput() = order(OUTPUT_GONE_ORDER)
+
+  fun missAudioFocus() = order(PLAY_WITHOUT_FOCUS_ORDER)
+
+  fun losePage(renew: () -> Unit) {
+    renewPage = renew
+    if (open) {
+      order(PAGE_GONE_ORDER)
+    } else {
+      closeWithoutPage()
+    }
+  }
+
+  fun closeWithoutPage() {
+    renewPage()
+    renewPage = {}
+  }
 }
 
 private fun milliseconds(seconds: Double): Long = (seconds * 1000).toLong()
@@ -98,6 +117,12 @@ class RemotePlugin(activity: Activity) : Plugin(activity) {
   @Command
   fun release(invoke: Invoke) {
     NativeEngine.follow(null)
+    invoke.resolve()
+  }
+
+  @Command
+  fun renewPage(invoke: Invoke) {
+    NativeEngine.closeWithoutPage()
     invoke.resolve()
   }
 }

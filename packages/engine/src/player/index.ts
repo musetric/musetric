@@ -57,6 +57,7 @@ export type EnginePlayer = EnginePlayerAside &
     record: (projectId: number) => Promise<void>;
     stopRecording: () => Promise<void>;
     finishRecording: () => Promise<void>;
+    isTakeStoppedByRoute: () => boolean;
     moveRun: (run: number, shift: number) => void;
     wakeOutput: () => Promise<void>;
     leaveRoute: () => Promise<void>;
@@ -310,6 +311,7 @@ export const createEnginePlayer = (
       import.meta.env.frontendMeasure === 'true' && measureGain
         ? readStops
         : undefined,
+    isTakeStoppedByRoute: () => engineRecorder?.isStoppedByRoute() ?? false,
     moveRun: (run, shift) => {
       enginePlayback.moveRun(run, shift);
     },
