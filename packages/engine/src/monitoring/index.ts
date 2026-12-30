@@ -160,6 +160,9 @@ export const createEngineMonitoring = (
     };
   };
 
+  const readCorrection = (state: EngineStoreState) =>
+    findAwaiting(state) ? undefined : state.outputCorrectionFrameCount;
+
   const readOpening = (state: EngineStoreState): MonitoringState => {
     const refusal = findAwaiting(state);
     return refusal ? { status: 'muted', refusal } : { status: 'opening' };
@@ -170,10 +173,12 @@ export const createEngineMonitoring = (
     const mine = opening;
     const stale = () => mine !== opening;
     early = undefined;
-    const { microphoneDeviceId, outputCorrectionFrameCount } = store.get();
+    const state = store.get();
+    const { microphoneDeviceId } = state;
+    const correction = readCorrection(state);
     openedDeviceId = microphoneDeviceId;
-    openedCorrection = outputCorrectionFrameCount;
-    setMonitoring(readOpening(store.get()));
+    openedCorrection = correction;
+    setMonitoring(readOpening(state));
     try {
       const phone = await preparePhone();
       if (stale()) {
@@ -195,7 +200,7 @@ export const createEngineMonitoring = (
         deviceId: microphoneDeviceId,
         phone,
         opening: mine,
-        outputCorrectionFrames: outputCorrectionFrameCount,
+        outputCorrectionFrames: correction,
         usbHeadphones: !voice.awaitsHeadphones() || headphonesAreOn.load(),
       });
       if (stale()) {

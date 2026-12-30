@@ -198,7 +198,8 @@ its worker or worklet.
   headphones at rest says so at its opening (`awaitsHeadphones`): there a voice over 0 %
   stays with the engine on the speaker, muted from the first moment, whatever the
   correction, and opens again only for another microphone, or in headphones with
-  another correction, so that the engine opens headphones and voice at once
+  another correction, so that the engine opens headphones and voice at once. An opening
+  on the speaker sends no correction, since the speaker's would count in the headphones
   ([#2456](https://github.com/musetric/musetric/issues/2456)). A bare USB output may drive
   loudspeakers: until the user said that the headphones are on (`headphonesAreOn`, kept
   in `musetric.monitoring.headphones`), the voice goes back to 0 % there, and the next

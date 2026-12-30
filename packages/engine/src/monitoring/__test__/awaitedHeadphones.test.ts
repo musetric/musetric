@@ -8,8 +8,8 @@ const other = { outputKind: 'wired', outputId: 'other' } as const;
 const onSpeaker = { outputKind: 'speaker', outputId: 'speaker' } as const;
 const usbOutput = { outputKind: 'usb', outputId: 'interface' } as const;
 
-const keptCorrection = (outputId: string, frameCount: number) => [
-  `audioinput:input|audiooutput:${outputId}`,
+const keptCorrection = (pair: string, frameCount: number) => [
+  pair,
   {
     outputLatencyFrameCount: 0,
     latencyCorrectionFrameCount: 0,
@@ -25,7 +25,11 @@ const hearIn = async (
   options: HearOptions = {},
 ) => {
   const { confirmed = false, awaitsHeadphones = true } = options;
-  const kept = [keptCorrection('own', 120), keptCorrection('speaker', 40)];
+  const kept = [
+    keptCorrection('audioinput:input|audiooutput:own', 120),
+    keptCorrection('audioinput:input|audiooutput:speaker', 40),
+    keptCorrection('audioinput:built-in|audiooutput:speaker', 3216),
+  ];
   const storage = new Map([
     [
       'musetric.calibration.native.latencyByDevicePair',
@@ -103,6 +107,29 @@ describe('a voice that awaits headphones in the engine', () => {
     expect(stand.store.get()).toMatchObject(awaiting);
     expect(canHearVoice(stand.store.get())).toBe(false);
     expect(stand.sent()).toEqual(['close', 'open default 5']);
+  });
+
+  it('takes no correction of the speaker into a headset with its own microphone', async () => {
+    const stand = await hearIn(own);
+    stand.store.update((state) => {
+      state.microphoneDeviceId = 'input';
+    });
+    await stand.answer(1, heard);
+    await vi.waitFor(() => {
+      expect(stand.store.get().monitoring).toEqual(heardState);
+    });
+    stand.tell({ type: 'monitoring', opening: 2, muted: speaker });
+    await stand.plug({ ...onSpeaker, inputId: 'built-in' });
+    expect(stand.store.get().outputCorrectionFrameCount).toBe(3216);
+    await stand.answer(2, { kind: 'muted', refusal: speaker });
+    expect(stand.store.get()).toMatchObject(awaiting);
+    stand.tell({ type: 'monitoring', opening: 3, delayMs: heard.delayMs });
+    await stand.plug(own);
+    await stand.answer(3, heard);
+    await vi.waitFor(() => {
+      expect(stand.store.get().monitoring).toEqual(heardState);
+    });
+    expect(stand.corrections).toEqual([120, 120, undefined, 120]);
   });
 
   it('stays unseen on the speaker while the app is left and back', async () => {
