@@ -1,5 +1,5 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, Ordering},
@@ -33,7 +33,7 @@ use crate::{
     pages::{Blob, Data, Failures, Feed, Laid, Loader, Masters, Order, Sound, Track},
     remote::{Card, Follower, Remote},
     route::Route,
-    stream::{Choice, OutputThread},
+    stream::{BLUETOOTH_DELAY_FRAMES, Choice, OutputThread},
     take::{Cut, END_LIMIT, Links, Recorder, TakeOrder, TakeStore},
     voice_level::{VoiceFinish, VoiceOrder},
 };
@@ -178,6 +178,7 @@ impl Native {
             data: Arc::clone(&data),
             device_id: RefCell::new(device_id),
             heard_through: RefCell::default(),
+            bluetooth_delay: Cell::new(BLUETOOTH_DELAY_FRAMES),
         };
         let output = thread::Builder::new()
             .name("musetric-output".to_owned())
@@ -203,7 +204,11 @@ impl Native {
             Arc::clone(&shared),
             route.clone(),
         ));
-        let monitoring = Arc::new(Monitoring::new(Arc::clone(&data), Arc::clone(&shared)));
+        let monitoring = Arc::new(Monitoring::new(
+            Arc::clone(&data),
+            Arc::clone(&shared),
+            route.sounding.clone(),
+        ));
         let links = Links {
             data: Arc::clone(&data),
             shared: Arc::clone(&shared),

@@ -139,7 +139,7 @@ export const createEngineVoiceLevel = (
     return {
       inputKey,
       gainDb: unlimited ? Math.min(gainDb, mostUnlimitedGainDb) : gainDb,
-      asideDb,
+      asideDb: sung ? asideDb : 0,
       singerGainDb: sung ? besideGainDb : undefined,
       set,
       songReachesMicrophone: reaches,

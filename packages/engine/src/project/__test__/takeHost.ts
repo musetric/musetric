@@ -184,6 +184,7 @@ export const createTakeHost = async (): Promise<TakeHost> => {
           );
         }
         socket.open();
+        socket.receive({ type: 'project.opened', stemBlobIds });
       }
     }
   };

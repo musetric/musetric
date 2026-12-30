@@ -262,8 +262,10 @@ impl Engine {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Opened {
     output: String,
+    awaits_headphones: bool,
 }
 
 #[derive(Deserialize)]
@@ -441,7 +443,10 @@ fn open_engine<R: Runtime>(
     #[cfg(target_os = "android")]
     remote::follow(app, native.remote())?;
     #[cfg(target_os = "ios")]
-    engine.follow(Some(SystemWatch::follow(&native.remote())))?;
+    engine.follow(Some(SystemWatch::follow(
+        &native.remote(),
+        &native.monitoring(),
+    )))?;
     #[cfg(target_os = "macos")]
     engine.follow(Some(SystemWatch::follow(
         &native.remote(),
@@ -454,7 +459,10 @@ fn open_engine<R: Runtime>(
     volume::follow(app)?;
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     engine.follow_volume(Some(volume::follow(app)))?;
-    Ok(Opened { output })
+    Ok(Opened {
+        output,
+        awaits_headphones: monitoring::AWAITS_HEADPHONES,
+    })
 }
 
 #[tauri::command]

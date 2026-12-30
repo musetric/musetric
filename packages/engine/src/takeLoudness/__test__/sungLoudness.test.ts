@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { goalOverSingerDb } from '../../voiceLevel/level.js';
 import { measureSinging } from '../sungLoudness.js';
 import { judgeTakeLoudness } from '../verdict.js';
 import { roomDb, singAlong, singLead } from './verdict.fixtures.js';
@@ -20,13 +21,14 @@ describe('the loudness of whatever was sung', () => {
       block < blocks ? Math.max(noiseDb, level) : noiseDb,
     );
     const { offsetDb } = measureSinging({ lead, voice });
-    expect(Math.abs(offsetDb ?? Infinity)).toBeLessThan(1.5);
+    const besideSingerDb = (offsetDb ?? Infinity) + goalOverSingerDb;
+    expect(Math.abs(besideSingerDb)).toBeLessThan(1.5);
   });
 
   it('is found in an even voice without a pause', () => {
     const voice = evenLead.map((level) => -30 + (level + 20) * 0.6);
     const { offsetDb } = measureSinging({ lead: evenLead, voice });
-    expect(offsetDb).toBeCloseTo(-10.6, 0);
+    expect(offsetDb).toBeCloseTo(-12.6, 0);
     const { offset } = judgeTakeLoudness({ lead: evenLead, voice });
     expect(offset?.offsetDb).toBeCloseTo(offsetDb ?? 0);
   });

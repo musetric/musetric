@@ -37,6 +37,7 @@ mod tap;
 #[cfg(feature = "measure")]
 mod times;
 mod unheard;
+pub mod unit_input;
 pub mod voice_level;
 #[cfg(target_os = "windows")]
 mod wasapi;
@@ -52,7 +53,7 @@ use rtrb::RingBuffer;
 #[cfg(target_os = "android")]
 pub use aaudio::{
     AAudio as System, AAudioFastInput as SystemFastInput, AAudioInput as SystemInput,
-    follow_outputs, know_speakers,
+    follow_outputs, know_outputs,
 };
 #[cfg(target_os = "macos")]
 pub use apple::microphone::CoreAudioInput as SystemInput;

@@ -1,14 +1,29 @@
 import { z } from 'zod';
-import { type KeptVoice } from './level.js';
+import { goalOverSingerDb, type KeptVoice } from './level.js';
 
 export const voiceLevelStorageKey = 'musetric.microphone.voiceByInput';
 
+type Entry = KeptVoice & { goalDb: number };
+
+const measureFromGoal = (entry: Entry): Entry => {
+  const { voiceDb, asideDb, goalDb } = entry;
+  const kept = { voiceDb, asideDb, goalDb: goalOverSingerDb };
+  if (voiceDb === undefined || !asideDb) {
+    return kept;
+  }
+  const movedDb = goalOverSingerDb - goalDb;
+  return { ...kept, voiceDb: voiceDb - movedDb, asideDb: asideDb - movedDb };
+};
+
 const entriesSchema = z.record(
   z.string(),
-  z.object({
-    voiceDb: z.number().optional(),
-    asideDb: z.number().optional(),
-  }),
+  z
+    .object({
+      voiceDb: z.number().optional(),
+      asideDb: z.number().optional(),
+      goalDb: z.number().default(0),
+    })
+    .transform(measureFromGoal),
 );
 
 type Entries = Partial<z.infer<typeof entriesSchema>>;
@@ -52,7 +67,7 @@ export const createVoiceLevelStore = (): VoiceLevelStore => {
     isKept: (input) => find(input) !== undefined,
     isEmpty: () => Object.keys(entries).length === 0,
     keep: (input, voice) => {
-      entries[input] = voice;
+      entries[input] = { ...voice, goalDb: goalOverSingerDb };
       if (input === hidden) {
         hidden = undefined;
       }

@@ -51,6 +51,10 @@ impl Writing {
         self.take.active()
     }
 
+    pub(super) const fn drains(&self) -> bool {
+        self.take.drains()
+    }
+
     pub(super) const fn rolls(&self) -> bool {
         self.take.rolls()
     }

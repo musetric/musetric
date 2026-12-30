@@ -1,5 +1,5 @@
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::{
     realtime::{
@@ -18,6 +18,10 @@ pub(crate) fn close(code: u16, reason: &str) -> Message {
         code,
         reason: Utf8Bytes::from(reason.to_owned()),
     }))
+}
+
+pub(crate) fn project_opened(stem_files: &Map<String, Value>) -> Value {
+    json!({ "type": "project.opened", "stemBlobIds": stem_files })
 }
 
 pub(crate) fn recording_started(start: &TakeStart) -> Value {

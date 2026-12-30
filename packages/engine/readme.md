@@ -194,7 +194,16 @@ its worker or worklet.
   40 %. `isMonitoring` tells whether the voice is on: opening, heard or muted.
   With the voice off, the state is refused by the output's kind as soon as the devices
   are listed, unless that is wired or USB headphones
-  ([#2037](https://github.com/musetric/musetric/issues/2037)). `canHearVoice` says no
+  ([#2037](https://github.com/musetric/musetric/issues/2037)). An engine that waits for
+  headphones at rest says so at its opening (`awaitsHeadphones`): there a voice over 0 %
+  stays with the engine on the speaker, muted from the first moment, whatever the
+  correction, and opens again only for another microphone, or in headphones with
+  another correction, so that the engine opens headphones and voice at once. An opening
+  on the speaker sends no correction, since the speaker's would count in the headphones
+  ([#2456](https://github.com/musetric/musetric/issues/2456)). A bare USB output may drive
+  loudspeakers: until the user said that the headphones are on (`headphonesAreOn`, kept
+  in `musetric.monitoring.headphones`), the voice goes back to 0 % there, and the next
+  turn up asks. `canHearVoice` says no
   then, and after a refusal that an opening measured, late, untimed or on an unknown
   output, until another microphone, another output, a calibration or a new try that is
   heard.
@@ -206,7 +215,11 @@ its worker or worklet.
   how loud the voice comes in where the singer is as loud as in the whole song.
   `setLead` tells how loud the singer of the open song plays, and the gain of
   `voiceLevel` in `EngineState` is what lies between the two, within -20 to
-  +45 dB; a song with no singer puts the voice at -16.5 LUFS. A microphone never
+  +45 dB; a song with no singer puts the voice at -16.5 LUFS. A voice is wanted
+  2 dB over the singer, `goalOverSingerDb`, and `measureSinging` and
+  `judgeTakeLoudness` measure from that goal; `goalDb` in the kept entry says which
+  goal it was measured from, so a number from before the goal keeps its gain until
+  the next one is found. A microphone never
   set gets 0 dB, or +18 dB when the phone names it its own, where ordinary
   singing into a phone sets it. `songReachesMicrophone` tells of a built-in
   speaker with a built-in microphone, where the step is refused unless the
@@ -230,7 +243,7 @@ its worker or worklet.
   +12 dB kept with each of its pieces, so that a peak louder than usual singing
   stays whole; the preview of a take is written as the take is, the input level
   of the audio settings shows the voice at the level, and the voice in the
-  headphones plays 9 dB over it at 100 %, its volume in the mix, up to 150 %.
+  headphones plays 5 dB over it at 100 %, its volume in the mix, up to 150 %.
 
 ## The protocol
 

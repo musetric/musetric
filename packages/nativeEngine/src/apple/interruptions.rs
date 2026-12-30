@@ -3,20 +3,27 @@
     reason = "the names and the keys of the system's notices are its variables; this module reads them and nothing else"
 )]
 
+use std::sync::{Arc, Weak};
+
 use objc2_avf_audio::{
     AVAudioSession, AVAudioSessionInterruptionNotification, AVAudioSessionInterruptionType,
     AVAudioSessionInterruptionTypeKey, AVAudioSessionRouteChangeNotification,
     AVAudioSessionRouteChangePreviousRouteKey, AVAudioSessionRouteChangeReason,
     AVAudioSessionRouteChangeReasonKey, AVAudioSessionRouteDescription,
 };
-use objc2_foundation::{NSArray, NSBundle, NSNotification, NSNumber, NSString, ns_string};
-use objc2_ui_kit::UIApplicationDidEnterBackgroundNotification;
+use objc2_foundation::{
+    NSArray, NSBundle, NSNotification, NSNotificationName, NSNumber, NSString, ns_string,
+};
+use objc2_ui_kit::{
+    UIApplicationDidBecomeActiveNotification, UIApplicationDidEnterBackgroundNotification,
+    UIApplicationWillResignActiveNotification,
+};
 
 use super::{
     observer::Observer,
     session::{is_gone, stream_has_turn},
 };
-use crate::remote::Remote;
+use crate::{monitoring::Monitoring, remote::Remote};
 
 fn number(notice: &NSNotification, key: Option<&'static NSString>) -> Option<usize> {
     let value = notice.userInfo()?.objectForKey(key?)?;
@@ -90,19 +97,56 @@ fn watch_background(remote: Remote) -> Observer {
     })
 }
 
+fn follow_voice(
+    name: &NSNotificationName,
+    voice: &Weak<Monitoring>,
+    tell: fn(&Monitoring),
+) -> Observer {
+    let followed = Weak::clone(voice);
+    Observer::listen(Some(name), move |_| {
+        if let Some(open) = followed.upgrade() {
+            tell(&open);
+        }
+    })
+}
+
+fn watch_front(monitoring: &Arc<Monitoring>) -> [Observer; 3] {
+    let voice = Arc::downgrade(monitoring);
+    let covered = unsafe { UIApplicationWillResignActiveNotification };
+    let left = unsafe { UIApplicationDidEnterBackgroundNotification };
+    let front = unsafe { UIApplicationDidBecomeActiveNotification };
+    [
+        follow_voice(covered, &voice, |open| {
+            log::info!("something covers the app");
+            open.cover_app(true);
+        }),
+        follow_voice(left, &voice, |open| {
+            log::info!("the app is in the background");
+            open.leave_app(true);
+        }),
+        follow_voice(front, &voice, |open| {
+            log::info!("the app is in front");
+            open.leave_app(false);
+            open.cover_app(false);
+        }),
+    ]
+}
+
 pub struct Interruptions {
     _taken: Observer,
     _gone: Observer,
     _hidden: Option<Observer>,
+    _front: [Observer; 3],
 }
 
 impl Interruptions {
     #[must_use]
-    pub fn follow(remote: &Remote) -> Self {
+    pub fn follow(remote: &Remote, monitoring: &Arc<Monitoring>) -> Self {
         Self {
             _taken: watch_interruptions(remote.clone()),
             _gone: watch_opening(remote.clone()),
             _hidden: (!plays_in_the_background()).then(|| watch_background(remote.clone())),
+            _front: watch_front(monitoring),
         }
     }
 }

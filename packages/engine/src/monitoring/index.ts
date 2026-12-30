@@ -12,13 +12,14 @@ import {
   loadVoicePercent,
   monitorLevelOf,
 } from './headphones.js';
+import { headphonesAreOn } from './keptAnswer.js';
 import { type MonitoringBridge, type MonitoringChange } from './protocol.js';
 import {
   keepMonitorReverb,
   loadMonitorReverb,
   type MonitorReverb,
 } from './reverb.js';
-import { findOutputRefusal } from './voiceRoute.js';
+import { findOutputRefusal, mayPlayToSpeakers } from './voiceRoute.js';
 import {
   canHearVoice,
   isMonitoring,
@@ -54,7 +55,7 @@ export type EngineMonitoring = {
 export type CreateEngineMonitoringOptions = {
   store: Store<EngineStoreState>;
   audioSession: EngineAudioSession;
-  route: Pick<EngineRouteRuns, 'onPairShown'>;
+  route: Pick<EngineRouteRuns, 'onPairRestored'>;
   monitoring: MonitoringBridge | MonitoringUnavailable;
 };
 
@@ -64,6 +65,7 @@ export const createEngineMonitoring = (
   const { store, audioSession, monitoring: part } = options;
   const bridge = typeof part === 'string' ? undefined : part;
   let opening = 0;
+  let answeredOpening = 0;
   let openedDeviceId: string | undefined = undefined;
   let openedCorrection: number | undefined = undefined;
   let routeRevision = 0;
@@ -113,12 +115,18 @@ export const createEngineMonitoring = (
     }
   };
 
+  const isUnconfirmed = (state: EngineStoreState) =>
+    bridge?.awaitsHeadphones() === true && mayPlayToSpeakers(state);
+
+  const findAwaiting = (state: EngineStoreState) =>
+    bridge?.awaitsHeadphones() === true ? findOutputRefusal(state) : undefined;
+
   const follow = (change: MonitoringChange) => {
     if (change.opening !== opening) {
       return;
     }
     const { monitoring } = store.get();
-    if (monitoring.status === 'opening') {
+    if (answeredOpening !== opening) {
       early = change;
       return;
     }
@@ -131,7 +139,9 @@ export const createEngineMonitoring = (
       return;
     }
     if (change.muted) {
-      setMonitoring({ status: 'muted', refusal: change.muted });
+      const awaiting =
+        change.muted.kind === 'left' ? findAwaiting(store.get()) : undefined;
+      setMonitoring({ status: 'muted', refusal: awaiting ?? change.muted });
       return;
     }
     const delayMs =
@@ -150,12 +160,25 @@ export const createEngineMonitoring = (
     };
   };
 
+  const readCorrection = (state: EngineStoreState) =>
+    findAwaiting(state) ? undefined : state.outputCorrectionFrameCount;
+
+  const readOpening = (state: EngineStoreState): MonitoringState => {
+    const refusal = findAwaiting(state);
+    return refusal ? { status: 'muted', refusal } : { status: 'opening' };
+  };
+
   const start = async (voice: MonitoringBridge) => {
     opening += 1;
     const mine = opening;
     const stale = () => mine !== opening;
     early = undefined;
-    setMonitoring({ status: 'opening' });
+    const state = store.get();
+    const { microphoneDeviceId } = state;
+    const correction = readCorrection(state);
+    openedDeviceId = microphoneDeviceId;
+    openedCorrection = correction;
+    setMonitoring(readOpening(state));
     try {
       const phone = await preparePhone();
       if (stale()) {
@@ -173,18 +196,17 @@ export const createEngineMonitoring = (
       if (stale()) {
         return;
       }
-      const { microphoneDeviceId, outputCorrectionFrameCount } = store.get();
-      openedDeviceId = microphoneDeviceId;
-      openedCorrection = outputCorrectionFrameCount;
-      const answer = await voice.openMonitoring(
-        openedDeviceId,
+      const answer = await voice.openMonitoring({
+        deviceId: microphoneDeviceId,
         phone,
-        mine,
-        openedCorrection,
-      );
+        opening: mine,
+        outputCorrectionFrames: correction,
+        usbHeadphones: !voice.awaitsHeadphones() || headphonesAreOn.load(),
+      });
       if (stale()) {
         return;
       }
+      answeredOpening = mine;
       if (answer.kind === 'refused') {
         if (answer.refusal.kind === 'failed') {
           console.error('The voice is refused:', answer.refusal.reason);
@@ -231,6 +253,14 @@ export const createEngineMonitoring = (
     if (!bridge || isMonitoring(state) || state.delayByHand) {
       return;
     }
+    if (state.monitorPercent > 0 && isUnconfirmed(state)) {
+      endVoice({ status: 'off' });
+      return;
+    }
+    if (state.monitorPercent > 0 && findAwaiting(state)) {
+      void start(bridge);
+      return;
+    }
     const refusal = findOutputRefusal(state);
     if (refusal) {
       setMonitoring({ status: 'refused', refusal });
@@ -246,11 +276,6 @@ export const createEngineMonitoring = (
     if (store.get().monitoring.status === 'off' && state.monitorPercent > 0) {
       void openVoice();
     }
-  };
-
-  const meetChangedRoute = () => {
-    routeRevision += 1;
-    meetRoute();
   };
 
   const closeVoice = () => {
@@ -287,15 +312,25 @@ export const createEngineMonitoring = (
 
   const followRoute = () => {
     const state = store.get();
-    if (
-      !isMonitoring(state) ||
-      isBusy(state) ||
-      (state.microphoneDeviceId === openedDeviceId &&
-        state.outputCorrectionFrameCount === openedCorrection)
-    ) {
+    if (!isMonitoring(state) || isBusy(state)) {
       return;
     }
-    closeVoice();
+    const corrected =
+      state.outputCorrectionFrameCount !== openedCorrection &&
+      !findAwaiting(state);
+    if (
+      corrected ||
+      state.microphoneDeviceId !== openedDeviceId ||
+      isUnconfirmed(state)
+    ) {
+      closeVoice();
+    }
+  };
+
+  const meetChangedRoute = () => {
+    routeRevision += 1;
+    followRoute();
+    meetRoute();
   };
 
   const close = () => {
@@ -332,13 +367,12 @@ export const createEngineMonitoring = (
   });
   store.subscribe(levelOf, sendLevel);
   store.subscribe((state) => state.microphoneDeviceId, followRoute);
-  store.subscribe((state) => state.outputCorrectionFrameCount, followRoute);
   store.subscribe(isBusy, followRoute);
   store.subscribe(
     (state) => state.outputCorrectionFrameCount,
     meetChangedRoute,
   );
-  options.route.onPairShown(meetChangedRoute);
+  options.route.onPairRestored(meetChangedRoute);
   store.subscribe((state) => state.delayByHand, meetRoute);
   meetRoute();
 

@@ -103,7 +103,7 @@ export const createProjectRealtime = (
     socket.addEventListener(
       'message',
       (event: MessageEvent<string | ArrayBuffer>) => {
-        if (connection?.socket !== socket) {
+        if (closed || connection?.socket !== socket) {
           return;
         }
         heardAt = Date.now();

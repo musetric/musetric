@@ -28,9 +28,12 @@ use musetric_native_engine::{
     remote::Card,
     route::{DeviceChange, RouteChange},
     take::{TakeReport, TakeStore},
+    unit_input::{UnitInput, Wanted},
 };
 
-const STAGES: usize = 168;
+use crate::monitoring::kind_of;
+
+const STAGES: usize = 196;
 const SLOW_REOPENING: usize = 107;
 const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
@@ -41,7 +44,7 @@ const LONGEST_CATCH_UP: Duration = Duration::from_millis(50);
 const fn rest_of(stage: usize) -> Option<Duration> {
     match stage {
         89 | 113 | 157 | 159 | 161 => Some(Duration::from_millis(200)),
-        90 | 102 | 103 | 104 | 154 | 156 | 158 | 160 | 162 | 163 | 165 | 166 => {
+        90 | 102 | 103 | 104 | 154 | 156 | 158 | 160 | 162 | 163 | 165 | 166 | 173 | 175..=195 => {
             Some(Duration::ZERO)
         }
         _ => None,
@@ -71,6 +74,8 @@ pub(crate) const UNPLUGGED: NonZeroI32 = NonZeroI32::new(-899).unwrap();
 pub(crate) const GONE: NonZeroI32 = NonZeroI32::new(-900).unwrap();
 pub(crate) const TAKEN_OVER: NonZeroI32 = NonZeroI32::new(-901).unwrap();
 pub(crate) const HEADPHONES: i64 = 3;
+const HEARS: NonZeroI32 = NonZeroI32::new(-902).unwrap();
+const UNHEARD: NonZeroI32 = NonZeroI32::new(-903).unwrap();
 pub(crate) const BUILT_IN_SPEAKER: i64 = 4;
 const BUILT_IN_MICROPHONE: &str = "8";
 
@@ -123,6 +128,12 @@ pub(crate) struct Stage {
     pub(crate) held_mouth: AtomicI64,
     pub(crate) looks: AtomicU32,
     pub(crate) song_reaches_microphone: Mutex<Option<bool>>,
+    pub(crate) one_unit: AtomicBool,
+    pub(crate) unit: Mutex<UnitInput<()>>,
+    pub(crate) unit_hears: AtomicBool,
+    pub(crate) unit_refuses_input: AtomicBool,
+    pub(crate) refusal_held: AtomicBool,
+    pub(crate) refusing: AtomicBool,
 }
 
 pub(crate) static STAGE: [Stage; STAGES] = [const { Stage::new() }; STAGES];
@@ -178,6 +189,12 @@ impl Stage {
             held_mouth: AtomicI64::new(0),
             looks: AtomicU32::new(0),
             song_reaches_microphone: Mutex::new(None),
+            one_unit: AtomicBool::new(false),
+            unit: Mutex::new(UnitInput::new(HEARS, UNHEARD)),
+            unit_hears: AtomicBool::new(false),
+            unit_refuses_input: AtomicBool::new(false),
+            refusal_held: AtomicBool::new(false),
+            refusing: AtomicBool::new(false),
         }
     }
 
@@ -264,6 +281,37 @@ impl Stage {
         if let Some(failure) = held(&self.output_failure).as_ref() {
             failure.report(code);
         }
+    }
+
+    pub(crate) fn is_deaf(&self) -> bool {
+        self.one_unit.load(SeqCst) && !self.unit_hears.load(SeqCst)
+    }
+
+    fn open_unit(&self, failure: &Failure) -> Result<(), String> {
+        if !self.one_unit.load(SeqCst) {
+            return Ok(());
+        }
+        let device = self.output_device.load(SeqCst).to_string();
+        let kind = kind_of(&device).expect("a unit plays to an output of a known kind");
+        let mut unit = held(&self.unit);
+        let hears = unit.open(kind, failure.clone()) != Wanted::Nothing;
+        drop(unit);
+        if hears && self.unit_refuses_input.load(SeqCst) {
+            let held_since = Instant::now();
+            self.refusing.store(true, SeqCst);
+            while self.refusal_held.load(SeqCst) && held_since.elapsed() < LONGEST_HOLD {
+                thread::sleep(Duration::from_millis(1));
+            }
+            held(&self.unit).fail_opening(true);
+            return Err("the unit does not start with its input".to_owned());
+        }
+        self.unit_hears.store(hears, SeqCst);
+        Ok(())
+    }
+
+    fn close_unit(&self) {
+        self.unit_hears.store(false, SeqCst);
+        held(&self.unit).close();
     }
 
     pub(crate) fn unplug(&self) -> i64 {
@@ -506,6 +554,7 @@ impl<const N: usize> Output for Speaker<N> {
             }
             return Err("the speaker does not open".to_owned());
         }
+        STAGE[N].open_unit(&failure)?;
         for code in held(&STAGE[N].opening_losses).drain(..) {
             failure.report(code);
         }
@@ -546,6 +595,10 @@ impl<const N: usize> Output for Speaker<N> {
 
     fn describe_failure(code: NonZeroI32) -> String {
         format!("the speaker failed with {code}")
+    }
+
+    fn reopens(code: NonZeroI32) -> bool {
+        code == HEARS
     }
 
     fn change(&self, code: NonZeroI32) -> DeviceChange {
@@ -591,6 +644,7 @@ impl<const N: usize> Drop for Speaker<N> {
         if let Some(thread) = self.thread.take() {
             thread.join().ok();
         }
+        STAGE[N].close_unit();
         STAGE[N].note("speaker closed");
         let stalled = Instant::now();
         while STAGE[N].stalls_after_closing.load(SeqCst)
