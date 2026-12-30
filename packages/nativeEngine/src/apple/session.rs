@@ -171,6 +171,10 @@ fn nanos(seconds: f64) -> i64 {
     (seconds * NANOS_PER_SECOND) as i64
 }
 
+fn input_latency(session: &AVAudioSession) -> i64 {
+    nanos(unsafe { session.inputLatency() })
+}
+
 fn watch_sound(failure: Failure) -> Observer {
     let name = unsafe { AVAudioSessionInterruptionNotification };
     Observer::listen(name, move |notice| {
@@ -292,7 +296,6 @@ impl Watched {
 
 struct Opened {
     audio: Option<AudioThread>,
-    latency_nanos: i64,
     buffer_frames: u32,
 }
 
@@ -335,12 +338,12 @@ struct Joined {
 
 impl Joined {
     fn open(
-        unit: &Unit,
+        unit: &OutputUnit,
         session: &AVAudioSession,
         port: &Port,
         failure: Failure,
     ) -> Result<Self, AudioError> {
-        let latency_nanos = nanos(unsafe { session.inputLatency() });
+        let latency_nanos = input_latency(session);
         let buffer_frames = buffer_frames(unsafe { session.IOBufferDuration() });
         let mut slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
         let hearing = match slot.input.open(&port.id, kind_of(port), failure) {
@@ -349,13 +352,13 @@ impl Joined {
                 for heard in slot.input.heard() {
                     heard.restart(latency_nanos);
                 }
-                let hearing = unit.hear(receive);
-                Some(hearing.inspect_err(|_| slot.input.close())?)
+                let hearing = unit.unit().hear(receive);
+                let is_new = matches!(unit, OutputUnit::New(_));
+                Some(hearing.inspect_err(|_| slot.input.fail_opening(is_new))?)
             }
         };
         slot.opened = Some(Opened {
             audio: None,
-            latency_nanos,
             buffer_frames,
         });
         Ok(Self { hearing })
@@ -393,9 +396,9 @@ pub(super) fn stream_has_turn() -> bool {
 pub struct AwaitedVoice;
 
 impl AwaitedVoice {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(device_id: Option<&str>) -> Self {
         if let Ok(mut slot) = SLOT.lock() {
-            slot.input.await_voice();
+            slot.input.await_voice(device_id);
         }
         Self
     }
@@ -417,11 +420,13 @@ pub(super) struct Listener {
 
 impl Listener {
     pub(super) fn join(heard: Arc<Heard>, ear: Ear) -> Result<Self, AudioError> {
+        let session = unsafe { AVAudioSession::sharedInstance() };
+        let latency_nanos = input_latency(&session);
         let mut slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
         let joined = slot.input.join(Arc::clone(&heard), ear);
         joined.map_err(AudioError::Unexpected)?;
         let buffer_frames = slot.opened.as_ref().map(|opened| {
-            heard.restart(opened.latency_nanos);
+            heard.restart(latency_nanos);
             opened.buffer_frames
         });
         drop(slot);
@@ -672,6 +677,7 @@ impl Route {
     ) -> Result<(Self, OutputUnit), AudioError> {
         let rested = take_rested(buffer_frames);
         let session = ActiveSession::activate(buffer_frames, failure.clone())?;
+        move_to_awaited_input(&session.session)?;
         let port = OUTPUT.now(&session.session)?;
         let unit = match rested {
             Some(mut kept) if kept.port.stays(Some(&port)) => kept.unit.take(),
@@ -693,7 +699,7 @@ impl Route {
             widest_buffer: WIDEST_SLICE,
             port: port.clone(),
             asked_frames: buffer_frames,
-            joined: Joined::open(unit.unit(), &session.session, &port, failure.clone())?,
+            joined: Joined::open(&unit, &session.session, &port, failure.clone())?,
             watched: Watched::new(OUTPUT, port, failure),
             session,
         };
@@ -704,7 +710,7 @@ impl Route {
         if self.joined.hearing.is_some()
             && let Ok(mut slot) = SLOT.lock()
         {
-            slot.input.fail_opening();
+            slot.input.fail_opening(true);
         }
     }
 
@@ -769,6 +775,31 @@ fn moved_input(session: &AVAudioSession, preferred: Option<&str>) -> Result<Port
     }
 }
 
+fn move_input(session: &AVAudioSession, device_id: Option<&str>) -> Result<Port, AudioError> {
+    let preferred = device_id.filter(|id| !id.is_empty() && *id != DEFAULT_INPUT);
+    let described = preferred
+        .map(|id| available_input(session, id).ok_or(AudioError::Unexpected(INPUT_GONE)))
+        .transpose()?;
+    check("setPreferredInput", unsafe {
+        session.setPreferredInput_error(described.as_deref())
+    })?;
+    moved_input(session, preferred)
+}
+
+fn move_to_awaited_input(session: &AVAudioSession) -> Result<(), AudioError> {
+    let port = OUTPUT.now(session)?;
+    let slot = SLOT.lock().map_err(|_| AudioError::Unexpected(POISONED))?;
+    if slot.input.wanted_on(&port.id, kind_of(&port)) != Wanted::Voice {
+        return Ok(());
+    }
+    let device_id = slot.input.voice_device().map(ToOwned::to_owned);
+    drop(slot);
+    if let Err(error) = move_input(session, device_id.as_deref()) {
+        log::warn!("the output opens beside the microphone that the session has: {error}");
+    }
+    Ok(())
+}
+
 pub(super) struct InputRoute {
     pub(super) id: String,
     pub(super) built_in: bool,
@@ -780,14 +811,7 @@ pub(super) struct InputRoute {
 impl InputRoute {
     pub(super) fn open(device_id: Option<&str>, failure: Failure) -> Result<Self, AudioError> {
         let session = unsafe { AVAudioSession::sharedInstance() };
-        let preferred = device_id.filter(|id| !id.is_empty() && *id != DEFAULT_INPUT);
-        let described = preferred
-            .map(|id| available_input(&session, id).ok_or(AudioError::Unexpected(INPUT_GONE)))
-            .transpose()?;
-        check("setPreferredInput", unsafe {
-            session.setPreferredInput_error(described.as_deref())
-        })?;
-        let port = moved_input(&session, preferred)?;
+        let port = move_input(&session, device_id)?;
         log::info!("the input is {port}");
         Ok(Self {
             id: port.id.clone(),

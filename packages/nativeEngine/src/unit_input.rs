@@ -23,6 +23,10 @@ struct Listener<H> {
     ear: Ear,
 }
 
+struct Awaited {
+    device_id: Option<String>,
+}
+
 struct Opened {
     port: String,
     kind: OutputKind,
@@ -33,7 +37,7 @@ struct Opened {
 
 pub struct UnitInput<H> {
     listeners: [Option<Listener<H>>; LISTENERS],
-    awaits_voice: bool,
+    awaited: Option<Awaited>,
     voice_port: Option<String>,
     opened: Option<Opened>,
     refuses_voice: bool,
@@ -46,7 +50,7 @@ impl<H> UnitInput<H> {
     pub const fn new(hears: NonZeroI32, unheard: NonZeroI32) -> Self {
         Self {
             listeners: [None, None],
-            awaits_voice: false,
+            awaited: None,
             voice_port: None,
             opened: None,
             refuses_voice: false,
@@ -59,13 +63,20 @@ impl<H> UnitInput<H> {
         self.listeners.iter().flatten().map(|found| &found.heard)
     }
 
-    pub fn await_voice(&mut self) {
-        self.awaits_voice = true;
+    pub fn await_voice(&mut self, device_id: Option<&str>) {
+        self.awaited = Some(Awaited {
+            device_id: device_id.map(ToOwned::to_owned),
+        });
     }
 
     pub fn forget_voice(&mut self) {
-        self.awaits_voice = false;
+        self.awaited = None;
         self.voice_port = None;
+    }
+
+    #[must_use]
+    pub fn voice_device(&self) -> Option<&str> {
+        self.awaited.as_ref()?.device_id.as_deref()
     }
 
     #[must_use]
@@ -78,7 +89,7 @@ impl<H> UnitInput<H> {
             OutputKind::Usb => self.voice_port.as_deref() == Some(port),
             other => other.is_headphones(),
         };
-        if self.awaits_voice && sounds {
+        if self.awaited.is_some() && sounds {
             Wanted::Voice
         } else {
             Wanted::Nothing
@@ -112,9 +123,10 @@ impl<H> UnitInput<H> {
         }
     }
 
-    pub fn fail_opening(&mut self) {
+    pub fn fail_opening(&mut self, unit_is_new: bool) {
         let opened = self.opened.take();
-        self.refuses_voice = opened.is_some_and(|found| found.wanted == Wanted::Voice);
+        self.refuses_voice =
+            unit_is_new && opened.is_some_and(|found| found.wanted == Wanted::Voice);
     }
 
     pub fn close(&mut self) {
@@ -152,5 +164,41 @@ impl<H> UnitInput<H> {
                 .is_some_and(|found| Arc::ptr_eq(&found.heard, heard))
         })?;
         place.take().map(|found| found.heard)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroI32;
+
+    use super::{UnitInput, Wanted};
+    use crate::{monitoring::OutputKind, output::Failure};
+
+    const HEARS: NonZeroI32 = NonZeroI32::new(1).unwrap();
+    const UNHEARD: NonZeroI32 = NonZeroI32::new(2).unwrap();
+
+    fn next_after_a_failed(unit_is_new: bool) -> [Wanted; 3] {
+        let mut input = UnitInput::<()>::new(HEARS, UNHEARD);
+        input.await_voice(None);
+        [true, false, false].map(|fails| {
+            let wanted = input.open("wired", OutputKind::Wired, Failure::of_this_thread());
+            if fails {
+                input.fail_opening(unit_is_new);
+            } else {
+                input.close();
+            }
+            wanted
+        })
+    }
+
+    #[test]
+    fn opens_once_without_the_voice_after_a_new_unit_refused_its_input() {
+        let asked = next_after_a_failed(true);
+        assert_eq!(asked, [Wanted::Voice, Wanted::Nothing, Wanted::Voice]);
+    }
+
+    #[test]
+    fn asks_a_new_unit_for_the_voice_after_a_rested_one_refused_its_input() {
+        assert_eq!(next_after_a_failed(false), [Wanted::Voice; 3]);
     }
 }

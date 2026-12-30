@@ -94,8 +94,8 @@ impl<const N: usize> FastInput for Mouth<N> {
     type Reader = Lips<N>;
     type Awaited = AwaitedMouth<N>;
 
-    fn await_output() -> AwaitedMouth<N> {
-        held(&STAGE[N].unit).await_voice();
+    fn await_output(device_id: Option<&str>) -> AwaitedMouth<N> {
+        held(&STAGE[N].unit).await_voice(device_id);
         AwaitedMouth
     }
 
@@ -1093,6 +1093,7 @@ fn plays_the_voice_in_usb_headphones_without_a_probe_at_any_level() {
 
 const EARBUDS_BY_AIR: &str = "5";
 const WIRED: &str = "6";
+const CHOSEN_MICROPHONE: &str = "the chosen microphone";
 
 fn put_on<const N: usize>(device: &str) {
     let number = device.parse().expect("a number");
@@ -1124,8 +1125,12 @@ fn await_the_voice<const N: usize>(
 ) -> (mpsc::Receiver<String>, mpsc::Receiver<Heard>) {
     let (lost, gone) = mpsc::channel();
     let (changed, told) = mpsc::channel();
-    let asked = request(2_000.0, lost, changed);
+    let asked = MonitoringRequest {
+        device_id: Some(CHOSEN_MICROPHONE.to_owned()),
+        ..request(2_000.0, lost, changed)
+    };
     let opened = studio.native.monitoring().open::<Mouth<N>>(asked);
+    assert_eq!(held(&STAGE[N].unit).voice_device(), Some(CHOSEN_MICROPHONE));
     assert!(
         matches!(opened, Ok(OpenedMonitoring::Muted(Refusal::Output(_)))),
         "{opened:?}"

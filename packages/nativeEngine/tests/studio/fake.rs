@@ -292,7 +292,7 @@ impl Stage {
         let mut unit = held(&self.unit);
         let hears = unit.open(&device, kind, failure.clone()) != Wanted::Nothing;
         if hears && self.unit_refuses_input.load(SeqCst) {
-            unit.fail_opening();
+            unit.fail_opening(true);
             return Err("the unit does not start with its input".to_owned());
         }
         drop(unit);

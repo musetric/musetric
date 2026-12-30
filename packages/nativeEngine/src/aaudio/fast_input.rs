@@ -70,7 +70,7 @@ impl FastInput for AAudioFastInput {
     type Reader = AAudioReader;
     type Awaited = ();
 
-    fn await_output() {}
+    fn await_output(_: Option<&str>) {}
 
     fn open(
         device_id: Option<&str>,

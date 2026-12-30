@@ -864,7 +864,8 @@ before the unit starts:
 - For the voice it is enabled only while monitoring awaits it
   (`FastInput::await_output`) and only on headphones, so headphones that are plugged
   in open with the microphone at once and the song has one gap, and the speaker or
-  Bluetooth never opens with it. What a USB port is, the system does not say, so one
+  Bluetooth never opens with it. The session moves to the chosen microphone first,
+  so that no input changes under a running unit. What a USB port is, the system does not say, so one
   counts only once the voice was heard on that port; before that the output opens
   twice.
 - A unit that does not start with the microphone of the voice alone opens once more
@@ -872,8 +873,8 @@ before the unit starts:
 
 The unit's input callback pulls one channel at 48 kHz into a buffer allocated at the
 opening, with the input's own stamp, and passes it to the ring as on a Mac, less the
-latency of the session's input, which every opening of the unit reads anew with the
-session active. Every opening of the unit begins a new run. A cycle that the unit does
+latency of the session's input, which every opening of the unit and every opening of
+the input reads anew with the session active. Every opening of the unit begins a new run. A cycle that the unit does
 not render, or that finds the slot taken, counts as an overrun. Closing the input
 empties its place, and the bus stays enabled until the unit closes at the next Stop.
 The request's device is the UID of one of the session's available inputs, made the

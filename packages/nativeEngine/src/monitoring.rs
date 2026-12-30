@@ -189,7 +189,7 @@ pub trait FastInput: Sized {
     type Reader: Reader + 'static;
     type Awaited;
 
-    fn await_output() -> Self::Awaited;
+    fn await_output(device_id: Option<&str>) -> Self::Awaited;
 
     fn open(
         device_id: Option<&str>,
@@ -670,7 +670,7 @@ impl MonitorThread {
     }
 
     fn hear<F: FastInput>(&self, ask: &Ask, answered: &mut bool) -> Option<String> {
-        let _awaited = F::await_output();
+        let _awaited = F::await_output(ask.device_id.as_deref());
         let mut started = if *answered {
             self.wait_new_output(None, ask, true)?
         } else {
