@@ -53,6 +53,24 @@ describe('the player when a device of its route changes', () => {
     },
   );
 
+  it('keeps the word of a take while it is heard, and tells of the song a pull then stops', async () => {
+    const stage = await open();
+    await stage.record();
+    stage.tell({ device: 'output', became: 'takenOver' });
+    await stage.pass(0);
+    const take = { device: 'output', run: 'take', sung: 'kept' };
+    await stage.player.play();
+    expect(stage.read()).toEqual({
+      ...rests,
+      session: 'playing',
+      routeStop: { ...take, past: true },
+    });
+    stage.tell({ device: 'output', became: 'gone' });
+    await stage.pass(0);
+    const routeStop = { device: 'output', run: 'song' };
+    expect(stage.read()).toEqual({ ...rests, routeStop });
+  });
+
   it.each(changes)(
     'records nothing of a take that still waits for its microphone: $device $became',
     async (change) => {

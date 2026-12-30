@@ -1,10 +1,13 @@
 import { type Store } from '../common/store.js';
 import { type EngineState, isPlaying } from '../state.js';
 import {
+  hasJustStopped,
   type HearingRun,
   isCalibrationRun,
+  isRecordedRun,
   isStoppedBy,
   type RouteChange,
+  type RouteRun,
   type SungPart,
 } from './table.js';
 
@@ -47,23 +50,25 @@ type Hearing = {
 export const createRouteRuns = (store: Store<EngineState>): RouteRuns => {
   let hearings: Hearing[] = [];
 
-  const forgetStop = () => {
-    if (store.get().routeStop) {
+  const passStop = (started: RouteRun) => {
+    const { routeStop } = store.get();
+    if (routeStop) {
+      const stays = isRecordedRun(routeStop.run) && !isRecordedRun(started);
       store.update((state) => {
-        state.routeStop = undefined;
+        state.routeStop = stays ? { ...routeStop, past: true } : undefined;
       });
     }
   };
 
   store.subscribe(isPlaying, (playing) => {
     if (playing) {
-      forgetStop();
+      passStop('song');
     }
   });
 
   return {
     begin: (run, ways) => {
-      forgetStop();
+      passStop(run);
       const stopped = Promise.withResolvers<void>();
       let isStopped = false;
       const own: Hearing = {
@@ -100,7 +105,7 @@ export const createRouteRuns = (store: Store<EngineState>): RouteRuns => {
       );
       const songStops = stopped.length > 0 || isStoppedBy('song', change);
       const first = stopped.at(0);
-      const songPlayed = isPlaying(store.get()) && !store.get().routeStop;
+      const songPlayed = isPlaying(store.get()) && !hasJustStopped(store.get());
       const run = first?.run ?? (songStops && songPlayed ? 'song' : undefined);
       if (run) {
         const sung = first?.readSung();

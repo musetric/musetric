@@ -61,10 +61,11 @@ export const getRouteNotice = (
   t: TFunction,
   stop: RouteStop,
   song: TakeSong,
+  calibrating: boolean,
 ): Notice => {
   const output = stop.device === 'output';
   return {
-    id: 'routeChanged',
+    id: `routeChanged-${stop.run}`,
     kind: 'trouble',
     folded: true,
     Icon: output ? HeadsetIcon : MicIcon,
@@ -72,12 +73,15 @@ export const getRouteNotice = (
       ? t('pages.project.route.output')
       : t('pages.project.route.microphone'),
     text: describeStop(t, stop),
-    main: getAgain(t, stop, song),
+    main: calibrating ? undefined : getAgain(t, stop, song),
   };
 };
 
 export const useRouteNotice = (song: TakeSong): Notice | undefined => {
   const { t } = useTranslation();
   const stop = useEngineStore((state) => state.routeStop);
-  return stop && getRouteNotice(t, stop, song);
+  const calibrating = useEngineStore(
+    (state) => state.calibrating || state.songAside !== undefined,
+  );
+  return stop && getRouteNotice(t, stop, song, calibrating);
 };

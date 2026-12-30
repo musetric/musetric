@@ -19,8 +19,8 @@ vi.mock('../calibration/takeActions.js', () => ({
 const t = ((key: keyof typeof en) => en[key]) as TFunction;
 const song = { projectId: 1, subtitle: [], lead: undefined };
 
-const show = (run: RouteRun, sung?: SungPart) =>
-  getRouteNotice(t, { device: 'output', run, sung }, song);
+const show = (run: RouteRun, sung?: SungPart, calibrating = false) =>
+  getRouteNotice(t, { device: 'output', run, sung }, song, calibrating);
 
 describe('the one notice of a changed device', () => {
   beforeEach(() => {
@@ -30,8 +30,8 @@ describe('the one notice of a changed device', () => {
   it('names the device', () => {
     const stop = { run: 'take', sung: 'kept' } as const;
     expect([
-      getRouteNotice(t, { device: 'output', ...stop }, song).title,
-      getRouteNotice(t, { device: 'microphone', ...stop }, song).title,
+      getRouteNotice(t, { device: 'output', ...stop }, song, false).title,
+      getRouteNotice(t, { device: 'microphone', ...stop }, song, false).title,
     ]).toEqual(['The sound output changed', 'The microphone changed']);
   });
 
@@ -54,6 +54,14 @@ describe('the one notice of a changed device', () => {
       (run) => show(run).main?.short,
     );
     expect(shorts).toEqual(['Play', 'Again', 'Again']);
+  });
+
+  it('comes anew for the song after that of a take was closed', () => {
+    expect(show('song').id).not.toBe(show('take', 'kept').id);
+  });
+
+  it('has no button while a calibration runs or is open', () => {
+    expect(show('take', 'kept', true).main).toBeUndefined();
   });
 
   it('comes as a line whatever was stopped', () => {

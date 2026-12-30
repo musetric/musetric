@@ -10,7 +10,18 @@ export type RouteStop = {
   device: RouteDevice;
   run: RouteRun;
   sung?: SungPart;
+  past?: boolean;
 };
+
+export type StoppedState = {
+  routeStop?: RouteStop;
+};
+
+export const hasJustStopped = (state: StoppedState): boolean =>
+  state.routeStop !== undefined && !state.routeStop.past;
+
+export const isRecordedRun = (run: RouteRun): boolean =>
+  run === 'take' || run === 'try';
 
 export const isCalibrationRun = (run: RouteRun): boolean =>
   run === 'timing' || run === 'volume' || run === 'clicks';

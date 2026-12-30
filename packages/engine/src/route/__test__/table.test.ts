@@ -159,19 +159,61 @@ describe('a change of the route', () => {
     expect(settle('dropped', true)).toBe('kept');
   });
 
-  it('is told until the next start of a song or of what hears', () => {
-    const stage = openStage();
-    const stopTake = () => {
-      stage.route.begin('take');
+  it.each(['song', 'timing', 'volume', 'clicks'] as const)(
+    'is told of %s until the next start of anything',
+    (run) => {
+      const stage = openStage();
+      const stopRun = () => {
+        if (run === 'song') {
+          stage.play();
+        } else {
+          stage.route.begin(run);
+        }
+        stage.tell(outputGone);
+        stage.rest();
+        expect(stage.routeStop()).toEqual({ device: 'output', run });
+      };
+      stopRun();
+      stage.play();
+      expect(stage.routeStop()).toBeUndefined();
+      stage.rest();
+      stopRun();
+      stage.route.begin('timing').end();
+      expect(stage.routeStop()).toBeUndefined();
+    },
+  );
+
+  it.each(['take', 'try'] as const)(
+    'is told of a %s through Play and a calibration until the next recording',
+    (run) => {
+      const stage = openStage();
+      stage.route.begin(run, { readSung: () => 'kept' });
       stage.tell(microphoneGone);
       stage.rest();
-      expect(stage.routeStop()?.run).toBe('take');
-    };
-    stopTake();
+      const told = { device: 'microphone', run, sung: 'kept' };
+      expect(stage.routeStop()).toEqual(told);
+      stage.play();
+      expect(stage.routeStop()).toEqual({ ...told, past: true });
+      stage.rest();
+      stage.route.begin('timing').end();
+      expect(stage.routeStop()).toEqual({ ...told, past: true });
+      stage.route.begin('take').end();
+      expect(stage.routeStop()).toBeUndefined();
+    },
+  );
+
+  it('gives way to that of the song played after a take, told once', () => {
+    const stage = openStage();
+    stage.route.begin('take', { readSung: () => 'kept' });
+    stage.tell(outputTaken);
+    stage.rest();
     stage.play();
-    expect(stage.routeStop()).toBeUndefined();
-    stopTake();
-    stage.route.begin('timing');
-    expect(stage.routeStop()).toBeUndefined();
+    stage.tell(microphoneTaken);
+    expect(stage.routeStop()?.run).toBe('take');
+    stage.tell(outputGone);
+    const told = { device: 'output', run: 'song' };
+    expect(stage.routeStop()).toEqual(told);
+    stage.tell(microphoneGone);
+    expect(stage.routeStop()).toEqual(told);
   });
 });

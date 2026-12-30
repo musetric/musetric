@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { createStore } from '../../common/store.js';
 import { initialEngineState } from '../../ownState.js';
 import { createRefusedTake } from '../refusedTake.js';
+import { tellUnrecordedTake } from '../unrecordedTake.js';
 
 const open = () => {
   const store = createStore(initialEngineState);
@@ -27,6 +28,32 @@ it.each(['output', 'microphone'] as const)(
     expect(stage.finishRecording).not.toHaveBeenCalled();
   },
 );
+
+it.each([
+  { past: undefined, told: undefined },
+  { past: true, told: 'unstarted' },
+] as const)(
+  'tells of a take that did not begin unless its route has just stopped it: $past',
+  (row) => {
+    const { past, told } = row;
+    const stage = open();
+    stage.store.update((state) => {
+      state.routeStop = { device: 'output', run: 'take', sung: 'kept', past };
+    });
+    tellUnrecordedTake(stage.store, 'unstarted');
+    expect(stage.store.get().takeRefusal).toBe(told);
+  },
+);
+
+it('tells of a device that failed after an older take was stopped', () => {
+  const stage = open();
+  stage.store.update((state) => {
+    state.routeStop = { device: 'output', run: 'take', past: true };
+  });
+  stage.refuse('microphone', true);
+  expect(stage.store.get().takeRefusal).toBe('microphone');
+  expect(stage.stop).toHaveBeenCalledTimes(1);
+});
 
 it('stops the song with a microphone that failed, and only the take otherwise', () => {
   const stage = open();

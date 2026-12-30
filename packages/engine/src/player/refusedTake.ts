@@ -1,5 +1,6 @@
 import { type Store } from '../common/store.js';
 import { type TakeRefusal } from '../project/protocol.cross.js';
+import { hasJustStopped } from '../route/table.js';
 import { type EngineState } from '../state.js';
 import { type EnginePlayer } from './index.js';
 
@@ -13,7 +14,7 @@ export const createRefusedTake =
   (reason: TakeRefusal, streaming: boolean): void => {
     const { store, getPlayer } = options;
     const lostDevice = reason === 'output' || reason === 'microphone';
-    if (lostDevice && store.get().routeStop) {
+    if (lostDevice && hasJustStopped(store.get())) {
       return;
     }
     store.update((state) => {

@@ -1,4 +1,5 @@
 import { type Store } from '../common/store.js';
+import { hasJustStopped } from '../route/table.js';
 import { type EngineState } from '../state.js';
 
 export const tellUnrecordedTake = (
@@ -8,7 +9,7 @@ export const tellUnrecordedTake = (
   store.update((state) => {
     const told =
       state.takeRefusal !== undefined ||
-      state.routeStop !== undefined ||
+      hasJustStopped(state) ||
       state.outputClosed ||
       state.statuses.player === 'error';
     if (!told) {

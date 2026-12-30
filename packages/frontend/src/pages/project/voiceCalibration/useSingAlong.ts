@@ -161,7 +161,7 @@ export const useSingAlong = (
       end(await measureAlong(listening, tell, signal));
     } catch (error) {
       console.error('The voice level was not measured', error);
-      if (engine.store.get().routeStop) {
+      if (engine.store.get().routeStop?.run === 'volume') {
         drop();
         tell({ kind: 'ready' });
       } else {
