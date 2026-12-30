@@ -347,6 +347,9 @@ it takes the last state and sends nothing back:
   plays nothing: it was pressed before the pause was heard of.
 - After an order of the system, a Stop of the page leaves the song where the player
   has it, not where the page last saw it.
+- A Play of the system while a take closes waits in the player until the take is
+  flushed. A Pause, a second press of the one button for both or a Stop of the page
+  takes it back; the stops for the output that the take lost do not.
 - A range that was played once plays in a circle at the system's Play, as at the
   page's, and the page takes a song that it did not start for that.
 

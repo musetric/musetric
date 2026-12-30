@@ -277,6 +277,10 @@ impl Recording {
         self.active
     }
 
+    pub(super) const fn drains(&self) -> bool {
+        self.drain_left.is_some()
+    }
+
     pub(super) const fn rolls(&self) -> bool {
         self.turns.rolls()
     }

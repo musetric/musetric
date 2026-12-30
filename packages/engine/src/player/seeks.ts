@@ -60,3 +60,11 @@ export const createEngineSeeks = (): EngineSeeksWriter => {
     },
   };
 };
+
+export const watchPlace = (
+  seeks: EngineSeeks,
+  isPlayedAnew: () => boolean,
+): (() => boolean) => {
+  const { revision } = seeks.read();
+  return () => seeks.read().revision === revision && !isPlayedAnew();
+};
