@@ -26,7 +26,7 @@ use crate::{
     input::{GrantedInput, Phone, output_frames},
     messenger::{Clock, Shared},
     monitor::{Gate, MonitorCounts, MonitorOptions, MonitorWatch, monitor},
-    output::{Failure, SAMPLE_RATE, Started},
+    output::{Failure, SAMPLE_RATE, Sounding, Started},
     pages::Data,
     worker::{self, Report, Worker},
 };
@@ -38,6 +38,7 @@ const PERIOD: Duration = Duration::from_millis(20);
 const MOST_LEVEL: f32 = 4_096.0;
 const PATIENCE: Duration = Duration::from_secs(3);
 const ROUTE_PERIOD: Duration = Duration::from_millis(100);
+const UNCOVERED: Duration = Duration::from_millis(200);
 const SETTLE: Duration = Duration::from_millis(150);
 const SETTLE_POLL: Duration = Duration::from_millis(5);
 const STANDSTILL: Duration = Duration::from_millis(100);
@@ -266,6 +267,7 @@ struct Asked {
     level: AtomicU32,
     wet: AtomicU32,
     left: AtomicBool,
+    covered: AtomicBool,
 }
 
 impl Asked {
@@ -274,6 +276,7 @@ impl Asked {
             level: AtomicU32::new(1.0_f32.to_bits()),
             wet: AtomicU32::new(0.0_f32.to_bits()),
             left: AtomicBool::new(false),
+            covered: AtomicBool::new(false),
         }
     }
 
@@ -293,6 +296,7 @@ impl Asked {
 pub struct Monitoring {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
+    sounding: Sounding,
     asked: Arc<Asked>,
     state: Arc<Mutex<MonitoringState>>,
     worker: Worker,
@@ -301,10 +305,11 @@ pub struct Monitoring {
 }
 
 impl Monitoring {
-    pub(crate) fn new(data: Arc<Mutex<Data>>, shared: Arc<Shared>) -> Self {
+    pub(crate) fn new(data: Arc<Mutex<Data>>, shared: Arc<Shared>, sounding: Sounding) -> Self {
         Self {
             data,
             shared,
+            sounding,
             asked: Arc::new(Asked::new()),
             state: Arc::default(),
             worker: Worker::default(),
@@ -340,6 +345,7 @@ impl Monitoring {
     ) -> Result<OpenedMonitoring, Refusal> {
         let data = Arc::clone(&self.data);
         let shared = Arc::clone(&self.shared);
+        let sounding = self.sounding.clone();
         let asked = Arc::clone(&self.asked);
         let state = Arc::clone(&self.state);
         #[cfg(feature = "measure")]
@@ -350,11 +356,13 @@ impl Monitoring {
                     data,
                     gate: Arc::new(Gate::new(Arc::clone(&shared))),
                     shared,
+                    sounding,
                     asked,
                     state,
                     closing,
                     report,
                     left: Cell::new(false),
+                    covered_at: Cell::new(None),
                     #[cfg(feature = "measure")]
                     simulated,
                 };
@@ -369,6 +377,10 @@ impl Monitoring {
 
     pub fn leave_app(&self, left: bool) {
         self.asked.left.store(left, Ordering::Release);
+    }
+
+    pub fn cover_app(&self, covered: bool) {
+        self.asked.covered.store(covered, Ordering::Release);
     }
 
     pub fn set_level(&self, level: f32) -> Result<(), String> {
@@ -566,18 +578,20 @@ impl Followed {
 
 enum Parted {
     Ended(Option<String>),
-    Muted(Started),
+    Muted(Option<Started>),
 }
 
 struct MonitorThread {
     data: Arc<Mutex<Data>>,
     shared: Arc<Shared>,
+    sounding: Sounding,
     asked: Arc<Asked>,
     state: Arc<Mutex<MonitoringState>>,
     gate: Arc<Gate>,
     closing: Arc<AtomicBool>,
     report: Report<Result<OpenedMonitoring, Refusal>>,
     left: Cell<bool>,
+    covered_at: Cell<Option<Instant>>,
     #[cfg(feature = "measure")]
     simulated: Simulated,
 }
@@ -671,7 +685,7 @@ impl MonitorThread {
 
     fn wait_front(&self) -> bool {
         self.shared.voice_waits.store(true, Ordering::Release);
-        while self.asked.left.load(Ordering::Acquire) && !self.is_closing() {
+        while (self.is_covered() || self.asked.left.load(Ordering::Acquire)) && !self.is_closing() {
             thread::park_timeout(PERIOD);
         }
         self.left.set(false);
@@ -697,6 +711,7 @@ impl MonitorThread {
             }
         };
         loop {
+            let mut before = Some(started.clone());
             let muted = match self.begin::<F>(ask, &started) {
                 Ok(began) => {
                     let opened = match &began.verdict {
@@ -710,7 +725,7 @@ impl MonitorThread {
                     *answered = true;
                     match self.follow(began, ask, started) {
                         Parted::Ended(reason) => return reason,
-                        Parted::Muted(now) => started = now,
+                        Parted::Muted(last) => before = last,
                     }
                     true
                 }
@@ -734,7 +749,7 @@ impl MonitorThread {
                     return None;
                 }
             };
-            started = self.wait_new_output(Some(&started), ask, muted)?;
+            started = self.wait_new_output(before.as_ref(), ask, muted)?;
         }
     }
 
@@ -770,16 +785,20 @@ impl MonitorThread {
         let mut waits = muted;
         let mut asks_at = Instant::now();
         let found = loop {
-            if waits && Instant::now() >= asks_at {
+            let covered = self.rests_covered();
+            if (waits || covered) && Instant::now() >= asks_at {
                 waits = self.waits_for_headphones(ask);
                 asks_at = Instant::now() + ROUTE_PERIOD;
             }
-            self.shared.voice_waits.store(waits, Ordering::Release);
+            self.shared
+                .voice_waits
+                .store(waits || covered, Ordering::Release);
             thread::park_timeout(PERIOD);
             if self.stops() {
                 break None;
             }
-            if let Some(now) = self.started()
+            if !covered
+                && let Some(now) = self.started()
                 && Some(&now) != before
                 && self.clock().is_some()
             {
@@ -801,6 +820,20 @@ impl MonitorThread {
             self.left.set(true);
         }
         self.left.get() || self.is_closing()
+    }
+
+    fn is_covered(&self) -> bool {
+        let covered = self.asked.covered.load(Ordering::Acquire);
+        if covered {
+            self.covered_at.set(Some(Instant::now()));
+        }
+        covered
+    }
+
+    fn rests_covered(&self) -> bool {
+        let lately = |at: Instant| at.elapsed() < UNCOVERED;
+        let covered = self.is_covered() || self.covered_at.get().is_some_and(lately);
+        covered && !self.shared.listening.load(Ordering::Acquire) && !self.sounding.plays()
     }
 
     fn started(&self) -> Option<Started> {
@@ -831,14 +864,19 @@ impl MonitorThread {
     }
 
     fn wait_output(&self) -> Result<Started, String> {
-        let began = Instant::now();
-        let stops = self.stops();
-        self.shared.voice_waits.store(stops, Ordering::Release);
+        let mut began = Instant::now();
+        let mut covered = true;
         while !self.stops() {
             if let Some(started) = self.started()
                 && self.clock().is_some()
             {
+                self.shared.voice_waits.store(false, Ordering::Release);
                 return Ok(started);
+            }
+            covered = covered && self.rests_covered();
+            self.shared.voice_waits.store(covered, Ordering::Release);
+            if covered {
+                began = Instant::now();
             }
             if began.elapsed() >= PATIENCE {
                 return Err(SILENT.to_owned());
@@ -1216,6 +1254,10 @@ impl MonitorThread {
                 self.take_back(voice);
                 return Parted::Ended(None);
             }
+            if self.rests_covered() {
+                self.take_back(voice);
+                return Parted::Muted(None);
+            }
             self.note(|state| {
                 state.counts = voice.watch.counts();
                 #[cfg(feature = "measure")]
@@ -1230,7 +1272,7 @@ impl MonitorThread {
             self.follow_output(&mut voice, ask, &mut followed);
             if let Some(now) = followed.muted_by_route() {
                 self.take_back(voice);
-                return Parted::Muted(now);
+                return Parted::Muted(Some(now));
             }
             if !followed.heard || self.loops(&followed) {
                 self.judge(&mut voice, ask, &mut followed);
