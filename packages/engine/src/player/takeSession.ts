@@ -21,6 +21,7 @@ export type RecordingSession = TakeRequest & {
   stopPromise?: Promise<void>;
   playsOn?: boolean;
   stopRequested: boolean;
+  stoppedItself: boolean;
   stopped: PromiseWithResolvers<void>;
   started: boolean;
   startFrame?: number;
@@ -69,18 +70,23 @@ export const openTakeSession = (
   const session: RecordingSession = {
     ...request,
     onRoute: songAside
-      ? options.begin('volume')
+      ? options.begin('volume', {
+          hasStoppedItself: () => session.stoppedItself,
+        })
       : options.begin(recorded, {
+          hasStoppedItself: () => session.stoppedItself,
           readSung: () =>
             session.pass
               ? session.passKept || store.get().loopTryPhase === 'writing'
-              : isSounding() && isTakeSung(session, readClock()),
+              : (session.stoppedItself || isSounding()) &&
+                isTakeSung(session, readClock()),
         }),
     isDropped: () => songAside !== undefined && session.onRoute.isStopped(),
     passKept: false,
     tempoRatio,
     initializePromise: Promise.resolve(),
     stopRequested: false,
+    stoppedItself: false,
     stopped: Promise.withResolvers<void>(),
     started: false,
   };

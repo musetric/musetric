@@ -25,6 +25,7 @@ export type StartedRun = {
 
 export type RunWays = {
   stop?: () => void;
+  hasStoppedItself?: () => boolean;
   readSung?: () => boolean;
 };
 
@@ -43,6 +44,7 @@ export type RouteRuns = {
 type Hearing = {
   run: HearingRun;
   readSung: () => boolean | undefined;
+  hasStoppedItself: () => boolean;
   stop: () => void;
 };
 
@@ -73,6 +75,7 @@ export const createRouteRuns = (store: Store<EngineState>): RouteRuns => {
       const own: Hearing = {
         run,
         readSung: () => ways?.readSung?.(),
+        hasStoppedItself: () => ways?.hasStoppedItself?.() ?? false,
         stop: () => {
           isStopped = true;
           stopped.resolve();
@@ -102,7 +105,9 @@ export const createRouteRuns = (store: Store<EngineState>): RouteRuns => {
       const stopped = hearings.filter((hearing) =>
         isStoppedBy(hearing.run, change),
       );
-      const songStops = stopped.length > 0 || isStoppedBy('song', change);
+      const songStops =
+        stopped.some((hearing) => !hearing.hasStoppedItself()) ||
+        isStoppedBy('song', change);
       const first = stopped.at(0);
       const songPlayed = isPlaying(store.get()) && !hasJustStopped(store.get());
       const run = first?.run ?? (songStops && songPlayed ? 'song' : undefined);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type RouteChange } from '../../route/table.js';
 import { fakeTimeAndStorage, openLossStage } from './lossStage.fixtures.js';
-import { rate, sungTry, tryPlan } from './player.fixtures.js';
+import { sungTry } from './player.fixtures.js';
 import { flush } from './seam.fixtures.js';
 
 const changes: RouteChange[] = [
@@ -10,7 +10,6 @@ const changes: RouteChange[] = [
   { device: 'microphone', became: 'gone' },
   { device: 'microphone', became: 'takenOver' },
 ];
-const line = { fromFrame: rate, toFrame: 3 * rate };
 
 const open = async () => {
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -18,12 +17,7 @@ const open = async () => {
   return {
     ...stage,
     singTry: async (seconds: number, drawn = true) => {
-      stage.player.openLoop(line);
-      const recording = stage.player.recordTry(1, tryPlan);
-      await flush();
-      stage.microphone.open();
-      await recording;
-      await stage.run(Math.round((seconds * rate) / 128));
+      await stage.singTry(seconds);
       if (drawn) {
         await stage.frame();
       }
