@@ -8,6 +8,7 @@ export const mostGainDb = 45;
 export const phoneMicrophoneGainDb = 18;
 export const takeHeadroomDb = 12;
 export const mostUnlimitedGainDb = 10;
+export const goalOverSingerDb = 2;
 
 export const gainOfDb = (db: number) => 10 ** (db / 20);
 
@@ -75,7 +76,8 @@ export const measureVoiceLevel = (
   ) {
     return { kind: 'short', sungSeconds, singingSeconds: heard.singingSeconds };
   }
-  return { kind: 'measured', voiceDb: loudnessDb - offsetDb, overFloorDb };
+  const voiceDb = loudnessDb - offsetDb - goalOverSingerDb;
+  return { kind: 'measured', voiceDb, overFloorDb };
 };
 
 const meterScale = 8;
@@ -85,12 +87,13 @@ export const meterLevelOf = (
   gainDb: number,
   leadDb: number | undefined,
 ) => {
-  const besideLeadDb = gainDb - wantedGainDb(voiceWithoutLeadDb, leadDb);
-  return Math.min(1, rms * gainOfDb(besideLeadDb) * meterScale);
+  const usualDb = voiceWithoutLeadDb - goalOverSingerDb;
+  const besideGoalDb = gainDb - wantedGainDb(usualDb, leadDb);
+  return Math.min(1, rms * gainOfDb(besideGoalDb) * meterScale);
 };
 
 export const usualSingingMeterLevel = meterLevelOf(
   Math.SQRT1_2,
-  voiceWithoutLeadDb,
+  voiceWithoutLeadDb + goalOverSingerDb,
   undefined,
 );

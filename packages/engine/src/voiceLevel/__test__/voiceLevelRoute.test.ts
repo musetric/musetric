@@ -15,7 +15,7 @@ describe('the level of the voice when the route changes', () => {
     await listening.finish();
     expect(listening.keep()).toBe(true);
     expect(stand.calls[0]).toBe('open left');
-    expect(stand.store.get().voiceLevel.gainDb).toBe(23.5);
+    expect(stand.store.get().voiceLevel.gainDb).toBe(25.5);
   });
 
   it('refuses a level when the microphone changes during measurement', async () => {

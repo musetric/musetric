@@ -272,7 +272,7 @@ describe('the voice in the headphones', () => {
   it('opens the voice silent during a calibration', async () => {
     const stand = openStand();
     stand.store.update((state) => {
-      state.voiceLevel.gainDb = -9;
+      state.voiceLevel.gainDb = -5;
     });
     stand.store.update((state) => {
       state.calibrating = true;
@@ -290,10 +290,10 @@ describe('the voice in the headphones', () => {
     ]);
   });
 
-  it('plays the voice at the level of its take, raised by 9 dB and the mix', async () => {
+  it('plays the voice at the level of its take, raised by 5 dB and the mix', async () => {
     const stand = openStand();
     stand.store.update((state) => {
-      state.voiceLevel.gainDb = 5;
+      state.voiceLevel.gainDb = 9;
     });
     const opened = stand.monitoring.setPercent(100);
     await stand.answer(0, heard);
@@ -301,7 +301,7 @@ describe('the voice in the headphones', () => {
     void stand.monitoring.setPercent(150);
     void stand.monitoring.setPercent(50);
     stand.store.update((state) => {
-      state.voiceLevel.gainDb = 11;
+      state.voiceLevel.gainDb = 15;
     });
     void stand.monitoring.setPercent(0);
     const levels = stand.calls

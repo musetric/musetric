@@ -33,7 +33,7 @@ describe('the volume of the microphone by a sung piece', () => {
     expect(store.getState().range?.fromFrame).toBeCloseTo(9.7 * sampleRate);
   });
 
-  it('puts the handle on the singer and plays what was sung round', async () => {
+  it('puts the handle 2 dB over the singer and plays what was sung round', async () => {
     const stage = await open();
     const { calibration, read, player, endTry } = stage;
     await calibration.sing();
@@ -41,8 +41,8 @@ describe('the volume of the microphone by a sung piece', () => {
     player.seek.mockClear();
     await endTry(quiet);
     expect(read()).toMatchObject({ step: 'open', heard: { gainDb: 10 } });
-    expect(stage.readGain()).toBeCloseTo(22, 1);
-    expect(stage.readVolume()).toBeCloseTo(10 ** (12 / 20), 1);
+    expect(stage.readGain()).toBeCloseTo(24, 1);
+    expect(stage.readVolume()).toBeCloseTo(10 ** (14 / 20), 1);
     const from = (read().piece?.fromSeconds ?? 0) * sampleRate;
     expect(player.seek.mock.calls).toEqual([[from, 'player']]);
     expect(player.play).toHaveBeenCalledOnce();
@@ -55,7 +55,7 @@ describe('the volume of the microphone by a sung piece', () => {
     await calibration.sing();
     expect(readGain()).toBe(10);
     await endTry(quiet);
-    expect(readGain()).toBeCloseTo(22, 1);
+    expect(readGain()).toBeCloseTo(24, 1);
   });
 
   it('turns the microphone back up when nothing was measured', async () => {
@@ -98,7 +98,7 @@ describe('the volume of the microphone by a sung piece', () => {
     expect(readGain()).toBe(10);
     await stage.endTry(quiet);
     expect(readGain()).toBeCloseTo(16);
-    expect(readHandle().markDb).toBeCloseTo(22, 1);
+    expect(readHandle().markDb).toBeCloseTo(24, 1);
     expect(stage.readVolume()).toBeCloseTo(10 ** (6 / 20), 1);
   });
 
@@ -114,8 +114,8 @@ describe('the volume of the microphone by a sung piece', () => {
       expect(readHandle().gainDb).toBe(from);
       const underQuiet = 10 - readGain();
       await endTry({ level: quiet.level - underQuiet });
-      expect(readGain()).toBeCloseTo(22, 1);
-      expect(readHandle().gainDb).toBeCloseTo(22, 1);
+      expect(readGain()).toBeCloseTo(24, 1);
+      expect(readHandle().gainDb).toBeCloseTo(24, 1);
     },
   );
 
@@ -137,13 +137,13 @@ describe('the volume of the microphone by a sung piece', () => {
     expect(readHandle().gainDb).toBe(45);
   });
 
-  it('plays at most 12 dB over the singer, however far the handle goes', async () => {
+  it('plays at most 12 dB over what was found, however far the handle goes', async () => {
     const { calibration, readGain, readVolume, endTry } = await open();
     await calibration.sing();
     await endTry(asLoud);
     calibration.turn(45);
     expect(readGain()).toBe(45);
-    expect(readVolume()).toBeCloseTo(10 ** (12 / 20), 1);
+    expect(readVolume()).toBeCloseTo(10 ** (14 / 20), 1);
   });
 
   it('takes a guess of the hand for a choice only when it is kept', async () => {
@@ -191,7 +191,7 @@ describe('the volume of the microphone by a sung piece', () => {
     await calibration.sing();
     await endTry(silent);
     expect(read()).toMatchObject({ step: 'open', heard, missed: 'silent' });
-    expect(readGain()).toBeCloseTo(22, 1);
+    expect(readGain()).toBeCloseTo(24, 1);
     expect(player.deleteTry).not.toHaveBeenCalledWith(heard?.tryId);
     expect(player.selectTry).toHaveBeenLastCalledWith(heard?.tryId);
   });

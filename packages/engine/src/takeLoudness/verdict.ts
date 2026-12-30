@@ -1,4 +1,5 @@
 import { type api } from '@musetric/api';
+import { goalOverSingerDb } from '../voiceLevel/level.js';
 import { mean } from './levels.es.js';
 import { heardBlockSeconds, type HeardRun } from './protocol.cross.js';
 import {
@@ -37,20 +38,20 @@ const split = (
 };
 
 const isSteady = (offsetDb: number, windows: readonly number[]): boolean => {
-  const middle = mean(windows);
+  const pastSide = (valueDb: number) =>
+    offsetDb < 0 ? -goalOverSingerDb - valueDb : valueDb;
+  const pastDb = pastSide(offsetDb);
+  const past = windows.map(pastSide);
+  const middle = mean(past);
   const spread = Math.sqrt(
-    windows.reduce((sum, value) => sum + (value - middle) ** 2, 0) /
-      Math.max(1, windows.length - 1),
+    past.reduce((sum, value) => sum + (value - middle) ** 2, 0) /
+      Math.max(1, past.length - 1),
   );
-  const onItsSide = windows.filter(
-    (value) =>
-      Math.sign(value) === Math.sign(offsetDb) &&
-      Math.abs(value) >= audibleDb / 2,
-  );
+  const onItsSide = past.filter((value) => value >= audibleDb / 2);
   return (
-    Math.abs(offsetDb) >= audibleDb &&
-    Math.abs(offsetDb) >= (doubt * spread) / Math.sqrt(windows.length) &&
-    onItsSide.length / windows.length >= sameSide
+    pastDb >= audibleDb &&
+    pastDb >= (doubt * spread) / Math.sqrt(past.length) &&
+    onItsSide.length / past.length >= sameSide
   );
 };
 
@@ -78,7 +79,7 @@ export const judgeTakeLoudness = (heard: HeardBlocks): TakeLoudness => {
   }
 
   const offsetDb = measure(together);
-  if (isEmpty && offsetDb <= -farDb) {
+  if (isEmpty && offsetDb + goalOverSingerDb <= -farDb) {
     return { kind: 'none', ...seconds };
   }
   const stretches = split(together, stretchBlocks, 2).map(measure);
