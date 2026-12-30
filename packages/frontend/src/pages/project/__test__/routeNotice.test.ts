@@ -72,8 +72,8 @@ describe('the one notice of a changed device', () => {
   it('does the song and the take again, and leaves a calibration to its window', () => {
     show('song').main?.press();
     expect(holder.play).toHaveBeenCalledOnce();
-    show('take', 'kept').main?.press();
-    show('try', 'kept').main?.press();
+    show('take', true).main?.press();
+    show('try', true).main?.press();
     expect(holder.pressRecord.mock.calls).toEqual([[song], [song]]);
     for (const run of ['timing', 'clicks', 'volume'] as const) {
       expect(show(run).main).toBeUndefined();
