@@ -1,6 +1,6 @@
 import { type FC, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SheetDialog } from '../../../components/window/SheetDialog.js';
+import { SheetWindow } from '../../../components/window/SheetWindow.js';
 import { engine } from '../../../engine/engine.js';
 import { useProjectStore } from '../store.js';
 import { CalibrationContent } from './CalibrationContent.js';
@@ -39,14 +39,14 @@ export const CalibrationDialog: FC = () => {
   }
 
   return (
-    <SheetDialog
+    <SheetWindow
       open
-      width={calibrationWidth}
+      contentWidth={calibrationWidth}
       title={t('pages.project.audioSettings.timing.title')}
       caption={step ? `${step} \u00b7 ${outputLabel}` : outputLabel}
       onClose={close}
     >
       <CalibrationContent prompt={prompt} onClose={close} />
-    </SheetDialog>
+    </SheetWindow>
   );
 };

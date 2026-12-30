@@ -40,7 +40,7 @@ export const HandleSentence: FC<HandleSentenceProps> = (props) => {
         sx={{
           fontSize: 15,
           '@media (max-width: 370px)': { fontSize: 14 },
-          [lowFrame]: { fontSize: 'min(14px, 2vw)' },
+          [lowFrame]: { fontSize: 'min(14px, 2.1cqw)' },
         }}
       >
         {text}

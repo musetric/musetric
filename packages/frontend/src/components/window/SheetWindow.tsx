@@ -1,14 +1,23 @@
 import {
+  Dialog,
   Drawer,
   Popover,
   type PopoverActions,
   type PopoverProps,
   Stack,
 } from '@mui/material';
-import { type FC, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type FC,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useSheetScreen } from './useSheetScreen.js';
 import { WindowHead, type WindowHeadProps } from './WindowHead.js';
 import {
+  dialogSides,
   sheetBottomPadding,
   sheetMaxHeight,
   sheetSides,
@@ -17,25 +26,28 @@ import {
 
 const sheetWidth = 640;
 
-export type PickerWindowProps = WindowHeadProps & {
-  anchorEl: Element | undefined;
-  placement: Required<Pick<PopoverProps, 'anchorOrigin' | 'transformOrigin'>>;
+export type SheetWindowProps = WindowHeadProps & {
+  open: boolean;
   contentWidth: number;
+  anchorEl?: Element;
+  placement?: Required<Pick<PopoverProps, 'anchorOrigin' | 'transformOrigin'>>;
+  dialogRef?: Ref<HTMLDivElement>;
   disableGutters?: boolean;
   children: ReactNode;
 };
 
-export const PickerWindow: FC<PickerWindowProps> = (props) => {
+export const SheetWindow: FC<SheetWindowProps> = (props) => {
   const {
+    open,
+    contentWidth,
     anchorEl,
     placement,
-    contentWidth,
+    dialogRef,
     disableGutters = false,
     children,
     ...head
   } = props;
   const { title, onClose } = head;
-  const open = anchorEl !== undefined;
   const sheet = useSheetScreen(open);
   const popoverActionsRef = useRef<PopoverActions>(null);
   const [popoverPaper, setPopoverPaper] = useState<HTMLDivElement | null>();
@@ -51,11 +63,22 @@ export const PickerWindow: FC<PickerWindowProps> = (props) => {
     };
   }, [popoverPaper]);
 
-  const bodySx = {
-    minHeight: 0,
-    overflowY: 'auto',
-    px: disableGutters ? 0 : `${windowEdge}px`,
-  } as const;
+  const width = contentWidth + 2 * windowEdge;
+  const content = (
+    <>
+      <WindowHead {...head} />
+      <Stack
+        sx={{
+          minHeight: 0,
+          overflowY: 'auto',
+          px: disableGutters ? 0 : `${windowEdge}px`,
+          pb: sheet ? sheetBottomPadding : `${windowEdge}px`,
+        }}
+      >
+        {children}
+      </Stack>
+    </>
+  );
 
   if (sheet) {
     return (
@@ -76,34 +99,54 @@ export const PickerWindow: FC<PickerWindowProps> = (props) => {
           },
         }}
       >
-        <WindowHead {...head} />
-        <Stack sx={{ ...bodySx, pb: sheetBottomPadding }}>{children}</Stack>
+        {content}
       </Drawer>
     );
   }
 
+  if (placement) {
+    return (
+      <Popover
+        action={popoverActionsRef}
+        open={open}
+        anchorEl={anchorEl}
+        onClose={onClose}
+        {...placement}
+        slotProps={{
+          paper: {
+            ref: setPopoverPaper,
+            role: 'dialog',
+            'aria-label': title,
+            sx: { display: 'flex', flexDirection: 'column', width },
+          },
+        }}
+      >
+        {content}
+      </Popover>
+    );
+  }
+
   return (
-    <Popover
-      action={popoverActionsRef}
+    <Dialog
       open={open}
-      anchorEl={anchorEl}
       onClose={onClose}
-      {...placement}
+      maxWidth={false}
+      sx={{ '& .MuiDialog-container': dialogSides }}
       slotProps={{
         paper: {
-          ref: setPopoverPaper,
-          role: 'dialog',
+          ref: dialogRef,
           'aria-label': title,
           sx: {
-            display: 'flex',
-            flexDirection: 'column',
-            width: contentWidth + 2 * windowEdge,
+            m: 2,
+            width,
+            maxWidth: 'calc(100% - 16px)',
+            maxHeight: 'calc(100% - 16px)',
+            borderRadius: 3,
           },
         },
       }}
     >
-      <WindowHead {...head} />
-      <Stack sx={{ ...bodySx, pb: `${windowEdge}px` }}>{children}</Stack>
-    </Popover>
+      {content}
+    </Dialog>
   );
 };
