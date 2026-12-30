@@ -1,6 +1,6 @@
 import MicIcon from '@mui/icons-material/Mic';
 import { type api } from '@musetric/api';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Notice } from '../../../../app/notices/notice.js';
 import { noticeTints } from '../../../../app/theme/noticeLook.js';
@@ -16,6 +16,7 @@ import {
   correctTake,
 } from '../afterTake/correctTake.js';
 import { loudnessWords } from '../afterTake/takeWord.js';
+import { logLoudness } from '../logLoudness.js';
 import { useLoudnessNotice } from '../useLoudnessNotice.js';
 import { hearSinging, type Singing } from './sungWord.js';
 
@@ -42,8 +43,16 @@ export const useSingingNotice = (
     setSinging(hearSinging(singing, run, { gainDb, singer }));
   }
 
-  const { word } = singing;
-  if (!word || quietWords.includes(word.kind)) {
+  const word =
+    singing.word && !quietWords.includes(singing.word.kind)
+      ? singing.word
+      : undefined;
+  useEffect(() => {
+    if (word?.kind === 'far') {
+      logLoudness('while singing', word);
+    }
+  }, [word]);
+  if (!word) {
     return undefined;
   }
   const id = `singing-${word.kind}`;
@@ -78,6 +87,7 @@ export const useSingingNotice = (
   }
   const ending = { projectId: project.id, singer };
   const calibrate = () => {
+    logLoudness('while singing', word, 'calibrate');
     void correctEndingTake({ ...ending, correct: correctTake });
     stopAnd(() => {
       calibrateAnew(song);
@@ -85,6 +95,7 @@ export const useSingingNotice = (
   };
   const actions = {
     onFix: () => {
+      logLoudness('while singing', word, 'fix');
       void correctEndingTake({ ...ending, correct: correctBoth });
     },
     onCalibrate: refused ? undefined : calibrate,
@@ -93,6 +104,7 @@ export const useSingingNotice = (
     ...describeLoudness(word, actions),
     id,
     onClose: () => {
+      logLoudness('while singing', word, 'close');
       setQuietWords([...quietWords, ...loudnessWords]);
     },
   };
