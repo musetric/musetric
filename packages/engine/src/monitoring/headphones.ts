@@ -4,7 +4,7 @@ import { gainOfDb } from '../voiceLevel/level.js';
 export const fullVoicePercent = 100;
 export const mostVoicePercent = 150;
 
-const fullVoiceDb = 9;
+const fullVoiceDb = 5;
 const storageKey = 'musetric.monitoring.voicePercent';
 
 const voicePercentSchema = z.number().positive().max(mostVoicePercent);

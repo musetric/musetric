@@ -322,6 +322,24 @@ fn keeps_a_take_up_to_any_changed_device_and_stops_the_song() {
 }
 
 #[test]
+fn tells_a_change_of_a_take_that_still_waits_for_an_output_slow_to_open() {
+    let studio = Studio::<167>::open();
+    let opened = studio.listen().expect("the microphone opens");
+    let recording = studio.record(opened.latency_frames);
+    let shelf = recording.expect("the take starts");
+    shelf.wait_for_frames(2_000);
+    STAGE[167].output_device.store(BUILT_IN_SPEAKER, SeqCst);
+    STAGE[167].opening_held.store(true, SeqCst);
+    STAGE[167].lose_output_by(UNPLUGGED);
+    thread::sleep(Duration::from_millis(1_200));
+    let ended_early = shelf.is_finished();
+    STAGE[167].opening_held.store(false, SeqCst);
+    assert_eq!(wait_told(&studio), [OUTPUT_TAKEN_OVER]);
+    assert!(!ended_early, "the take waits for the output");
+    assert_eq!(shelf.report().cut, Some(Cut::Output));
+}
+
+#[test]
 fn stops_a_song_only_for_an_output_that_is_gone() {
     assert!(change_under_a_song::<139>(OUTPUT_GONE));
     assert!(!change_under_a_song::<140>(OUTPUT_TAKEN_OVER));

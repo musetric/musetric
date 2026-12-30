@@ -1,8 +1,9 @@
-import { type HeardRun } from '@musetric/engine';
+import { goalOverSingerDb, type HeardRun } from '@musetric/engine';
 import { describe, expect, it } from 'vitest';
 import { hearSinging, type Singing } from '../sungWord.js';
 
 const leadDb = -20;
+const goalDb = leadDb + goalOverSingerDb;
 const lineBlocks = 40;
 const pauseBlocks = 10;
 
@@ -41,7 +42,7 @@ describe('the word while singing', () => {
     ['12 dB too quiet', -12],
     ['11 dB too loud', 11],
   ])('says %s after a line, and says it still', (_, offsetDb) => {
-    const words = sing(sungAt(leadDb + offsetDb, 300));
+    const words = sing(sungAt(goalDb + offsetDb, 300));
     expect(words.slice(0, 3)).toEqual([undefined, undefined, undefined]);
     const said = words.at(7);
     expect(said?.kind === 'far' && Math.round(said.offsetDb)).toBe(offsetDb);
@@ -49,19 +50,19 @@ describe('the word while singing', () => {
   });
 
   it.each([-9, 0, 9])('leaves %i dB aside for the end of the take', (db) => {
-    const words = sing(sungAt(leadDb + db, 300));
+    const words = sing(sungAt(goalDb + db, 300));
     expect(words.every((word) => word === undefined)).toBe(true);
   });
 
   it.each([-14, 14])('goes once it is mended, after %i dB', (db) => {
-    const lufs = sungAt(leadDb + db, 150).concat(sungAt(leadDb, 150));
+    const lufs = sungAt(goalDb + db, 150).concat(sungAt(goalDb, 150));
     const words = sing(lufs);
     expect(words[14]?.kind).toBe('far');
     expect(words[24]).toBeUndefined();
   });
 
   it('says an overload first, until ten seconds pass without one', () => {
-    const lufs = sungAt(leadDb + 12, 300);
+    const lufs = sungAt(goalDb + 12, 300);
     const words = sing(lufs, [80, 81, 82]).map((word) => word?.kind);
     expect(words[7]).toBe('far');
     expect(words[8]).toBe('broken');

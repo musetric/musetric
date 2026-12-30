@@ -196,7 +196,10 @@ on three threads of its own beside the platform's audio thread:
   last clock puts at the first report of the loss, no further than what was
   written ([#1926](https://github.com/musetric/musetric/issues/1926)). A take
   that runs stops the song for any loss and is cut (`Cut::Output`), since it was
-  timed through the old output. Otherwise the song follows the output that took
+  timed through the old output. The cut take ends once it has heard the voice up to
+  the stop, or after 1.5 s (`FLUSH_LIMIT`) if the platform takes longer to open the
+  next output: an iPhone takes 0.75 to 0.8 s for headphones plugged in, and the
+  page hears of the change only then. Otherwise the song follows the output that took
   over, or the one the platform could not tell about. An output that is gone
   while nothing plays counts as a pause too: the page sees no change, but a Play
   or a Record pressed before the page heard of it starts nothing on the output
@@ -941,7 +944,7 @@ Then it follows the voice every 20 ms:
 - A thread of monitoring that panics still mutes the voice, gives its monitor back,
   so its input closes, and tells `request.lost`.
 - `set_level` takes a level from 0 to 4096 (+72 dB) and refuses any other, since the
-  level is the take's gain, up to +45 dB, raised by 9 dB and by the volume in the
+  level is the take's gain, up to +45 dB, raised by 5 dB and by the volume in the
   mix, up to 1.5 times,
   `set_reverb` the kind of the reverb and its level, from 0 to 1, and `close` takes
   the monitor back and closes its input. An output that rests stays open while monitoring runs,

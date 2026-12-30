@@ -44,17 +44,17 @@ describe('what a singing gives', () => {
       for (let blocks = 1; blocks <= 20; blocks += 1) {
         singLive({ level, seconds: blocks / 10 });
       }
-      expect(readHandle().markDb).toBeGreaterThan(17);
-      expect(readHandle().markDb).toBeLessThan(27);
+      expect(readHandle().markDb).toBeGreaterThan(19);
+      expect(readHandle().markDb).toBeLessThan(29);
       await endTry({ level });
-      expect(readGain()).toBeCloseTo(22, 1);
+      expect(readGain()).toBeCloseTo(24, 1);
     },
   );
 
   it.each([
-    ['little', { ...quiet, silentAfter: 1 }, 22],
-    ['room', underNoise, 28],
-    ['close', { level: -14, topDb: 10 }, 4],
+    ['little', { ...quiet, silentAfter: 1 }, 24],
+    ['room', underNoise, 30],
+    ['close', { level: -14, topDb: 10 }, 6],
   ])('sets what there is and advises: %s', async (advice, sung, gainDb) => {
     const { calibration, read, readGain, player, endTry } = await open();
     await calibration.sing();
@@ -71,7 +71,7 @@ describe('what a singing gives', () => {
     await endTry({ ...quiet, seconds: 2 });
     expect(pageLog.write.mock.calls).toEqual([
       [
-        'microphone volume: Stop was pressed, it stood at 10.0 dB, 1.7 s of singing heard, found 22.0 dB, advice: little',
+        'microphone volume: Stop was pressed, it stood at 10.0 dB, 1.7 s of singing heard, found 24.0 dB, advice: little',
       ],
     ]);
   });

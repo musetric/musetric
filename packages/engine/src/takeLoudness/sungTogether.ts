@@ -1,3 +1,4 @@
+import { goalOverSingerDb } from '../voiceLevel/level.js';
 import { followsLead } from './followsLead.js';
 import { gatedLevel, levelOf, mean, meanLevel, powerOf } from './levels.es.js';
 import { heardBlockSeconds } from './protocol.cross.js';
@@ -185,6 +186,7 @@ export const findSungTogether = (heard: HeardBlocks): SungTogether => {
     roomDb: room,
     measure: (blocks) =>
       levelOf(mean(blocks.map((block) => powerOf(voice[block]) - roomPower))) -
-      meanLevel(blocks.map((block) => lead[block])),
+      meanLevel(blocks.map((block) => lead[block])) -
+      goalOverSingerDb,
   };
 };
