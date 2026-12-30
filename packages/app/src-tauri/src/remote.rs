@@ -56,6 +56,7 @@ enum Order {
     Toggle,
     Seek { seconds: f64 },
     OutputGone,
+    PlayWithoutFocus,
 }
 
 impl Order {
@@ -66,6 +67,10 @@ impl Order {
             Self::Toggle => remote.toggle(),
             Self::Seek { seconds } => remote.seek(*seconds),
             Self::OutputGone => remote.lose_output(),
+            Self::PlayWithoutFocus => {
+                log::warn!("the song does not play: the system refused the audio focus");
+                Ok(())
+            }
         }
     }
 }

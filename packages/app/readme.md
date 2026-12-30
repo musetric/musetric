@@ -174,6 +174,8 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   delay over the rule, a delay that is unknown, or a failure. It tells the page
   `monitoring` when the voice is muted or heard again and `monitoring lost` when
   monitoring ends on its own, both with the number of the opening the page gave.
+  `set_app_left` tells the engine that the page is hidden, where the voice waits
+  muted with its microphone closed.
   `set_monitor_level` sets its level, from 0 to 4096, and `set_monitor_reverb` the
   kind of its reverb, `room`, `plate` or `hall`, and its level, from 0 to 1,
   `monitoring_state` tells whether it is muted and why, and
@@ -297,7 +299,8 @@ Tauri keeps a release build's lines back.
 
 What the native engine tells the page of a failure, of its output closed or open
 again and of a microphone lost is a line of the log too (`src-tauri/src/engine.rs`),
-so the log keeps what a notice said.
+so the log keeps what a notice said. So is each order of the system's controls, with
+whether the song played when it came (`packages/nativeEngine/src/remote.rs`).
 
 ## Toolchain
 

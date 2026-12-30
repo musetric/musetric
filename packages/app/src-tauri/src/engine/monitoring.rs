@@ -59,6 +59,7 @@ pub(super) enum PageRefusal {
     Feedback { coupling_db: f64, most_level: f64 },
     Noise { most_level: f64 },
     Take,
+    Left,
     Failed { reason: String },
 }
 
@@ -88,6 +89,7 @@ impl From<&Refusal> for PageRefusal {
                 most_level: f64::from(*most_level),
             },
             Refusal::Take => Self::Take,
+            Refusal::Left => Self::Left,
             Refusal::Failed(reason) => Self::Failed {
                 reason: reason.clone(),
             },
@@ -388,6 +390,14 @@ pub(super) async fn close_monitoring<R: Runtime>(app: AppHandle<R>) -> Result<()
             .close()
     })
     .await
+}
+
+#[tauri::command]
+pub(super) fn set_app_left<R: Runtime>(app: AppHandle<R>, left: bool) -> Result<(), String> {
+    app.state::<Engine>().with(|native| {
+        native.monitoring().leave_app(left);
+        Ok(())
+    })
 }
 
 #[tauri::command]

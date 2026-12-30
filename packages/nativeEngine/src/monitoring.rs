@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     collections::VecDeque,
     fmt, mem,
     num::NonZeroI32,
@@ -53,6 +54,7 @@ const REOPENINGS_WINDOW: Duration = Duration::from_secs(60);
 const CUSHION_BURSTS: usize = 1;
 const POISONED: &str = "the native engine's state is poisoned";
 const CLOSED: &str = "monitoring was closed while it opened";
+const LEFT: &str = "the app is not in front, and the voice waits for it";
 const BROKEN: &str = "the thread of monitoring failed";
 const SILENT: &str = "the output does not play, and the voice has nowhere to go";
 #[cfg(feature = "measure")]
@@ -112,6 +114,7 @@ pub enum Refusal {
         most_level: f32,
     },
     Take,
+    Left,
     Failed(String),
 }
 
@@ -171,6 +174,7 @@ impl fmt::Display for Refusal {
             ),
             Self::Take => formatter
                 .write_str("no probe may sound into a take, so the voice waits for its end"),
+            Self::Left => formatter.write_str(LEFT),
         }
     }
 }
@@ -253,6 +257,7 @@ struct Simulated {
 struct Asked {
     level: AtomicU32,
     wet: AtomicU32,
+    left: AtomicBool,
 }
 
 impl Asked {
@@ -260,6 +265,7 @@ impl Asked {
         Self {
             level: AtomicU32::new(1.0_f32.to_bits()),
             wet: AtomicU32::new(0.0_f32.to_bits()),
+            left: AtomicBool::new(false),
         }
     }
 
@@ -340,6 +346,7 @@ impl Monitoring {
                     state,
                     closing,
                     report,
+                    left: Cell::new(false),
                     #[cfg(feature = "measure")]
                     simulated,
                 };
@@ -350,6 +357,10 @@ impl Monitoring {
 
     pub fn close(&self) -> Result<(), String> {
         self.worker.stop()
+    }
+
+    pub fn leave_app(&self, left: bool) {
+        self.asked.left.store(left, Ordering::Release);
     }
 
     pub fn set_level(&self, level: f32) -> Result<(), String> {
@@ -557,6 +568,7 @@ struct MonitorThread {
     gate: Arc<Gate>,
     closing: Arc<AtomicBool>,
     report: Report<Result<OpenedMonitoring, Refusal>>,
+    left: Cell<bool>,
     #[cfg(feature = "measure")]
     simulated: Simulated,
 }
@@ -628,20 +640,45 @@ impl MonitorThread {
             #[cfg(feature = "measure")]
             simulated_route: Arc::clone(&self.simulated.route),
         };
-        if let Some(reason) = self.hear::<F>(&ask) {
+        let mut answered = false;
+        let ended = loop {
+            let reason = self.hear::<F>(&ask, &mut answered);
+            if !self.left.get() {
+                break reason;
+            }
+            self.tell_opened(&ask, OpenedMonitoring::Muted(Refusal::Left), answered);
+            answered = true;
+            if !self.wait_front() {
+                break None;
+            }
+        };
+        if let Some(reason) = ended {
             ending.tell(&reason);
         }
     }
 
-    fn hear<F: FastInput>(&self, ask: &Ask) -> Option<String> {
-        let mut started = match self.wait_output() {
-            Ok(found) => found,
-            Err(reason) => {
-                self.report.send(Ok(Err(Refusal::Failed(reason)))).ok();
-                return None;
+    fn wait_front(&self) -> bool {
+        self.shared.voice_waits.store(true, Ordering::Release);
+        while self.asked.left.load(Ordering::Acquire) && !self.is_closing() {
+            thread::park_timeout(PERIOD);
+        }
+        self.left.set(false);
+        !self.is_closing()
+    }
+
+    fn hear<F: FastInput>(&self, ask: &Ask, answered: &mut bool) -> Option<String> {
+        let mut started = if *answered {
+            self.wait_new_output(None, ask, true)?
+        } else {
+            match self.wait_output() {
+                Ok(found) => found,
+                Err(_) if self.left.get() => return None,
+                Err(reason) => {
+                    self.report.send(Ok(Err(Refusal::Failed(reason)))).ok();
+                    return None;
+                }
             }
         };
-        let mut answered = false;
         loop {
             let muted = match self.begin::<F>(ask, &started) {
                 Ok(began) => {
@@ -652,17 +689,17 @@ impl MonitorThread {
                         },
                         Err(refusal) => OpenedMonitoring::Muted(refusal.clone()),
                     };
-                    self.tell_opened(ask, opened, answered);
-                    answered = true;
+                    self.tell_opened(ask, opened, *answered);
+                    *answered = true;
                     match self.follow(began, ask, started) {
                         Parted::Ended(reason) => return reason,
                         Parted::Muted(now) => started = now,
                     }
                     true
                 }
-                Err(_) if answered && self.is_closing() => return None,
-                Err(Refusal::Failed(reason)) if answered => return Some(reason),
-                Err(refusal) if answered => {
+                Err(_) if self.left.get() || (*answered && self.stops()) => return None,
+                Err(Refusal::Failed(reason)) if *answered => return Some(reason),
+                Err(refusal) if *answered => {
                     let muted = refusal.waits_for_output();
                     self.tell_heard(ask, None, Some(refusal));
                     muted
@@ -672,7 +709,7 @@ impl MonitorThread {
                     self.report
                         .send(Ok(Ok(OpenedMonitoring::Muted(refusal))))
                         .ok();
-                    answered = true;
+                    *answered = true;
                     true
                 }
                 Err(refusal) => {
@@ -680,7 +717,7 @@ impl MonitorThread {
                     return None;
                 }
             };
-            started = self.wait_new_output(&started, ask, muted)?;
+            started = self.wait_new_output(Some(&started), ask, muted)?;
         }
     }
 
@@ -704,17 +741,17 @@ impl MonitorThread {
         }
     }
 
-    fn wait_new_output(&self, before: &Started, ask: &Ask, muted: bool) -> Option<Started> {
+    fn wait_new_output(&self, before: Option<&Started>, ask: &Ask, muted: bool) -> Option<Started> {
         let mut waits = muted && current_route(ask).is_some_and(|kind| !kind.is_headphones());
         let mut asked_at = Instant::now();
         self.shared.voice_waits.store(waits, Ordering::Release);
         let found = loop {
             thread::park_timeout(PERIOD);
-            if self.is_closing() {
+            if self.stops() {
                 break None;
             }
             if let Some(now) = self.started()
-                && now != *before
+                && Some(&now) != before
                 && self.clock().is_some()
             {
                 break Some(now);
@@ -731,6 +768,13 @@ impl MonitorThread {
 
     fn is_closing(&self) -> bool {
         self.closing.load(Ordering::Acquire) || self.shared.quit.load(Ordering::Acquire)
+    }
+
+    fn stops(&self) -> bool {
+        if self.asked.left.load(Ordering::Acquire) {
+            self.left.set(true);
+        }
+        self.left.get() || self.is_closing()
     }
 
     fn started(&self) -> Option<Started> {
@@ -762,7 +806,7 @@ impl MonitorThread {
 
     fn wait_output(&self) -> Result<Started, String> {
         let began = Instant::now();
-        while !self.is_closing() {
+        while !self.stops() {
             if let Some(started) = self.started()
                 && self.clock().is_some()
             {
@@ -796,7 +840,7 @@ impl MonitorThread {
     fn wait(&self, time: Duration) -> Result<(), String> {
         let began = Instant::now();
         while began.elapsed() < time {
-            if self.is_closing() {
+            if self.stops() {
                 return Err(CLOSED.to_owned());
             }
             thread::park_timeout(PERIOD.min(time.saturating_sub(began.elapsed())));
@@ -1140,7 +1184,7 @@ impl MonitorThread {
         };
         loop {
             thread::park_timeout(PERIOD);
-            if self.is_closing() {
+            if self.stops() {
                 self.take_back(voice);
                 return Parted::Ended(None);
             }

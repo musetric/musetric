@@ -949,6 +949,12 @@ Then it follows the voice every 20 ms:
   as above. iOS gives `current` from the audio session's route, since there an output
   that runs makes the system show the song as playing
   ([#1849](https://github.com/musetric/musetric/issues/1849)); Android gives none.
+- `leave_app(true)` says that the app is not in front. The voice falls silent and its
+  input closes, the state is muted by `Refusal::Left`, and the output rests as with
+  no monitoring, in headphones too. A voice opened meanwhile answers `Muted` with the
+  same refusal. `leave_app(false)` opens the voice again in the output that plays
+  then: it waits for one without a limit, as for a new output, and one that
+  `request.current` tells to be no headphones stays at rest.
 
 A platform implements `monitoring::FastInput` for it, which `lib.rs` names
 `SystemFastInput`: on Android an AAudio input of low latency, exclusive if the

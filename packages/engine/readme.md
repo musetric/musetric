@@ -188,7 +188,9 @@ its worker or worklet.
   closes ([#2305](https://github.com/musetric/musetric/issues/2305)). It plays the voice
   at level zero while a calibration runs. It tells the engine the phone that the
   native input prepares, so the voice of a phone's built-in microphone passes the
-  curve of its model, as its take does. Its reverb starts as Room at
+  curve of its model, as its take does. While the page is hidden the engine keeps the
+  voice muted, its microphone closed, and it is heard again at its volume once the
+  page is shown. Its reverb starts as Room at
   40 %. `isMonitoring` tells whether the voice is on: opening, heard or muted.
   With the voice off, the state is refused by the output's kind as soon as the devices
   are listed, unless that is wired or USB headphones
