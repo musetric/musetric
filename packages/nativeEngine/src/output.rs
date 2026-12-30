@@ -687,6 +687,11 @@ pub trait Output: Sized {
         false
     }
 
+    #[must_use]
+    fn is_bluetooth(&self) -> bool {
+        false
+    }
+
     fn position(&self) -> Option<Position>;
 
     fn underruns(&self) -> i32;
