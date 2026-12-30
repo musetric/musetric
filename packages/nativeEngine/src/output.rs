@@ -3,10 +3,12 @@ use std::{
     panic::{self, AssertUnwindSafe},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, TryLockError,
-        atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering},
+        atomic::{
+            AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering,
+        },
     },
     thread::{self, Thread},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use musetric_dsp::player::Load;
@@ -58,6 +60,18 @@ const fn count_to_f64(frames: u64) -> f64 {
 
 pub(crate) fn nanos_to_frames(nanos: i64) -> f64 {
     frames_to_f64(nanos) * f64::from(SAMPLE_RATE) / NANOS_PER_SECOND
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the delay of an output is a few seconds at most"
+)]
+pub(crate) fn frames_to_nanos(frames: f64) -> i64 {
+    (frames / f64::from(SAMPLE_RATE) * NANOS_PER_SECOND) as i64
+}
+
+pub(crate) fn time_between(since: i64, now: i64) -> Duration {
+    Duration::from_nanos(u64::try_from(now - since).unwrap_or(0))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -473,13 +487,6 @@ impl AudioThread {
         }
     }
 
-    #[cfg(feature = "measure")]
-    pub fn hold(&self, time: Duration) {
-        let held = self.held_callback();
-        thread::sleep(time);
-        drop(held);
-    }
-
     pub(crate) fn allocations(&self) -> u32 {
         self.allocations.load(Ordering::Relaxed) + INPUT_ALLOCATIONS.load(Ordering::Relaxed)
     }
@@ -493,8 +500,8 @@ impl AudioThread {
         self.callback.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    #[cfg(test)]
-    pub(crate) fn while_held(&self, run: impl FnOnce()) {
+    #[cfg(any(test, feature = "measure"))]
+    pub fn while_held(&self, run: impl FnOnce()) {
         let held = self.held_callback();
         run();
         drop(held);
@@ -563,26 +570,28 @@ fn pass_until(callback: &mut Callback, until: f64) {
 #[derive(Clone)]
 pub struct Failure {
     codes: Arc<[AtomicI32; MOST_CODES]>,
-    first: Arc<AtomicU64>,
-    since: Instant,
+    first_nanos: Arc<AtomicI64>,
+    clock_nanos: fn() -> i64,
     control: Thread,
 }
 
 impl Failure {
     pub(crate) fn of_this_thread() -> Self {
+        Self::timed(|| 0)
+    }
+
+    pub(crate) fn timed(clock_nanos: fn() -> i64) -> Self {
         Self {
             codes: Arc::default(),
-            first: Arc::default(),
-            since: Instant::now(),
+            first_nanos: Arc::default(),
+            clock_nanos,
             control: thread::current(),
         }
     }
 
-    pub(crate) fn first_nanos(&self, now: i64) -> Option<i64> {
-        let first = self.first.load(Ordering::Acquire);
-        let passed = u64::try_from(self.since.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        let ago = i64::try_from(passed.saturating_sub(first)).unwrap_or(i64::MAX);
-        (first != 0).then(|| now.saturating_sub(ago))
+    pub(crate) fn first_nanos(&self) -> Option<i64> {
+        let first = self.first_nanos.load(Ordering::Acquire);
+        (first != 0).then_some(first)
     }
 
     pub(crate) fn last_first(&self) -> impl Iterator<Item = NonZeroI32> {
@@ -604,10 +613,9 @@ impl Failure {
     }
 
     pub fn report(&self, code: NonZeroI32) {
-        let passed = u64::try_from(self.since.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        let first = passed.max(1);
-        self.first
-            .compare_exchange(0, first, Ordering::AcqRel, Ordering::Acquire)
+        let now = (self.clock_nanos)();
+        self.first_nanos
+            .compare_exchange(0, now, Ordering::AcqRel, Ordering::Acquire)
             .ok();
         self.keep(code.get());
         self.control.unpark();
@@ -683,7 +691,10 @@ pub trait Output: Sized {
 mod tests {
     use std::{
         num::NonZeroI32,
-        sync::{atomic::Ordering, mpsc},
+        sync::{
+            atomic::{AtomicI64, Ordering},
+            mpsc,
+        },
         thread,
         time::Duration,
     };
@@ -717,14 +728,12 @@ mod tests {
 
     #[test]
     fn keeps_when_the_loss_was_first_reported() {
-        let now = 1_000_000_000;
-        let failure = Failure::of_this_thread();
-        assert_eq!(failure.first_nanos(now), None);
+        static NOW: AtomicI64 = AtomicI64::new(1_000);
+        let failure = Failure::timed(|| NOW.fetch_add(20, Ordering::Relaxed));
+        assert_eq!(failure.first_nanos(), None);
         failure.report(NonZeroI32::MIN);
-        thread::sleep(Duration::from_millis(20));
         failure.report(NonZeroI32::MAX);
-        let first = failure.first_nanos(now).expect("the loss was reported");
-        assert!(now - first >= 20_000_000, "reported {} ns ago", now - first);
+        assert_eq!(failure.first_nanos(), Some(1_000));
     }
 
     fn opened() -> AudioThread {

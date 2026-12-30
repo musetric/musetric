@@ -4,7 +4,7 @@ mod tests {
         marker::PhantomData,
         num::NonZeroI32,
         sync::{
-            Arc, Mutex, MutexGuard,
+            Arc, LazyLock, Mutex, MutexGuard,
             atomic::{AtomicBool, AtomicI32, AtomicI64, Ordering},
         },
         thread::{self, JoinHandle},
@@ -24,6 +24,7 @@ mod tests {
         remote::{Card, NowPlaying},
     };
 
+    const BEGINNING_NANOS: i64 = 1_000_000_000;
     const BURST: i32 = 96;
     const CAPACITY: i32 = 4 * BURST;
     const CALLBACK_FRAMES: [usize; 2] = [117, 118];
@@ -65,7 +66,7 @@ mod tests {
         placeless: AtomicBool,
         listed: AtomicBool,
         devices: Mutex<Vec<Option<String>>>,
-        now: AtomicI64,
+        slept_nanos: AtomicI64,
         rests: AtomicI32,
         opening_held: AtomicBool,
     }
@@ -89,10 +90,16 @@ mod tests {
                 placeless: AtomicBool::new(false),
                 listed: AtomicBool::new(true),
                 devices: Mutex::new(Vec::new()),
-                now: AtomicI64::new(0),
+                slept_nanos: AtomicI64::new(0),
                 rests: AtomicI32::new(0),
                 opening_held: AtomicBool::new(false),
             }
+        }
+
+        fn now_nanos(&self) -> i64 {
+            static BEGAN: LazyLock<Instant> = LazyLock::new(Instant::now);
+            let passed = i64::try_from(BEGAN.elapsed().as_nanos()).expect("a test is short");
+            BEGINNING_NANOS + self.slept_nanos.load(Ordering::SeqCst) + passed
         }
 
         fn note(&self, what: &'static str) {
@@ -234,7 +241,7 @@ mod tests {
         const REST: Option<Duration> = S::REST;
 
         fn clock_nanos() -> i64 {
-            S::stage().now.load(Ordering::SeqCst)
+            S::stage().now_nanos()
         }
 
         fn open(
@@ -795,7 +802,9 @@ mod tests {
         closed(2);
 
         let before = locked(&seen.clock).expect("the output gave a clock").frame;
-        stage.now.fetch_add(600_000_000_000, Ordering::SeqCst);
+        stage
+            .slept_nanos
+            .fetch_add(600_000_000_000, Ordering::SeqCst);
         play(&native, 2.0);
         stage.wait_sound();
         wait_until("the output's time went on in its sleep", || {
