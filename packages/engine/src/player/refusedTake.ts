@@ -6,7 +6,10 @@ import { type EnginePlayer } from './index.js';
 
 export type RefusedTakeOptions = {
   store: Store<EngineState>;
-  getPlayer: () => Pick<EnginePlayer, 'stop' | 'finishRecording'>;
+  getPlayer: () => Pick<
+    EnginePlayer,
+    'stop' | 'finishRecording' | 'isTakeStoppedByRoute'
+  >;
 };
 
 export const createRefusedTake =
@@ -14,7 +17,9 @@ export const createRefusedTake =
   (reason: TakeRefusal, streaming: boolean): void => {
     const { store, getPlayer } = options;
     const lostDevice = reason === 'output' || reason === 'microphone';
-    if (lostDevice && hasJustStopped(store.get())) {
+    const told =
+      hasJustStopped(store.get()) || getPlayer().isTakeStoppedByRoute();
+    if (lostDevice && told) {
       return;
     }
     store.update((state) => {

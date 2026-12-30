@@ -109,12 +109,14 @@ export const createRouteRuns = (store: Store<EngineState>): RouteRuns => {
         stopped.some((hearing) => !hearing.hasStoppedItself()) ||
         isStoppedBy('song', change);
       const first = stopped.at(0);
-      const songPlayed = isPlaying(store.get()) && !hasJustStopped(store.get());
+      const songPlays = isPlaying(store.get());
+      const songPlayed = songPlays && !hasJustStopped(store.get());
       const run = first?.run ?? (songStops && songPlayed ? 'song' : undefined);
       if (run) {
         const sung = first?.readSung();
+        const past = (songPlays && !songStops) || undefined;
         store.update((state) => {
-          state.routeStop = { device: change.device, run, sung };
+          state.routeStop = { device: change.device, run, sung, past };
         });
       }
       hearings = hearings.filter((hearing) => !stopped.includes(hearing));
