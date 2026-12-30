@@ -53,7 +53,12 @@ const open = (state: object) => {
       }),
     ),
   );
-  const player = { record: vi.fn(), recordTry: vi.fn(), takeBackTry: vi.fn() };
+  const player = {
+    record: vi.fn(),
+    recordTry: vi.fn(),
+    takeBackTry: vi.fn(),
+    wakeOutput: vi.fn(),
+  };
   const use = vi.fn(async () => Promise.resolve(true));
   const recheckDelay = vi.fn(async () => Promise.resolve());
   const refreshDevices = vi.fn(async () => Promise.resolve());
@@ -106,7 +111,9 @@ describe('a Record pressed while a new recording is on its way', () => {
       ...calibrated,
       audioOutputChoice: undefined,
     });
-    await press();
+    const pressed = press();
+    expect(player.wakeOutput).toHaveBeenCalledOnce();
+    await pressed;
     expect(useProjectStore.getState().takeWaiting).toBe(true);
     expect(player.record).not.toHaveBeenCalled();
     settle(answer);
@@ -302,15 +309,12 @@ describe('a Record pressed with a microphone nobody set', () => {
     voiceLevel: { missing: true, songReachesMicrophone: false },
   };
   const readPrompts = () => {
-    const { calibrationPrompt, calibrationFollows } =
-      useProjectStore.getState();
-    const { voiceCalibrationPrompt, voiceLevelPrompt } =
-      useProjectStore.getState();
+    const state = useProjectStore.getState();
     return {
-      timing: calibrationPrompt,
-      piece: voiceCalibrationPrompt,
-      room: voiceLevelPrompt,
-      follows: calibrationFollows,
+      timing: state.calibrationPrompt,
+      piece: state.voiceCalibrationPrompt,
+      room: state.voiceLevelPrompt,
+      follows: state.calibrationFollows,
     };
   };
 
