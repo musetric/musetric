@@ -137,7 +137,7 @@ export type VoiceLevelState = {
 };
 
 export type RealtimeNotice =
-  'unsteady' | 'lost' | 'restoring' | 'restored' | 'gone';
+  'waiting' | 'unsteady' | 'lost' | 'restoring' | 'restored' | 'gone';
 
 export type AudioOutputChoice = { deviceId: string | undefined };
 

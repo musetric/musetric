@@ -1,4 +1,5 @@
 import AudioFileIcon from '@mui/icons-material/AudioFile';
+import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import WifiIcon from '@mui/icons-material/Wifi';
 import WifiOffIcon from '@mui/icons-material/WifiOff';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +13,16 @@ export const useRealtimeNotice = (): Notice | undefined => {
   const notice = useEngineStore((state) => state.realtimeNotice);
   const holdsTake = useEngineStore((state) => state.takeUndelivered);
 
+  if (notice === 'waiting') {
+    return {
+      id: notice,
+      kind: 'now',
+      Icon: HourglassEmptyIcon,
+      busy: true,
+      title: t('pages.project.realtime.waiting.title'),
+      text: t('pages.project.realtime.waiting.text'),
+    };
+  }
   if (notice === 'unsteady') {
     return {
       id: notice,

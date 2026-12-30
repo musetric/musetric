@@ -1,3 +1,4 @@
+import { createEngineSessionMachine } from '@musetric/transport';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createStore } from '../../common/store.js';
 import { type EngineStoreState, initialEngineState } from '../../ownState.js';
@@ -42,9 +43,11 @@ const createLoss = () => {
   const reconnect = vi.fn();
   const onLost = vi.fn();
   const loss = createRealtimeLoss({ store, reconnect, onLost });
+  const { applyMotion } = createEngineSessionMachine(store, () => 'take');
   return {
     show,
     loss,
+    move: applyMotion,
     reconnect,
     onLost,
     notice: () => store.get().realtimeNotice,
@@ -226,5 +229,164 @@ it('says nothing of a drop shorter than the warning', () => {
   vi.advanceTimersByTime(20_000);
 
   expect(page.notice()).toBeUndefined();
+  expect(page.onLost).not.toHaveBeenCalled();
+});
+
+it('says nothing of a wait for the sound of 4 s', () => {
+  const page = createLoss();
+  page.move('buffering');
+  vi.advanceTimersByTime(4000);
+  page.move('rolling');
+  vi.advanceTimersByTime(20_000);
+
+  expect(page.notice()).toBeUndefined();
+  expect(page.onLost).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['the sound comes or a seek finds it', 'rolling'],
+  ['the song is stopped', 'stopped'],
+  ['a finger holds the song', 'held'],
+] as const)(
+  'says at 5 s that the song waits, never stops it, and is silent once %s',
+  (_name, motion) => {
+    const page = createLoss();
+    page.move('buffering');
+    vi.advanceTimersByTime(4999);
+    expect(page.notice()).toBeUndefined();
+    vi.advanceTimersByTime(1);
+    expect(page.notice()).toBe('waiting');
+    vi.advanceTimersByTime(7000);
+    expect(page.notice()).toBe('waiting');
+
+    page.move(motion);
+    expect(page.notice()).toBeUndefined();
+    vi.advanceTimersByTime(20_000);
+    expect(page.notice()).toBeUndefined();
+    expect(page.status()).toBe(initialEngineState.statuses.realtime);
+    expect(page.onLost).not.toHaveBeenCalled();
+  },
+);
+
+it('counts every wait for the sound from its own start', () => {
+  const page = createLoss();
+  page.move('buffering');
+  vi.advanceTimersByTime(4000);
+  page.move('rolling');
+  page.move('buffering');
+  vi.advanceTimersByTime(4999);
+  expect(page.notice()).toBeUndefined();
+  vi.advanceTimersByTime(1);
+  expect(page.notice()).toBe('waiting');
+});
+
+it.each([
+  ['pages that fail', 'pages'],
+  ['a lost connection', 'connection'],
+] as const)(
+  'gives the place of the wait to %s, which stops at its own 10 s',
+  (_name, reason) => {
+    const page = createLoss();
+    page.move('buffering');
+    vi.advanceTimersByTime(7000);
+    if (reason === 'pages') {
+      page.loss.followPages(true);
+    } else {
+      page.loss.drop(Date.now());
+    }
+    vi.advanceTimersByTime(4999);
+    expect(page.notice()).toBe('waiting');
+    vi.advanceTimersByTime(1);
+    expect(page.notice()).toBe('unsteady');
+    vi.advanceTimersByTime(4999);
+    expect(page.onLost).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(page.notice()).toBe('lost');
+    expect(page.onLost).toHaveBeenCalledOnce();
+  },
+);
+
+it('takes the wait back when the sound comes while the connection is lost', () => {
+  const page = createLoss();
+  page.move('buffering');
+  vi.advanceTimersByTime(6000);
+  page.loss.drop(Date.now());
+  vi.advanceTimersByTime(1000);
+  expect(page.notice()).toBe('waiting');
+  page.move('rolling');
+  expect(page.notice()).toBeUndefined();
+
+  vi.advanceTimersByTime(4000);
+  expect(page.notice()).toBe('unsteady');
+  vi.advanceTimersByTime(5000);
+  expect(page.notice()).toBe('lost');
+});
+
+it('warns at 5 s of pages that fail while the song waits and says when they are back', () => {
+  const page = createLoss();
+  page.move('buffering');
+  vi.advanceTimersByTime(100);
+  page.loss.followPages(true);
+  vi.advanceTimersByTime(4999);
+  expect(page.notice()).toBeUndefined();
+  vi.advanceTimersByTime(1);
+  expect(page.notice()).toBe('unsteady');
+
+  page.loss.followPages(false);
+  expect(page.notice()).toBe('restored');
+  vi.advanceTimersByTime(20);
+  page.move('rolling');
+  expect(page.notice()).toBe('restored');
+  vi.advanceTimersByTime(6000);
+  expect(page.notice()).toBeUndefined();
+  expect(page.onLost).not.toHaveBeenCalled();
+});
+
+it('counts the wait anew from the end of a loss', () => {
+  const page = createLoss();
+  page.move('buffering');
+  page.loss.followPages(true);
+  vi.advanceTimersByTime(6000);
+  page.loss.followPages(false);
+  vi.advanceTimersByTime(4999);
+  expect(page.notice()).toBe('restored');
+  vi.advanceTimersByTime(1);
+  expect(page.notice()).toBe('waiting');
+  vi.advanceTimersByTime(20_000);
+  expect(page.notice()).toBe('waiting');
+  expect(page.onLost).not.toHaveBeenCalled();
+});
+
+it('takes the wait away when the page is hidden and says it 5 s after it is shown', () => {
+  const page = createLoss();
+  page.move('buffering');
+  vi.advanceTimersByTime(6000);
+  page.show(false);
+  expect(page.notice()).toBeUndefined();
+  vi.advanceTimersByTime(20_000);
+  expect(page.notice()).toBeUndefined();
+
+  page.show(true);
+  expect(page.reconnect).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(4999);
+  expect(page.notice()).toBeUndefined();
+  vi.advanceTimersByTime(1);
+  expect(page.notice()).toBe('waiting');
+});
+
+it('counts the wait again from the wake of a page that stood', () => {
+  const page = createLoss();
+  vi.advanceTimersByTime(500);
+  page.move('buffering');
+  vi.advanceTimersByTime(4700);
+  stand(13_000);
+  vi.advanceTimersByTime(300);
+  expect(page.notice()).toBeUndefined();
+  vi.advanceTimersByTime(4999);
+  expect(page.notice()).toBeUndefined();
+
+  vi.advanceTimersByTime(1);
+  expect(page.notice()).toBe('waiting');
   expect(page.onLost).not.toHaveBeenCalled();
 });
