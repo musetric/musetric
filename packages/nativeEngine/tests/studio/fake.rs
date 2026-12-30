@@ -30,7 +30,7 @@ use musetric_native_engine::{
     take::{TakeReport, TakeStore},
 };
 
-const STAGES: usize = 155;
+const STAGES: usize = 157;
 const SLOW_REOPENING: usize = 107;
 const TURN_LEAD_FRAMES: f64 = 624.0;
 const LONGEST_HOLD: Duration = Duration::from_secs(10);
@@ -41,7 +41,7 @@ const LONGEST_CATCH_UP: Duration = Duration::from_millis(50);
 const fn rest_of(stage: usize) -> Option<Duration> {
     match stage {
         89 | 113 => Some(Duration::from_millis(200)),
-        90 | 102 | 103 | 104 | 153 => Some(Duration::ZERO),
+        90 | 102 | 103 | 104 | 153 | 155 | 156 => Some(Duration::ZERO),
         _ => None,
     }
 }

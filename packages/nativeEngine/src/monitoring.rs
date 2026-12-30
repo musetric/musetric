@@ -662,20 +662,21 @@ impl MonitorThread {
         while self.asked.left.load(Ordering::Acquire) && !self.is_closing() {
             thread::park_timeout(PERIOD);
         }
-        self.shared.voice_waits.store(false, Ordering::Release);
         self.left.set(false);
         !self.is_closing()
     }
 
     fn hear<F: FastInput>(&self, ask: &Ask, answered: &mut bool) -> Option<String> {
-        let mut started = match self.wait_output() {
-            Ok(found) => found,
-            Err(reason) if *answered || self.left.get() => {
-                return (!self.stops()).then_some(reason);
-            }
-            Err(reason) => {
-                self.report.send(Ok(Err(Refusal::Failed(reason)))).ok();
-                return None;
+        let mut started = if *answered {
+            self.wait_new_output(None, ask, true)?
+        } else {
+            match self.wait_output() {
+                Ok(found) => found,
+                Err(_) if self.left.get() => return None,
+                Err(reason) => {
+                    self.report.send(Ok(Err(Refusal::Failed(reason)))).ok();
+                    return None;
+                }
             }
         };
         loop {
@@ -716,7 +717,7 @@ impl MonitorThread {
                     return None;
                 }
             };
-            started = self.wait_new_output(&started, ask, muted)?;
+            started = self.wait_new_output(Some(&started), ask, muted)?;
         }
     }
 
@@ -740,7 +741,7 @@ impl MonitorThread {
         }
     }
 
-    fn wait_new_output(&self, before: &Started, ask: &Ask, muted: bool) -> Option<Started> {
+    fn wait_new_output(&self, before: Option<&Started>, ask: &Ask, muted: bool) -> Option<Started> {
         let mut waits = muted && current_route(ask).is_some_and(|kind| !kind.is_headphones());
         let mut asked_at = Instant::now();
         self.shared.voice_waits.store(waits, Ordering::Release);
@@ -750,7 +751,7 @@ impl MonitorThread {
                 break None;
             }
             if let Some(now) = self.started()
-                && now != *before
+                && Some(&now) != before
                 && self.clock().is_some()
             {
                 break Some(now);

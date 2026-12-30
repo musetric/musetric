@@ -431,6 +431,45 @@ fn closes_the_voice_and_lets_the_output_rest_while_the_app_is_left() {
 }
 
 #[test]
+fn waits_for_an_output_that_cannot_open_when_the_app_is_back() {
+    let studio = Studio::<155>::open();
+    let (lost, gone) = mpsc::channel();
+    let (changed, told) = mpsc::channel();
+    let monitoring = studio.native.monitoring();
+    monitoring
+        .open::<Mouth<155>>(request(2_000.0, lost, changed))
+        .expect("the voice opens");
+    monitoring.leave_app(true);
+    wait_for("the rest of the output", || {
+        (rests::<155>() == 1).then_some(())
+    });
+    STAGE[155].opening_refused.store(true, SeqCst);
+    monitoring.leave_app(false);
+    let given_up = gone.recv_timeout(Duration::from_secs(4));
+    assert!(given_up.is_err(), "the voice was given up: {given_up:?}");
+    STAGE[155].opening_refused.store(false, SeqCst);
+    wait_for_sound::<155>();
+    let heard = told.try_iter().last();
+    assert!(matches!(heard, Some(Ok(_))), "{heard:?}");
+}
+
+#[test]
+fn opens_no_output_on_the_speaker_when_the_app_is_back() {
+    let studio = Studio::<156>::open();
+    let current = Arc::new(Mutex::new(OutputKind::Speaker));
+    open_on_the_speaker(&studio, Some(&current));
+    wait_for("the rest of the output", || {
+        (rests::<156>() == 1).then_some(())
+    });
+    let monitoring = studio.native.monitoring();
+    monitoring.leave_app(true);
+    thread::sleep(SOME_ROUTE_READS);
+    monitoring.leave_app(false);
+    thread::sleep(SOME_ROUTE_READS);
+    assert_eq!(held(&STAGE[156].openings).len(), 1, "the output opened");
+}
+
+#[test]
 fn opens_a_voice_asked_for_in_a_left_app_once_the_app_is_back() {
     let studio = Studio::<154>::open();
     let (changed, told) = mpsc::channel();
