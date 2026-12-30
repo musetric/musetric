@@ -14,7 +14,7 @@ use crate::{
     covered::cover_until,
     fake::{
         BUILT_IN_SPEAKER, MARGIN, OUTPUT_LAG, Plug, STAGE, Shelf, Studio, TAKEN_OVER, held,
-        move_the_output_by, wait_for, wait_in_song,
+        move_the_output_by, wait_for, wait_for_the_microphone_to_follow_the_output, wait_in_song,
     },
 };
 
@@ -176,7 +176,9 @@ fn gives_a_microphone_its_margin_again_beside_an_output_that_opened_again() {
     STAGE[17].slower.store(BARELY_IN_TIME, SeqCst);
     move_the_output_by::<17>(TAKEN_OVER, BUILT_IN_SPEAKER);
 
-    let latency_frames = studio.moved.try_recv().expect("the round trip moved");
+    let latency_frames = wait_as_page(&studio, MOVE, "the move of the round trip", || {
+        studio.moved.try_recv().ok()
+    });
     let expected = (OUTPUT_LAG + BARELY_IN_TIME + MARGIN) as f64;
     assert!((latency_frames - expected).abs() < 1.0, "{latency_frames}");
     let plan = studio
@@ -195,6 +197,7 @@ fn keeps_the_round_trip_of_a_microphone_whose_margin_an_output_that_opened_again
 
     STAGE[21].slower.store(SOMEWHAT_SLOWER, SeqCst);
     move_the_output_by::<21>(TAKEN_OVER, BUILT_IN_SPEAKER);
+    wait_for_the_microphone_to_follow_the_output(&studio);
 
     assert!(studio.moved.try_recv().is_err(), "the round trip moved");
     let shelf = Arc::new(Shelf::default());
