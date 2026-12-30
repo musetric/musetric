@@ -24,9 +24,10 @@ export const watchDelay = (store: Store<EngineStoreState>): StopWatching => {
 
 export const recheckDelay = async (
   store: Store<EngineStoreState>,
-  wakeOutput: () => Promise<boolean>,
+  wakeOutput: (rechecked: Promise<void>) => Promise<boolean>,
 ): Promise<void> => {
   const found = Promise.withResolvers<void>();
+  const rechecked = Promise.withResolvers<void>();
   const unsubscribe = store.subscribe(
     (state) => state.latencySource,
     (source) => {
@@ -37,10 +38,11 @@ export const recheckDelay = async (
   );
   const stopWatching = watchDelay(store);
   await waitWithTimeout(
-    Promise.race([found.promise, wakeOutput()]),
+    Promise.race([found.promise, wakeOutput(rechecked.promise)]),
     recheckLimitMs,
   );
   await waitWithTimeout(found.promise, recheckLimitMs);
+  rechecked.resolve();
   stopWatching();
   unsubscribe();
 };
