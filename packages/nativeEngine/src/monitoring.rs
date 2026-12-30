@@ -506,6 +506,18 @@ struct Ask {
     changed: Changed,
     #[cfg(feature = "measure")]
     simulated_route: Arc<Mutex<Option<OutputKind>>>,
+    #[cfg(feature = "measure")]
+    simulated_limit: Arc<Mutex<Option<f64>>>,
+}
+
+impl Ask {
+    fn most_frames(&self) -> f64 {
+        #[cfg(feature = "measure")]
+        if let Some(most) = self.simulated_limit.lock().ok().and_then(|held| *held) {
+            return most;
+        }
+        self.most_frames
+    }
 }
 
 struct Began<F> {
@@ -668,13 +680,6 @@ impl MonitorThread {
             lost,
             changed,
         } = request;
-        #[cfg(feature = "measure")]
-        let simulated_limit = self
-            .simulated
-            .most_frames
-            .lock()
-            .ok()
-            .and_then(|held| *held);
         let mut ending = Ending {
             monitor: &self,
             lost: Some(lost),
@@ -685,14 +690,13 @@ impl MonitorThread {
             route,
             current,
             usb_headphones,
-            #[cfg(feature = "measure")]
-            most_frames: simulated_limit.unwrap_or(most_frames),
-            #[cfg(not(feature = "measure"))]
             most_frames,
             output_correction_frames,
             changed,
             #[cfg(feature = "measure")]
             simulated_route: Arc::clone(&self.simulated.route),
+            #[cfg(feature = "measure")]
+            simulated_limit: Arc::clone(&self.simulated.most_frames),
         };
         self.shared.voice_waits.store(true, Ordering::Release);
         self.shared.monitoring.store(true, Ordering::Release);
@@ -1266,10 +1270,11 @@ impl MonitorThread {
             .unwrap_or_else(|| f64::from(started.granted.untold_frames));
         let output = output_frames(&clock) + beyond;
         let found = input + voice.cushion_frames as f64 + output;
-        if found > ask.most_frames {
+        let most_frames = ask.most_frames();
+        if found > most_frames {
             return Err(Refusal::Late {
                 latency_frames: found,
-                most_frames: ask.most_frames,
+                most_frames,
             });
         }
         Ok(found)
