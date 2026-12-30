@@ -36,6 +36,7 @@ import { tellUnrecordedTake } from './unrecordedTake.js';
 
 export type EngineRecorder = {
   isCurrentTake: (takeId: string) => boolean;
+  isStoppedByRoute: () => boolean;
   record: (request: TakeRequest) => Promise<boolean>;
   cancel: () => void;
   stop: () => Promise<void>;
@@ -341,6 +342,7 @@ export const createEngineRecorder = (
 
   const ref: EngineRecorder = {
     isCurrentTake: (takeId) => currentSession?.takeId === takeId,
+    isStoppedByRoute: () => currentSession?.onRoute.isStopped() ?? false,
     record: async (request) => {
       if (currentSession) {
         const running = currentSession;

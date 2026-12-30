@@ -106,6 +106,13 @@ export const openLossStage = async (engine = 'browser') => {
         payload: { sequence: 0 },
       });
   };
+  const holdLostEnd = () => {
+    const end = holdEnd();
+    return async () => {
+      refuse('output', true);
+      await end();
+    };
+  };
   return {
     ...seam,
     tell,
@@ -126,8 +133,9 @@ export const openLossStage = async (engine = 'browser') => {
       }
     },
     holdEnd,
+    holdLostEnd,
     stopByItself: async () => {
-      const end = holdEnd();
+      const end = holdLostEnd();
       await seam.deliverFromWorklet({
         type: 'setPlaying',
         payload: {
@@ -140,10 +148,7 @@ export const openLossStage = async (engine = 'browser') => {
         },
       });
       await seam.run(quantaOfSeconds(0.2));
-      return async () => {
-        refuse('output', true);
-        await end();
-      };
+      return end;
     },
     pass: async (ms: number) => {
       await vi.advanceTimersByTimeAsync(ms);

@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type RouteChange } from '../../route/table.js';
-import { fakeTimeAndStorage, openLossStage } from './lossStage.fixtures.js';
+import { isPlaying } from '../../state.js';
+import {
+  fakeTimeAndStorage,
+  type LossStage,
+  openLossStage,
+} from './lossStage.fixtures.js';
 import { sungTry } from './player.fixtures.js';
+import { flush } from './seam.fixtures.js';
 
 const changes: RouteChange[] = [
   { device: 'output', became: 'gone' },
@@ -151,6 +157,56 @@ describe('a run that the engine stops before it tells the change', () => {
       await playing;
       expect(stage.store.get().session).toBe(session);
       expect(stage.store.get().routeStop).toMatchObject({ run: 'take' });
+    },
+  );
+
+  const lateChange: RouteChange = { device: 'output', became: 'takenOver' };
+  type Order = (stage: LossStage) => Promise<() => Promise<void>>;
+  const orders: Record<string, Order> = {
+    'the stop, the change, Play': async (stage) => {
+      const end = await stage.stopByItself();
+      stage.tell(lateChange);
+      void stage.player.play();
+      return end;
+    },
+    'the stop, Play, the change': async (stage) => {
+      const end = await stage.stopByItself();
+      void stage.player.play();
+      await flush();
+      expect(isPlaying(stage.store.get())).toBe(true);
+      stage.tell(lateChange);
+      return end;
+    },
+    'the change, Play': async (stage) => {
+      const end = stage.holdLostEnd();
+      stage.tell(lateChange);
+      void stage.player.play();
+      return Promise.resolve(end);
+    },
+  };
+
+  it.each(
+    Object.keys(orders).flatMap((order) => [
+      { run: 'take', order },
+      { run: 'try', order },
+    ]),
+  )(
+    'tells one message of a $run and one of the song pulled next: $order',
+    async (row) => {
+      const { run, order } = row;
+      const stage = await open();
+      await (run === 'take' ? stage.record() : stage.singTry(4.8));
+      const end = await orders[order](stage);
+      await stage.pass(0);
+      await end();
+      await stage.pass(0);
+      const plays = { ...rests, session: 'playing' };
+      const late = { device: 'output', run, sung: true, past: true };
+      expect(stage.read()).toEqual({ ...plays, routeStop: late });
+      stage.tell({ device: 'output', became: 'gone' });
+      await stage.pass(0);
+      const song = { device: 'output', run: 'song' };
+      expect(stage.read()).toEqual({ ...rests, routeStop: song });
     },
   );
 });
