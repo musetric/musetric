@@ -1,7 +1,7 @@
 use super::{
     analysis::{Peak, Verdict, verdict},
     frames::{to_f64, to_index, to_sample},
-    purity::tone_share,
+    purity::{tone_length, tone_share},
     schedule::{CLICK_COUNT, CLICK_FREQUENCY, longest_window},
 };
 use crate::{band_pass::BandPass, render::js_round};
@@ -186,6 +186,7 @@ pub struct Detector {
     quiet: Quiet,
     level_period: f64,
     fade_limit: f64,
+    tone_length: f64,
     click_index: usize,
     closed_count: usize,
     level_frames: f64,
@@ -207,6 +208,7 @@ impl Detector {
             quiet: Quiet::new(sample_rate),
             level_period: js_round(LEVEL_PERIOD_SECONDS * sample_rate),
             fade_limit: js_round(FADE_LIMIT_SECONDS * sample_rate),
+            tone_length: tone_length(sample_rate),
             click_index: 0,
             closed_count: 0,
             level_frames: 0.0,
@@ -379,7 +381,7 @@ impl Detector {
         }
         let faded = block_peak_value <= click.peak_value * FADED_RATIO
             || filled - to_f64(click.peak_offset) >= fade_limit;
-        if !faded {
+        if !faded || filled - to_f64(click.peak_offset) < self.tone_length {
             return;
         }
         click.judged_peak_offset = Some(click.peak_offset);

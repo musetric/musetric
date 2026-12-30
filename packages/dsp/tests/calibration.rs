@@ -9,6 +9,8 @@ mod tests {
     const MILLISECOND: usize = RATE / 1_000;
     const DELAY: usize = 40 * MILLISECOND;
     const ECHO: f32 = 0.25;
+    const FAINT_ECHO: f32 = 0.015;
+    const CUT_SHORT_FRAMES: f32 = 240.0;
     const HISS: f32 = 0.002;
     const KNOCK: f32 = 0.0016;
     const KNOCK_FROM: usize = 260 * MILLISECOND;
@@ -60,6 +62,10 @@ mod tests {
     }
 
     fn run(loudness: f32, room: impl Fn(usize, f32) -> f32) -> Run {
+        run_through(|_| loudness, room)
+    }
+
+    fn run_through(speaker: impl Fn(usize) -> f32, room: impl Fn(usize, f32) -> f32) -> Run {
         let mut session = Session::new(at(RATE));
         session.start(0.0, 0.0);
         let mut seed = 7;
@@ -75,7 +81,7 @@ mod tests {
                     let echo = frame
                         .checked_sub(DELAY)
                         .and_then(|before| played.get(before))
-                        .map_or(0.0, |sample| sample * loudness);
+                        .map_or(0.0, |sample| sample * speaker(frame - DELAY));
                     echo + room(frame, next_hiss(&mut seed))
                 })
                 .collect();
@@ -273,6 +279,21 @@ mod tests {
         let heard = calibrate(|frame, hiss| rattle(frame + EARLY_RATTLE, hiss, LAST_CLICK + 1));
         assert_eq!(heard.told, known.told);
         assert!((heard.latency - known.latency).abs() < 1.0);
+    }
+
+    #[test]
+    fn hears_the_clicks_that_a_speaker_cuts_short_in_a_room_with_sounds() {
+        let speaker = |played: usize| {
+            let frames = (played + RATE - 250 * MILLISECOND) % RATE;
+            let since = f32::from(u16::try_from(frames).expect("16 bits"));
+            FAINT_ECHO * libm::expf(-since / CUT_SHORT_FRAMES)
+        };
+        let heard = run_through(speaker, |frame, hiss| rattle(frame, hiss, 1));
+        let mut clicks = vec![Verdict::Clear; LAST_CLICK + 1];
+        clicks[0] = Verdict::Missed;
+        assert_eq!(heard.verdicts, clicks, "{:?}", heard.tones);
+        let late = measured(&heard.outcome) - at(DELAY);
+        assert!((0.0..at(3 * MILLISECOND)).contains(&late), "{late}");
     }
 
     #[test]
