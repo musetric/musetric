@@ -1,0 +1,7 @@
+[env]
+WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION = """
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        (view.context as MainActivity).meetDeadPage(view)
+        return true
+    }
+"""

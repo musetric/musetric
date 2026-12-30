@@ -5,7 +5,9 @@ import android.graphics.Color
 import android.os.PowerManager
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import app.tauri.annotation.Command
@@ -72,6 +74,13 @@ class ExecutorViewPlugin(private val activity: Activity) : Plugin(activity) {
     created.settings.javaScriptEnabled = true
     created.settings.domStorageEnabled = true
     created.addJavascriptInterface(ThermalBridge(shown), "MusetricThermal")
+    created.webViewClient =
+      object : WebViewClient() {
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+          detach()
+          return true
+        }
+      }
     val root = shown.window.decorView as ViewGroup
     root.addView(created, 0, ViewGroup.LayoutParams(1, 1))
     created.loadUrl(address)
