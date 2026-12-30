@@ -968,7 +968,8 @@ Then it follows the voice every 20 ms:
   the monitor back and closes its input. An output that rests stays open while monitoring runs,
   except while the voice waits muted by its route and `request.current`, the kind of
   the output the system plays to now, read with no output open, is not headphones:
-  then it rests as with no monitoring. The monitor reads that kind every 100 ms, and
+  then it rests as with no monitoring, and `request.changed` is told that kind, also
+  when it becomes another one or the app is back. The monitor reads that kind every 100 ms, and
   once it is headphones, or cannot be read, the output opens and its route is asked
   as above. iOS gives `current` from the audio session's route, since there an output
   that runs makes the system show the song as playing

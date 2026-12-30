@@ -115,6 +115,12 @@ export const createEngineMonitoring = (
     }
   };
 
+  const isUnconfirmed = (state: EngineStoreState) =>
+    bridge?.awaitsHeadphones() === true && mayPlayToSpeakers(state);
+
+  const findAwaiting = (state: EngineStoreState) =>
+    bridge?.awaitsHeadphones() === true ? findOutputRefusal(state) : undefined;
+
   const follow = (change: MonitoringChange) => {
     if (change.opening !== opening) {
       return;
@@ -133,7 +139,9 @@ export const createEngineMonitoring = (
       return;
     }
     if (change.muted) {
-      setMonitoring({ status: 'muted', refusal: change.muted });
+      const awaiting =
+        change.muted.kind === 'left' ? findAwaiting(store.get()) : undefined;
+      setMonitoring({ status: 'muted', refusal: awaiting ?? change.muted });
       return;
     }
     const delayMs =
@@ -151,12 +159,6 @@ export const createEngineMonitoring = (
       builtInIds: prepared?.builtInIds ?? [],
     };
   };
-
-  const isUnconfirmed = (state: EngineStoreState) =>
-    bridge?.awaitsHeadphones() === true && mayPlayToSpeakers(state);
-
-  const findAwaiting = (state: EngineStoreState) =>
-    bridge?.awaitsHeadphones() === true ? findOutputRefusal(state) : undefined;
 
   const readOpening = (state: EngineStoreState): MonitoringState => {
     const refusal = findAwaiting(state);

@@ -266,11 +266,12 @@ fn rests<const N: usize>() -> usize {
 fn open_on_the_speaker<const N: usize>(
     studio: &Studio<N>,
     current: Option<&Arc<Mutex<OutputKind>>>,
-) {
+) -> mpsc::Receiver<Heard> {
     STAGE[N]
         .output_device
         .store(SPEAKER.parse().expect("a number"), SeqCst);
-    let mut asked = request(2_000.0, mpsc::channel().0, mpsc::channel().0);
+    let (changed, told) = mpsc::channel();
+    let mut asked = request(2_000.0, mpsc::channel().0, changed);
     asked.current = current.map(|kind| {
         let read = Arc::clone(kind);
         Box::new(move || Some(*held(&read))) as Current
@@ -282,6 +283,7 @@ fn open_on_the_speaker<const N: usize>(
             OutputKind::Speaker
         )))
     );
+    told
 }
 
 fn reopen_output<const N: usize>(studio: &Studio<N>, device: &str) -> usize {
@@ -478,15 +480,26 @@ fn waits_for_an_output_that_cannot_open_when_the_app_is_back() {
 }
 
 #[test]
-fn opens_no_output_on_the_speaker_when_the_app_is_back() {
+fn tells_what_a_voice_waits_for_and_opens_no_output_for_it() {
     let studio = Studio::<166>::open();
     let current = Arc::new(Mutex::new(OutputKind::Speaker));
-    open_on_the_speaker(&studio, Some(&current));
+    let told = open_on_the_speaker(&studio, Some(&current));
     let monitoring = studio.native.monitoring();
-    monitoring.leave_app(true);
-    thread::sleep(SOME_ROUTE_READS);
-    monitoring.leave_app(false);
-    thread::sleep(SOME_ROUTE_READS);
+    let tells = |expected: &[Refusal]| {
+        thread::sleep(SOME_ROUTE_READS);
+        let muted: Vec<_> = told.try_iter().filter_map(Result::err).collect();
+        assert_eq!(muted, expected);
+    };
+    tells(&[]);
+    for kind in [OutputKind::Speaker, OutputKind::Bluetooth] {
+        monitoring.leave_app(true);
+        tells(&[Refusal::Left]);
+        *held(&current) = kind;
+        monitoring.leave_app(false);
+        tells(&[Refusal::Output(kind)]);
+    }
+    *held(&current) = OutputKind::Speaker;
+    tells(&[Refusal::Output(OutputKind::Speaker)]);
     assert_eq!(openings::<166>(), 0, "the output opened");
 }
 

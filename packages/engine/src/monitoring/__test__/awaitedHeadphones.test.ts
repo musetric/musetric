@@ -105,6 +105,20 @@ describe('a voice that awaits headphones in the engine', () => {
     expect(stand.sent()).toEqual(['close', 'open default 5']);
   });
 
+  it('stays unseen on the speaker while the app is left and back', async () => {
+    const stand = await hearIn(own);
+    await stand.pull();
+    stand.tell({ type: 'monitoring', opening: 1, muted: { kind: 'left' } });
+    expect(stand.store.get()).toMatchObject(awaiting);
+    expect(canHearVoice(stand.store.get())).toBe(false);
+    const byAir = { kind: 'output', output: 'bluetooth' } as const;
+    stand.tell({ type: 'monitoring', opening: 1, muted: byAir });
+    expect(stand.store.get().monitoring).toEqual({
+      status: 'muted',
+      refusal: byAir,
+    });
+  });
+
   it('keeps headphones told before the answer of an opening on the speaker', async () => {
     const stand = await hearIn(own);
     await stand.pull();

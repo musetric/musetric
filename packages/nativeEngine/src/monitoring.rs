@@ -758,11 +758,23 @@ impl MonitorThread {
         }
     }
 
+    fn waits_for_headphones(&self, ask: &Ask) -> bool {
+        let silent = silent_route(ask);
+        if let Some(kind) = silent {
+            self.tell_heard(ask, None, Some(Refusal::Output(kind)));
+        }
+        silent.is_some()
+    }
+
     fn wait_new_output(&self, before: Option<&Started>, ask: &Ask, muted: bool) -> Option<Started> {
-        let mut waits = muted && silent_route(ask).is_some();
-        let mut asked_at = Instant::now();
-        self.shared.voice_waits.store(waits, Ordering::Release);
+        let mut waits = muted;
+        let mut asks_at = Instant::now();
         let found = loop {
+            if waits && Instant::now() >= asks_at {
+                waits = self.waits_for_headphones(ask);
+                asks_at = Instant::now() + ROUTE_PERIOD;
+            }
+            self.shared.voice_waits.store(waits, Ordering::Release);
             thread::park_timeout(PERIOD);
             if self.stops() {
                 break None;
@@ -772,11 +784,6 @@ impl MonitorThread {
                 && self.clock().is_some()
             {
                 break Some(now);
-            }
-            if waits && asked_at.elapsed() >= ROUTE_PERIOD {
-                asked_at = Instant::now();
-                waits = silent_route(ask).is_some();
-                self.shared.voice_waits.store(waits, Ordering::Release);
             }
         };
         if found.is_some() {
