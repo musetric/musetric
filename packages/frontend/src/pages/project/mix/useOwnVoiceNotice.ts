@@ -35,7 +35,10 @@ const useUnheardWords = () => {
   return (unheard: UnheardVoice): UnheardWords => {
     if (unheard.kind === 'late') {
       const value = Math.round(unheard.delayMs);
-      return { text: t('pages.project.mix.unheard.late', { value }) };
+      return {
+        text: t('pages.project.mix.unheard.late', { value }),
+        main: tryAgain,
+      };
     }
     if (unheard.kind === 'untimed') {
       return { text: t('pages.project.mix.unheard.untimed') };

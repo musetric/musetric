@@ -198,9 +198,12 @@ on three threads of its own beside the platform's audio thread:
   that runs stops the song for any loss and is cut (`Cut::Output`), since it was
   timed through the old output. The cut take ends once it has heard the voice up to
   the stop, or after 1.5 s (`FLUSH_LIMIT`) if the platform takes longer to open the
-  next output: an iPhone takes 0.75 to 0.8 s for headphones plugged in, and the
-  page hears of the change only then. Otherwise the song follows the output that took
-  over, or the one the platform could not tell about. An output that is gone
+  next output or opens none: an iPhone takes 0.75 to 0.8 s for headphones plugged
+  in, and the page hears of the change only then. Until an output opens, a take
+  that still records gets no time of the output, only the commands are taken, so
+  its end never reaches the page before the change does. Otherwise the song
+  follows the output that took over, or the one the platform could not tell about.
+  An output that is gone
   while nothing plays counts as a pause too: the page sees no change, but a Play
   or a Record pressed before the page heard of it starts nothing on the output
   that comes next, and the next press plays there.
@@ -248,10 +251,13 @@ on three threads of its own beside the platform's audio thread:
   leaves the messenger the clock and the report under one lock, so the page never
   reads a clock on the wrong side of a return. It sleeps and is never parked: on
   Windows a park with a timeout ends on a tick of the system's timer, after 16 ms,
-  and a seek waits for two of them. Once the stream rests, the clock posted every
-  100 ms is the last one again, and the page takes such a repeat for no reading:
-  its delay is the largest of the last readings, and the repeats of one low reading
-  would push the others out, by as much as the readings swing with a burst.
+  and a seek waits for two of them. `Clock::ahead` is how far the output is filled
+  past the place heard right after a burst: the most of the last 500 readings,
+  some 10 s, against the place heard now, so a delay that changes shows at once.
+  Until the next burst it falls by a whole one, 33 ms on the power saving path of
+  the Galaxy S24. The page gets a clock every 100 ms, which is three such bursts,
+  so out of its own readings it would take one point between two bursts, always
+  the same, for the delay.
 
 The commands, the mount and the takes come from the page through the Tauri
 commands of `packages/app`, on the threads those run on.
@@ -437,7 +443,7 @@ engine a `take::TakeStore`; `command` refuses those words. It asks for the store
 with whether the song reaches the microphone: the device's own microphone
 (`Input::is_built_in`, or a phone's, which the page names), under the built-in
 speaker that the output opened on (`Output::is_built_in_speaker`, which Android
-answers through `know_speakers` and Windows by the kind of the endpoint). The
+answers through `know_outputs` and Windows by the kind of the endpoint). The
 output and the microphone stay the pair they were through the take, since any
 change of either cuts it,
 so the answer holds for every piece of the take
@@ -630,6 +636,14 @@ They are not read more often: since no position goes back, each early one read h
 next. For `SETTLES` after an opening, a position that puts the sound over 5 ms sooner
 than the last stream of the same path and device did is not told, and the song takes its
 turn by that stream's delay.
+On Bluetooth headphones Android knows the place of the sound only later. When they
+connected while a song played on the 9RT, it told the place in its own mixer for the
+first 0.28 s, 11 ms from the ear. Then it held that place for 0.17 s more, until the
+sound, 235 ms from the ear, came up to it. So on an output that `Output::is_bluetooth`
+names, the cursor starts by a supposed delay: the one the last Bluetooth output had, or
+250 ms before there was any. What the output tells is taken once it has not moved for
+0.1 s and is at least half the supposed delay, and after `BLUETOOTH_SETTLES` whatever
+it is, for headphones that really are that quick.
 Since a data callback can come after `AAudioStream_close` returned, what it reads
 is never freed and gives silence from then on.
 AAudio disconnects a stream both when its device goes and when another output takes
@@ -944,6 +958,9 @@ any other failure with its reason, so that the page can say each in its own word
   9RT), 0 on an iPhone, whose session counts it all. A voice later than `request.most_frames`, or one whose
   delay is unknown, is refused, and its input closed: the voice is heard only once
   its delay passed.
+- A delay is too late only when it stays so for 2 s, wherever it is judged. Till then
+  the voice is silent and nothing is told: after a stall of the phone the output tells
+  a delay of 70 ms and more for up to a second, and its own again after that.
 
 Then it follows the voice every 20 ms:
 
@@ -953,9 +970,10 @@ Then it follows the voice every 20 ms:
   hears no voice until its route is known. A route that is refused mutes it and
   closes its input, so no microphone stays open that nothing hears, and it waits as
   at the opening: the next headphones open the input again and tell its delay. A
-  delay that grew past the rule after a wider buffer keeps it muted, with the reason
-  in `state()`; while it is muted so, its delay is checked again every 20 ms, so a
-  delay that was unknown for a moment, or came back under the rule, unmutes it.
+  delay that stays past the rule on a new opening does the same, with the reason in
+  `state()`: the next opening of the output is judged anew. While the voice is muted
+  for a delay that is unknown, the delay is read again every 20 ms, so one unknown
+  for a moment unmutes it.
 - `request.changed` is told the state when the voice is muted or heard again, when
   the kind of its refusal changes, and when a new opening of the output brings a new
   delay; a check that only finds the same refusal again tells nothing.
@@ -1091,7 +1109,8 @@ any other as another kind.
   headphones play the voice and tell its delay, a voice opened on any other output
   waits muted with no input open, tells each new kind of output and is heard once
   headphones come, and an input that cannot open then is told, a voice later than
-  its rule or of an unknown delay is refused unheard and its input closed, an input
+  its rule or of an unknown delay is refused unheard and its input closed, one that is
+  late only for a second is heard with nothing told, an input
   that stands behind is opened again, a new
   output that is the speaker is silent from its first call until headphones come
   back, with its input closed meanwhile and opened again by the headphones, with

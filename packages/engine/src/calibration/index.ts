@@ -26,7 +26,7 @@ import {
   type CalibrationMeasurementResult,
   measureRecordingLatency,
 } from './measurement.js';
-import { wakeCalibrationOutput } from './outputWake.js';
+import { openRestingOutput, wakeCalibrationOutput } from './outputWake.js';
 import {
   type CalibrationPreview,
   createCalibrationPreview,
@@ -89,7 +89,14 @@ export const createEngineCalibration = (
     sampleRate,
     store,
     sendLatency,
-    wakeOutput: async () => tryWakeOutput(outputClock),
+    wakeOutput: async (rechecked) =>
+      engine === 'native'
+        ? openRestingOutput(
+            audioSession,
+            store.get().microphoneDeviceId,
+            rechecked,
+          )
+        : tryWakeOutput(outputClock),
   });
   route.onPairShown(correction.restore);
 
@@ -144,6 +151,7 @@ export const createEngineCalibration = (
       );
       draft.calibrationClickIndex = -1;
       draft.calibrationHeard = [];
+      draft.calibrationTones = [];
       draft.calibrationError = undefined;
       draft.heardClick = draft.heardClick?.sure
         ? { ...draft.heardClick, recorded: false }

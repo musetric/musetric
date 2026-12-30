@@ -31,10 +31,8 @@ const toClock = (place: OutputPlace): NativeEvent => ({
   type: 'clock',
   frame: place.frame,
   nanos: place.seconds * 1_000_000_000,
-  written: place.frame + 480,
-  readNanos: place.seconds * 1_000_000_000,
+  aheadFrames: 480,
   xruns: 0,
-  bufferFrames: 192,
   burstFrames: 96,
   processed: false,
 });

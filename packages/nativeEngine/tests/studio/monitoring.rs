@@ -38,6 +38,8 @@ const DEFAULT_LEVEL: f32 = 8.0;
 const PHONE_LEVEL: f32 = 28.0;
 const LONGER_THAN_A_PAUSE: Duration = Duration::from_secs(4);
 pub(crate) const SOME_ROUTE_READS: Duration = Duration::from_millis(500);
+const STALL: Duration = Duration::from_secs(1);
+const STALLED_OUTPUT: i64 = 3_000;
 const PROBES_FRAMES: usize = 960_000;
 const SETTLING_FRAMES: usize = 4_800;
 
@@ -570,6 +572,40 @@ fn refuses_a_voice_later_than_its_rule() {
         (3, 1, 4)
     );
     assert!(!sounds::<45>(0), "a refused voice played");
+}
+
+fn stall_the_output<const N: usize>() {
+    STAGE[N].slower.store(STALLED_OUTPUT, SeqCst);
+    thread::spawn(|| {
+        thread::sleep(STALL);
+        STAGE[N].slower.store(0, SeqCst);
+    });
+}
+
+#[test]
+fn hears_a_voice_whose_output_was_late_only_for_a_stall() {
+    let studio = Studio::<196>::open();
+    let (changed, told) = mpsc::channel();
+    let monitoring = studio.native.monitoring();
+    stall_the_output::<196>();
+    let opened = monitoring.open::<Mouth<196>>(request(2_000.0, mpsc::channel().0, changed));
+    assert!(
+        matches!(opened, Ok(OpenedMonitoring::Heard { .. })),
+        "{opened:?}"
+    );
+    monitoring.leave_app(true);
+    let left = told.recv_timeout(Duration::from_secs(5));
+    assert_eq!(left, Ok(Err(Refusal::Left)));
+    stall_the_output::<196>();
+    monitoring.leave_app(false);
+    let back = told.recv_timeout(Duration::from_secs(5));
+    assert!(matches!(back, Ok(Ok(_))), "{back:?}");
+    wait_for_sound::<196>();
+    stall_the_output::<196>();
+    reopen_output(&studio, "6");
+    wait_for_sound::<196>();
+    let moved: Vec<_> = told.try_iter().filter_map(Result::err).collect();
+    assert_eq!(moved, [], "a stall was told");
 }
 
 #[test]

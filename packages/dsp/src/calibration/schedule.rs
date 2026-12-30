@@ -51,16 +51,17 @@ pub fn longest_window(sample_rate: f64) -> usize {
     to_index(interval.max(js_round(CLICK_TAIL_SECONDS * sample_rate)))
 }
 
+pub(super) fn envelope(time: f64) -> f64 {
+    let left = 1.0 - time / CLICK_DURATION_SECONDS;
+    left * left
+}
+
 pub(super) fn tone(sample_rate: f64, phase: f64) -> Vec<f32> {
     let length = to_index(js_round(sample_rate * CLICK_DURATION_SECONDS));
-    let frames = to_f64(length);
     (0..length)
         .map(|index| {
-            let at = to_f64(index);
-            let time = at / sample_rate;
-            let progress = at / frames;
-            let envelope = (1.0 - progress) * (1.0 - progress);
-            to_sample(libm::sin(time * PI * 2.0 * CLICK_FREQUENCY + phase) * envelope)
+            let time = to_f64(index) / sample_rate;
+            to_sample(libm::sin(time * PI * 2.0 * CLICK_FREQUENCY + phase) * envelope(time))
         })
         .collect()
 }

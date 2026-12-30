@@ -247,12 +247,12 @@ pub(super) fn follow_outputs<R: Runtime>(app: &AppHandle<R>) {
     let asked = app.clone();
     musetric_native_engine::follow_outputs(move |id| route::output_stays(&asked, id));
     let kinds = app.clone();
-    musetric_native_engine::know_speakers(move |id| {
+    musetric_native_engine::know_outputs(move |id| {
         #[cfg(feature = "measure")]
         if HEADPHONES_SIMULATED.load(Ordering::Acquire) {
-            return Some(false);
+            return Some(OutputKind::Wired);
         }
-        route::output_kind(&kinds, &id.to_string()).map(|kind| kind == OutputKind::Speaker)
+        route::output_kind(&kinds, &id.to_string())
     });
 }
 

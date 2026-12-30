@@ -36,6 +36,7 @@ pub struct Clock {
     pub nanos: i64,
     pub written: f64,
     pub read_nanos: i64,
+    pub ahead: f64,
     pub xruns: i32,
     pub allocations: u32,
     pub buffer_frames: i32,

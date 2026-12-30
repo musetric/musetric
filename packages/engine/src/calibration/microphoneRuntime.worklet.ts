@@ -55,6 +55,7 @@ const readPeak = (
   onsetFrame: words[at + 1],
   peakValue: words[at + 2],
   noiseValue: words[at + 3],
+  tone: words[at + 4],
 });
 
 const viewChannel = (
@@ -150,18 +151,18 @@ export const createMicrophoneCalibrationRuntime = (
     port.methods.heard({
       clickIndex: words[at + 1],
       peak: readPeak(words, at + 2),
-      verdict: readVerdict(words[at + 6]),
+      verdict: readVerdict(words[at + 7]),
     });
-    return at + 7;
+    return at + 8;
   };
   readers[CalibrationEventKind.Closed] = (words, at) => {
     // eslint-disable-next-line musetric/no-audio-thread-allocations -- once per click, when its window closes
     port.methods.closed({
       clickIndex: words[at + 1],
       peak: readPeak(words, at + 2),
-      verdict: readVerdict(words[at + 6]),
+      verdict: readVerdict(words[at + 7]),
     });
-    return at + 7;
+    return at + 8;
   };
   readers[CalibrationEventKind.Done] = (words, at) => {
     const count = words[at + 1];

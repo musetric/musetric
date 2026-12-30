@@ -9,7 +9,13 @@ const hear = (
   verdict: RecordingLatencyCalibrationClickPeak['verdict'] = 'clear',
 ): RecordingLatencyCalibrationClickPeak => ({
   clickIndex,
-  peak: { clickFrame: 0, onsetFrame: 0, peakValue: 1, noiseValue: 0 },
+  peak: {
+    clickFrame: 0,
+    onsetFrame: 0,
+    peakValue: 1,
+    noiseValue: 0,
+    tone: verdict === 'missed' ? 0.03 : 0.8,
+  },
   verdict,
 });
 
@@ -68,8 +74,10 @@ describe('what the page is told of the clicks', () => {
     listeners.onPeak(hear(0), 900);
     listeners.onPeak(hear(0), 10_500);
     listeners.onPeak(hear(1, 'missed'), 700);
-    const { calibrationHeard, calibrationClicks } = store.get();
+    const { calibrationHeard, calibrationClicks, calibrationTones } =
+      store.get();
     expect(calibrationHeard.slice(0, 2)).toEqual([10_000, undefined]);
     expect(calibrationClicks[1]).toBe('missed');
+    expect(calibrationTones).toEqual([0.8, 0.03]);
   });
 });

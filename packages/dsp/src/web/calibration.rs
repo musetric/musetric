@@ -43,6 +43,7 @@ fn push_peak(words: &mut Vec<f64>, peak: &Peak) {
         peak.onset_frame,
         peak.peak_value,
         peak.noise_value,
+        peak.tone,
     ]);
 }
 
