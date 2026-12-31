@@ -248,6 +248,8 @@ fn run_app() -> tauri::Result<()> {
                 let followed = app.handle().clone();
                 server.follow_player(move || engine::player_busy(&followed));
             }
+            #[cfg(target_os = "windows")]
+            app.manage(dead_page::Recovery::default());
             app.manage(server);
             #[cfg(desktop)]
             create_executor_window(app.handle(), WebviewUrl::External(executor_url.parse()?))?;
@@ -432,6 +434,12 @@ fn handle_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
         } => {
             api.prevent_exit();
         }
+        #[cfg(target_os = "windows")]
+        tauri::RunEvent::ExitRequested {
+            api, code: None, ..
+        } if dead_page::recovering(app) => {
+            api.prevent_exit();
+        }
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen {
             has_visible_windows: false,
@@ -461,6 +469,10 @@ fn handle_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
 
 #[cfg(all(desktop, not(target_os = "macos")))]
 fn close_main_window(app: &tauri::AppHandle) {
+    #[cfg(target_os = "windows")]
+    if dead_page::recovering(app) {
+        return;
+    }
     #[cfg(target_os = "windows")]
     if tray::processing_runs(app) {
         match tray::show(app) {

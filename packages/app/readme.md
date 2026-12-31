@@ -188,8 +188,9 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   in progress is kept, and the page is loaded again. Tauri has the hook for it only on
   macOS and iOS, where it takes the place of Tauri's own reload. On Windows the app
   listens to `ProcessFailed` of WebView2 itself. On macOS and Windows the app so loads
-  the hidden page that processes songs again too. A page that only doesn't answer is
-  alive.
+  the hidden page that processes songs again too. On Windows, when WebView2's own
+  browser process ends, both windows are made anew, and the main page opens at the
+  address it had. A page that only doesn't answer is alive.
 - Android closes an app whose `WebViewClient` doesn't answer `onRenderProcessGone`,
   and the client is wry's. `src-tauri/.cargo/config.toml` gives wry's build that
   method, which calls `meetDeadPage` of `MainActivity.kt`. A WebView can't be used
@@ -210,11 +211,11 @@ is checked quickest in a browser, with [`pnpm dev`](../../readme.md#development)
   microphone from the app's own process through `audio-input` of
   `src-tauri/macAppStore.entitlements`.
 - The workspace denies unsafe code, and the app has it only for Windows: `grant` of
-  `permission.rs` and `failure` of `dead_page.rs`, since WebView2 sets a permission
-  ahead of a request and tells of a dead page only through its COM interface, and
-  `endpoint` of `engine/devices/windows.rs`, which reads the bus, the form and the
-  jack of a device. The safe wrappers of CoreAudio and AVFAudio, which have only C
-  and Objective-C interfaces, are `apple/coreaudio.rs` of
+  `permission.rs` and `events` of `dead_page.rs`, since WebView2 sets a permission
+  ahead of a request and tells of a dead page and of its address only through its COM
+  interface, and `endpoint` of `engine/devices/windows.rs`, which reads the bus, the
+  form and the jack of a device. The safe wrappers of CoreAudio and AVFAudio, which
+  have only C and Objective-C interfaces, are `apple/coreaudio.rs` of
   [`musetric-native-engine`](../nativeEngine/readme.md).
 - Each identity has its own port of the embedded host, so that its page keeps
   one origin and with it its local storage: Musetric listens on 47206, Musetric
