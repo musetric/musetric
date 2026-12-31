@@ -103,7 +103,6 @@ export const createTakeVoices = (
   };
 
   const read = async (takes: readonly SungTake[], signal: AbortSignal) => {
-    const own = reading.signal;
     for (const take of takes) {
       const ownDb = await measure(take, signal).catch((error: unknown) => {
         if (!signal.aborted) {
@@ -111,7 +110,7 @@ export const createTakeVoices = (
         }
         return undefined;
       });
-      if (own.aborted || signal.aborted) {
+      if (signal.aborted) {
         return;
       }
       voices.set(take.takeId, { sound: take.sound, ownDb });

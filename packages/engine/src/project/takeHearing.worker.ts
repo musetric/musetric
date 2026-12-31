@@ -54,7 +54,6 @@ export const createTakeHearing = (
       const sources = sungSources(take, sampleRate);
       const runs = await measureTakeLoudness(sources, sampleRate, signal);
       const lateSeconds = await measureShift(sources, signal);
-      own.signal.throwIfAborted();
       answers.takeHeard({ takeId, gainDb: take.gainDb, runs, lateSeconds });
     } catch (error) {
       if (!signal.aborted) {
