@@ -44,6 +44,7 @@ port.bindBoot(async (message) => {
     sampleRate: message.sampleRate,
     profiling,
     keepAwake: message.keepAwake,
+    pageVisible: message.visible,
     pageFrames: message.followPage ? createPageFrames() : undefined,
     onRendered: renderHook?.notify,
   });

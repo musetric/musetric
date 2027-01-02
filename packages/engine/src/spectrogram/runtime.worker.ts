@@ -4,7 +4,6 @@ import {
   createSpectrogramProcessor,
   getGpuDevice,
 } from '@musetric/spectrogram/gpu';
-import { createAnimationFrameLoop } from '@musetric/utils/cross/animationFrameLoop';
 import { createAwakeThread } from '../common/awakeThread.cross.js';
 import { type PageTime } from '../common/pageTime.worker.js';
 import {
@@ -27,7 +26,7 @@ import {
 import { createRecordingSource } from './recordingSource.worker.js';
 import { type RenderListener } from './renderHook.worker.js';
 import { createRenderMetrics } from './renderMetrics.worker.js';
-import { createRetryWake } from './retryWake.worker.js';
+import { createRenderSchedule } from './renderSchedule.worker.js';
 import { createSingerPitch } from './singerPitch.worker.js';
 import { createStatusReport } from './statusReport.worker.js';
 import {
@@ -48,6 +47,7 @@ export type CreateSpectrogramRuntimeOptions = {
   sampleRate: number;
   profiling?: boolean;
   keepAwake: boolean;
+  pageVisible: boolean;
   pageFrames?: PageFrames;
   onRendered?: RenderListener;
 };
@@ -56,7 +56,7 @@ export const createSpectrogramRuntime = async (
   options: CreateSpectrogramRuntimeOptions,
 ) => {
   const { port, dataPort, playhead, pageTime, sampleRate } = options;
-  const { profiling, keepAwake, pageFrames, onRendered } = options;
+  const { profiling, keepAwake, pageVisible, pageFrames, onRendered } = options;
 
   const setStatus = createStatusReport(port.methods.setState);
 
@@ -83,7 +83,6 @@ export const createSpectrogramRuntime = async (
   let trackProgress = 0;
   let frameCount = 0;
   let playing = false;
-  let mounted = false;
   let rendering = false;
   const viewWindow = createViewWindowState();
   const viewJump = createViewJump();
@@ -205,41 +204,21 @@ export const createSpectrogramRuntime = async (
     }
   };
 
-  const renderLoop = createAnimationFrameLoop(renderFromPlayhead, pageFrames);
-  let renderRequest = 0;
-  const fillLoop = createAnimationFrameLoop(async () => {
-    if (playing) {
-      return false;
-    }
-    if (rendering) {
-      return true;
-    }
-    const request = renderRequest;
-    await renderFromPlayhead();
-    return (
-      request !== renderRequest ||
+  const renderSchedule = createRenderSchedule({
+    render: renderFromPlayhead,
+    isPlaying: () => playing,
+    isRendering: () => rendering,
+    needsFill: () =>
       processor.hasPendingWork() ||
       playhead.read().rate !== 0 ||
       pitchAxis?.isMoving(pageTime.now()) === true ||
       recording.isGliding() ||
-      holding
-    );
-  });
-
-  const renderPaused = () => {
-    renderRequest += 1;
-    fillLoop.start();
-  };
-  const renderIfPaused = () => {
-    if (!playing) {
-      renderPaused();
-    }
-  };
-  const retryWake = createRetryWake({
-    canRender: () => mounted && !playing,
+      holding,
     nextRetryAt: recording.nextRetryAt,
-    render: renderPaused,
+    frames: pageFrames,
+    pageVisible,
   });
+  const { retryWake } = renderSchedule;
 
   dataPort.bindHandlers({
     mount: async (message) => {
@@ -251,7 +230,7 @@ export const createSpectrogramRuntime = async (
       recording.setTakes(message);
       recordingPitch.clear();
       recordingPitch.setTakes(message);
-      await render();
+      await renderSchedule.renderIfVisible();
     },
     putPage: (message) => {
       const { key, index, samples, requestId } = message;
@@ -268,7 +247,7 @@ export const createSpectrogramRuntime = async (
       } else if (tracked) {
         return;
       }
-      renderIfPaused();
+      renderSchedule.requestIfPaused();
       retryWake.schedule();
     },
     pageFailed: (message) => {
@@ -284,12 +263,12 @@ export const createSpectrogramRuntime = async (
       recording.clear();
       recordingPitch.clear();
       setStatus('pending');
-      await render();
+      await renderSchedule.renderIfVisible();
     },
     setTakes: (message) => {
       recording.setTakes(message);
       recordingPitch.setTakes(message);
-      renderIfPaused();
+      renderSchedule.requestIfPaused();
       retryWake.schedule();
     },
     setLiveVoice: recording.setLiveVoice,
@@ -299,7 +278,7 @@ export const createSpectrogramRuntime = async (
         return;
       }
       processor.invalidateSamples([{ trackKey: 'recording', ...range }]);
-      renderIfPaused();
+      renderSchedule.requestIfPaused();
     },
   });
 
@@ -309,7 +288,6 @@ export const createSpectrogramRuntime = async (
       playhead.connect(message.playheadPort);
     },
     mount: async (message) => {
-      mounted = true;
       awakeThread.setActive(true);
       try {
         trackProgress = message.trackProgress;
@@ -319,24 +297,16 @@ export const createSpectrogramRuntime = async (
         processor.dispose();
         processor = createProcessor();
         processor.updateConfig(message.config);
-        await render();
-        if (playing) {
-          renderLoop.start();
-        } else if (processor.hasPendingWork()) {
-          fillLoop.start();
-        }
-        retryWake.schedule();
+        await renderSchedule.renderIfVisible();
+        renderSchedule.mounted();
       } catch (error) {
         console.error('Failed to render spectrogram', error);
         setStatus('error');
       }
     },
     unmount: () => {
-      mounted = false;
-      retryWake.cancel();
+      renderSchedule.unmounted();
       awakeThread.setActive(false);
-      renderLoop.stop();
-      fillLoop.stop();
       viewJump.forget();
       processor.dispose();
       processor = createProcessor();
@@ -352,21 +322,17 @@ export const createSpectrogramRuntime = async (
           message.revision,
         );
       }
-      renderIfPaused();
+      renderSchedule.requestIfPaused();
     },
     setFrameCount: (message) => {
       frameCount = message.frameCount;
     },
     setPlaying: (message) => {
       playing = message.playing;
-      if (playing) {
-        retryWake.cancel();
-        renderLoop.start();
-        return;
-      }
-      renderLoop.stop();
-      renderPaused();
-      retryWake.schedule();
+      renderSchedule.setPlaying();
+    },
+    setPageVisible: (message) => {
+      renderSchedule.setPageVisible(message.visible);
     },
     pageFrame: () => pageFrames?.arrive(),
     awaitStop: playhead.awaitStop,
@@ -374,7 +340,7 @@ export const createSpectrogramRuntime = async (
     updateConfig: (message) => {
       viewWindow.remember(message.patch);
       processor.updateConfig(viewWindow.filter(message.patch));
-      renderIfPaused();
+      renderSchedule.requestIfPaused();
     },
     readRecordingPitch: (message) => {
       void recordingPitch.read(lead?.source.length ?? 0).then((line) => {
@@ -383,18 +349,18 @@ export const createSpectrogramRuntime = async (
     },
     setPitchAxis: (message) => {
       pitchAxis?.setAxis(message.axis);
-      renderIfPaused();
+      renderSchedule.requestIfPaused();
     },
     setPitchOpening: (message) => {
       pitchAxis?.setOpening(message.opening);
-      renderIfPaused();
+      renderSchedule.requestIfPaused();
     },
     setViewWindow: (message) => {
       const restore = viewWindow.set(message.window);
       if (restore) {
         processor.updateConfig(restore);
       }
-      renderIfPaused();
+      renderSchedule.requestIfPaused();
     },
   });
 };
