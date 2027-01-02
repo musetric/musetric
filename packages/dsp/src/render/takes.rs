@@ -906,20 +906,25 @@ impl Takes {
         !self.laid.segments.is_empty()
     }
 
-    pub fn mix_into(&mut self, mixer: &PageMixer, output: &mut [f32], mix: TakeMix) {
-        self.put_into(mixer, output, (mix, add_gained_into));
+    pub fn mix_into(&mut self, mixer: &PageMixer, output: &mut [f32], mix: TakeMix) -> bool {
+        self.put_into(mixer, output, (mix, add_gained_into))
     }
 
-    pub fn write_into(&mut self, mixer: &PageMixer, output: &mut [f32], mix: TakeMix) {
-        self.put_into(mixer, output, (mix, write_gained_into));
+    pub fn write_into(&mut self, mixer: &PageMixer, output: &mut [f32], mix: TakeMix) -> bool {
+        self.put_into(mixer, output, (mix, write_gained_into))
     }
 
-    fn put_into(&mut self, mixer: &PageMixer, output: &mut [f32], (mix, put): (TakeMix, Put)) {
+    fn put_into(
+        &mut self,
+        mixer: &PageMixer,
+        output: &mut [f32],
+        (mix, put): (TakeMix, Put),
+    ) -> bool {
         let frames = output.len() / CHANNELS;
         let mut scratch = std::mem::take(&mut self.scratch);
         scratch.resize(frames, 0.0);
         let taken = &mut scratch[..frames];
-        self.render(mixer, taken, mix);
+        let written = self.render(mixer, taken, mix);
         let volume = if mix.volume.moves() {
             mix.volume.apply(taken);
             1.0
@@ -930,5 +935,6 @@ impl Takes {
             put(channel, taken, volume);
         }
         self.scratch = scratch;
+        written
     }
 }

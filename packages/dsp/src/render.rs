@@ -76,6 +76,7 @@ pub struct Renderer {
     lead_shift: i32,
     voice: Option<Voice>,
     looped: Option<LoopRange>,
+    take_sounded: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,6 +149,7 @@ impl Renderer {
             lead_shift: 0,
             voice: None,
             looped: None,
+            take_sounded: false,
         }
     }
 
@@ -292,6 +294,11 @@ impl Renderer {
     }
 
     #[must_use]
+    pub const fn take_sounded(&self) -> bool {
+        self.take_sounded
+    }
+
+    #[must_use]
     pub fn stretches(&self) -> bool {
         stretches(self.target, self.takes.pieces())
     }
@@ -327,8 +334,10 @@ impl Renderer {
             target,
             lead_output,
             looped,
+            take_sounded,
             ..
         } = self;
+        *take_sounded = false;
         output.fill(0.0);
         let processed = if parts.song {
             let mut stems = StemFill {
@@ -375,11 +384,11 @@ impl Renderer {
                 volume: recording_gain,
                 looped: *looped,
             };
-            if parts.song {
-                takes.mix_into(mixer, output, mix);
+            *take_sounded = if parts.song {
+                takes.mix_into(mixer, output, mix)
             } else {
-                takes.write_into(mixer, output, mix);
-            }
+                takes.write_into(mixer, output, mix)
+            };
             sung = true;
         }
         if parts.lead && voice.shifted_sounds() {
