@@ -23,6 +23,7 @@ export type SpectrogramOutboundMethods = {
     sampleRate: number;
     keepAwake: boolean;
     followPage: boolean;
+    visible: boolean;
   }) => void;
   tellPageTime: (message: PageTimeAnswer) => void;
   connectPlayhead: (message: { playheadPort: MessagePort }) => void;
@@ -39,6 +40,7 @@ export type SpectrogramOutboundMethods = {
   }) => void;
   setFrameCount: (message: { frameCount: number }) => void;
   setPlaying: (message: { playing: boolean }) => void;
+  setPageVisible: (message: { visible: boolean }) => void;
   pageFrame: () => void;
   awaitStop: (message: SentStop) => void;
   followGap: (message: SoundGap) => void;
@@ -93,6 +95,7 @@ export const spectrogramChannel = createMessageChannel<
       'setTrackProgress',
       'setFrameCount',
       'setPlaying',
+      'setPageVisible',
       'pageFrame',
       'awaitStop',
       'followGap',

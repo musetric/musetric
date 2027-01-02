@@ -80,6 +80,16 @@ export const createEngineSpectrogram = (
   const frameListeners: ((frames: PictureFrames) => void)[] = [];
   const followPage = isWebKit();
   let mounted = false;
+  let booted = false;
+  const sendPageVisible = () => {
+    if (!booted) {
+      return;
+    }
+    port.methods.setPageVisible({
+      visible: document.visibilityState === 'visible',
+    });
+  };
+  document.addEventListener('visibilitychange', sendPageVisible);
   const pageFrames = createAnimationFrameLoop(() => {
     port.methods.pageFrame();
   });
@@ -125,6 +135,7 @@ export const createEngineSpectrogram = (
         state.statuses.spectrogram = status;
       });
       if (status === 'lost') {
+        booted = false;
         worker.terminate();
         endPitchReads();
       }
@@ -222,9 +233,12 @@ export const createEngineSpectrogram = (
         sampleRate,
         keepAwake: isWebKit(),
         followPage,
+        visible: document.visibilityState === 'visible',
       });
 
       await bootPromise.promise;
+      booted = true;
+      sendPageVisible();
       port.methods.setFrameCount({ frameCount: store.get().frameCount ?? 0 });
     },
     connectPlayhead: (playheadPort) => {
