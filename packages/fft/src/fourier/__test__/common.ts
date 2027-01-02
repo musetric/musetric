@@ -106,13 +106,22 @@ export const createInterleavedSpectrum = (
   return output;
 };
 
+const absoluteTolerance = 10 ** -1.5 / 2;
+const float32Tolerance = 16 * 2 ** -23;
+
 export const assertArrayClose = (
   name: string,
   received: Float32Array<ArrayBuffer>,
   expected: Float32Array<ArrayBuffer>,
 ) => {
   expect(received.length, `${name} length`).toBe(expected.length);
+  let peak = 0;
   for (let i = 0; i < expected.length; i++) {
-    expect(received[i], `${name} index ${i}`).toBeCloseTo(expected[i], 1.5);
+    peak = Math.max(peak, Math.abs(received[i]), Math.abs(expected[i]));
+  }
+  const tolerance = Math.max(absoluteTolerance, peak * float32Tolerance);
+  const digits = -Math.log10(2 * tolerance);
+  for (let i = 0; i < expected.length; i++) {
+    expect(received[i], `${name} index ${i}`).toBeCloseTo(expected[i], digits);
   }
 };
