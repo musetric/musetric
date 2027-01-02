@@ -453,6 +453,7 @@ impl Player {
             take_frame,
         };
         let processed = self.renderer.render(quantum, &mut self.output);
+        let take_sounded = self.renderer.take_sounded();
         let span = Span {
             from: frame,
             to: frame + frames_to_f64(processed),
@@ -460,7 +461,7 @@ impl Player {
         };
         self.metronome.process(&span, &mut self.output);
         self.fade.apply(&mut self.output);
-        self.limiter.apply(&mut self.output);
+        self.limiter.apply(&mut self.output, take_sounded);
         processed
     }
 

@@ -48,6 +48,10 @@ mod tests {
     }
 
     fn open(heard: Heard, tempo: f64) -> Player {
+        open_with_take_gain(heard, tempo, 0.0)
+    }
+
+    fn open_with_take_gain(heard: Heard, tempo: f64, take_gain_db: f64) -> Player {
         let mut player = Player::new(RATE);
         for stem in 0..STEM_COUNT {
             lay(
@@ -62,7 +66,7 @@ mod tests {
             tempo: 1.0,
             transpose: 0,
             octave: 0,
-            gain_db: 0.0,
+            gain_db: take_gain_db,
             correction_db: 0.0,
             take: 0,
             moved: 0.0,
@@ -155,6 +159,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn holds_a_loud_take_under_full_scale_with_every_volume_at_full() {
+        let mut player = open_with_take_gain(Heard::Take, 1.0, 12.0);
+        play(&mut player, 0);
+        let mut sound = Vec::new();
+        pass(&mut player, 0..45, &mut sound);
+        let peak = sound
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        assert!(peak <= 1.0, "{peak}");
+        assert!(peak > 0.9, "{peak}");
     }
 
     #[test]
